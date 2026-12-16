@@ -89,6 +89,12 @@
     min-height: 40px;
     padding: 6px 10px;
   }
+  /* The same 44 px as the direction button beside it on touch screens. */
+  @media (pointer: coarse) {
+    select {
+      min-height: var(--dl-tap-min);
+    }
+  }
   @media (max-width: 480px) {
     .sort-group {
       flex: 1 1 100%;
