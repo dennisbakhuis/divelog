@@ -185,7 +185,7 @@
 
 <style>
   .breadcrumb {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     margin-bottom: 6px;
   }
@@ -201,7 +201,7 @@
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
   }
   .form {
     padding: 16px;
@@ -251,7 +251,7 @@
     border: 1px dashed var(--dl-color-border-strong);
   }
   .danger-zone h2 {
-    font-size: 15px;
+    font-size: var(--dl-text-small);
     margin: 0;
   }
   .danger-zone .danger {

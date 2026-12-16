@@ -55,17 +55,18 @@
     gap: 6px;
     padding: 10px 12px;
     margin-bottom: 10px;
-    border: 1px dashed var(--dl-color-warm);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius-sm);
-    color: var(--dl-color-warm);
-    font-size: 14px;
+    color: var(--dl-color-text);
+    background: var(--dl-color-accent-soft);
+    font-size: var(--dl-text-small);
   }
   .stale p {
     margin: 0;
   }
   .legs {
     color: var(--dl-color-text-muted);
-    font-size: 13px;
+    font-size: var(--dl-text-label);
   }
   @media (pointer: coarse) {
     .stale button {

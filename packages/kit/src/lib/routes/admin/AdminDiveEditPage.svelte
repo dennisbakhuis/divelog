@@ -37,12 +37,12 @@
 
 <style>
   .crumbs {
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-faint);
     margin: 0 0 6px;
   }
   .sub {
-    font-size: var(--dl-text-xl);
+    font-size: var(--dl-text-body);
     font-weight: 400;
     color: var(--dl-color-text-muted);
     margin-left: 10px;

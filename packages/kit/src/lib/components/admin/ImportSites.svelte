@@ -46,6 +46,6 @@
     color: var(--dl-color-text-muted);
   }
   .created .how {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-success);
   }
 </style>

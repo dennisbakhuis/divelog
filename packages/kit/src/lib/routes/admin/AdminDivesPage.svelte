@@ -343,15 +343,15 @@
     gap: var(--dl-space-2);
   }
   .count {
-    font-size: var(--dl-text-xl);
+    font-size: var(--dl-text-body);
     color: var(--dl-color-text-faint);
     font-weight: 400;
   }
   .drafts {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
+    font-style: italic;
     font-weight: 400;
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text-muted);
     margin-left: 12px;
   }
   .toolbar {
@@ -372,16 +372,25 @@
   }
   .chip {
     cursor: pointer;
-    min-height: 32px;
+    min-height: 36px;
+    padding: 4px var(--dl-space-3);
+    font-family: inherit;
+    background: transparent;
+    border: 1px solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
+  }
+  .chip:hover {
+    border-color: var(--dl-color-link);
   }
   .chip[aria-pressed='true'] {
     border-color: var(--dl-color-accent);
-    color: var(--dl-color-accent);
+    background: var(--dl-color-accent-soft);
+    color: var(--dl-color-text);
   }
   .summary {
     min-height: 1.4em;
     margin: 0 0 var(--dl-space-2);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .bulk {
@@ -415,8 +424,8 @@
   }
   .secondary {
     display: block;
-    font-size: var(--dl-text-sm);
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .sep {
     margin: 0 0.35em;
@@ -429,7 +438,7 @@
     white-space: nowrap;
   }
   .view {
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .sort {
     background: none;
@@ -437,7 +446,6 @@
     padding: 0;
     min-height: 24px;
     font: inherit;
-    letter-spacing: inherit;
     text-transform: inherit;
     color: inherit;
     cursor: pointer;
@@ -449,16 +457,13 @@
     width: 2rem;
   }
   .status {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dl-color-surface-2);
+    font-size: var(--dl-text-label);
+    font-style: italic;
   }
   .status-draft {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
   }
   .status-private {
     color: var(--dl-color-text-muted);
@@ -468,6 +473,15 @@
   }
   .more {
     margin-top: var(--dl-space-3);
+  }
+  @media (pointer: coarse) {
+    .chip,
+    .sort,
+    .row-link,
+    .secondary a,
+    .view {
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
   @media (max-width: 700px) {
     table,
@@ -492,7 +506,7 @@
       padding: var(--dl-space-2) 0;
       border-bottom: 1px solid var(--dl-color-border);
     }
-    tbody td {
+    :global(.divelog .dl-admin-body) tbody td {
       padding: 0;
       border: none;
     }

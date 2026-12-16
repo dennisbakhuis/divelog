@@ -70,7 +70,7 @@
 
 <style>
   .crumbs {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-faint);
     margin-bottom: 6px;
   }
@@ -87,18 +87,18 @@
     margin-bottom: 24px;
   }
   .sites h2 {
-    font-size: 15px;
+    font-size: var(--dl-text-small);
     margin: 0 0 8px;
   }
   .sites ul {
     margin: 0;
     padding-left: 18px;
     columns: 2;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
   }
   .danger-zone {
     border-top: 1px solid var(--dl-color-border);

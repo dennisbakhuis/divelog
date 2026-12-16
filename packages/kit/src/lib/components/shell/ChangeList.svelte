@@ -35,7 +35,7 @@
     padding: 0;
     display: grid;
     gap: 4px;
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
   }
   .dl-changelog-faint,
   .dl-changelog-empty {
@@ -43,6 +43,6 @@
   }
   .dl-changelog-empty {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
 </style>

@@ -311,11 +311,11 @@
     margin-top: 32px;
   }
   h2 {
-    font-size: 20px;
+    font-size: var(--dl-text-h3);
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     font-weight: 400;
   }
   .dropzone {
@@ -349,7 +349,7 @@
     flex-direction: row;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
   }
   .file input {
     display: none;
@@ -368,12 +368,12 @@
     gap: 12px;
     align-items: center;
     padding: 10px;
-    border: 1px solid var(--dl-color-border);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-surface);
   }
   .row.cover {
-    border-color: var(--dl-color-warm);
+    border-color: var(--dl-color-accent2);
   }
   .row.private {
     border-style: dashed;
@@ -387,7 +387,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .credit .wide {

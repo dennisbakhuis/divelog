@@ -36,8 +36,8 @@
           <td class="muted">{region.id}</td>
           <td>{region.country ?? '—'}</td>
           <td>{region.waters.join(', ') || '—'}</td>
-          <td class="n dl-num">{region.sites.length}</td>
-          <td class="n dl-num">{region.dives}</td>
+          <td class="n dl-num sites">{region.sites.length}</td>
+          <td class="n dl-num dives">{region.dives}</td>
           <td class="row-actions"
             ><a href={urls.region(region.id)} target="_blank" rel="noopener"
               >view<span class="dl-visually-hidden"> {region.name} (opens in a new tab)</span>
@@ -51,6 +51,7 @@
     </tbody>
   </table>
 </div>
+}
 
 <style>
   .table-wrap {
@@ -58,7 +59,7 @@
     overflow-x: auto;
   }
   .crumbs {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-faint);
     margin-bottom: 6px;
   }
@@ -74,7 +75,7 @@
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     font-weight: 400;
   }
   .n {
@@ -83,6 +84,56 @@
   .row-actions {
     white-space: nowrap;
     text-align: right;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
+  }
+  @media (max-width: 700px) {
+    .table-wrap {
+      overflow-x: visible;
+    }
+    .table-wrap :global(thead) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .table-wrap :global(table),
+    .table-wrap :global(tbody) {
+      display: block;
+    }
+    .table-wrap :global(tbody tr) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px var(--dl-space-3);
+      padding: var(--dl-space-3) 0;
+      border-bottom: 1px solid var(--dl-color-border-strong);
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td) {
+      display: block;
+      padding: 0;
+      border: none;
+      min-width: 0;
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td:first-child) {
+      flex-basis: 100%;
+    }
+    .sites::before {
+      content: 'Sites ';
+    }
+    .dives::before {
+      content: 'Dives ';
+    }
+    .row-actions {
+      margin-left: auto;
+    }
+  }
+  @media (max-width: 700px) and (pointer: coarse) {
+    .row-actions a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
 </style>

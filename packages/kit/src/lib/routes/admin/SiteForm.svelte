@@ -560,18 +560,18 @@
     justify-content: space-between;
     gap: var(--dl-space-2) var(--dl-space-4);
     padding: var(--dl-space-3) var(--dl-space-4);
-    border: 1px solid var(--dl-color-border-control);
-    border-left: 3px solid var(--dl-color-accent);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
   }
   .notice.forking {
-    border-left-color: var(--dl-color-warm);
+    border-color: var(--dl-color-accent);
+    background: var(--dl-color-accent-soft);
   }
   .notice p {
     margin: 0;
     max-width: 75ch;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .group {
@@ -580,7 +580,7 @@
     gap: var(--dl-space-3);
     margin: 0;
     padding: var(--dl-space-4);
-    border: 1px solid var(--dl-color-border);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
     min-width: 0;
@@ -592,12 +592,11 @@
     gap: var(--dl-space-2);
     margin: 0;
     padding: 0 6px;
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-sm);
-    font-weight: 400;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
+    font-family: var(--dl-font-display);
+    font-size: var(--dl-text-body);
+    font-weight: 700;
+    font-stretch: var(--dl-h3-wdth);
+    color: var(--dl-color-text);
   }
   .legend {
     padding: 0;
@@ -608,22 +607,16 @@
     gap: var(--dl-space-3);
   }
   .chip {
-    font-size: var(--dl-text-xs);
-    letter-spacing: 0;
-    text-transform: none;
-    padding: 0 6px;
-    border-radius: 999px;
-  }
-  .chip.lock {
-    border: 1px solid var(--dl-color-border-control);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    font-weight: 400;
     color: var(--dl-color-text-muted);
   }
   .chip.yours {
-    background: var(--dl-color-accent-soft);
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
   }
   .mono {
-    font-family: var(--dl-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   input[readonly] {
     color: var(--dl-color-text-muted);
@@ -659,19 +652,19 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .readonly .label {
     color: var(--dl-color-text-muted);
   }
   .hint {
     margin: 0;
-    font-size: var(--dl-text-sm);
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .readonly-pos {
     margin: 0;
-    font-family: var(--dl-font-mono);
+    font-variant-numeric: tabular-nums;
     color: var(--dl-color-text-muted);
   }
   .osm {
@@ -679,7 +672,7 @@
   }
   .error {
     margin: 0;
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
   .save-bar {
     position: sticky;
@@ -690,7 +683,8 @@
     align-items: flex-end;
     gap: var(--dl-space-2) var(--dl-space-3);
     padding: var(--dl-space-3);
-    border: 1px solid var(--dl-color-border);
+    padding-bottom: calc(var(--dl-space-3) + env(safe-area-inset-bottom, 0px));
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
   }
@@ -698,8 +692,8 @@
     flex: 1 1 280px;
   }
   .status {
-    font-size: var(--dl-text-sm);
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
     padding-bottom: 10px;
   }
   .save-bar .dl-btn {
@@ -712,8 +706,17 @@
     .group {
       padding: var(--dl-space-3);
     }
+    .save-bar {
+      align-items: center;
+      gap: var(--dl-space-2);
+      padding: var(--dl-space-2) var(--dl-space-3);
+      padding-bottom: calc(var(--dl-space-2) + env(safe-area-inset-bottom, 0px));
+    }
     .save-bar .dl-btn {
-      flex: 1 1 100%;
+      flex: 1 1 8rem;
+    }
+    .status {
+      padding-bottom: 0;
     }
   }
 </style>

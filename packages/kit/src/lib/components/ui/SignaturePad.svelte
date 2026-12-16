@@ -180,9 +180,9 @@
     -webkit-touch-callout: none;
     cursor: crosshair;
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
+    background: var(--dl-color-bg-elevated);
     border: 1px dashed var(--dl-color-border-control);
-    border-radius: 10px;
+    border-radius: var(--dl-radius);
   }
   .disabled .dl-signature-pad {
     cursor: not-allowed;
@@ -209,7 +209,7 @@
   }
   .dl-signature-hint {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-faint);
   }
   .dl-signature-tools {

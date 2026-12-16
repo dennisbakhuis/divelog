@@ -466,7 +466,7 @@
     flex-wrap: wrap;
   }
   .hint {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     margin: 0;
   }
@@ -521,7 +521,7 @@
   }
   .zoom {
     min-width: 44px;
-    font-size: 1.1rem;
+    font-size: var(--dl-text-body);
   }
   @media (pointer: coarse) {
     .route-editor :global(.dl-btn),

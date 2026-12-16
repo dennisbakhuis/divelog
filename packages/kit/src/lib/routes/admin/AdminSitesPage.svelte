@@ -107,8 +107,8 @@
               detail={site.forked_from ? `from ${site.forked_from}` : undefined}
             /></td
           >
-          <td class="n dl-num">{site.dives}</td>
-          <td class="n dl-num">{drawnCount(site) || '—'}</td>
+          <td class="n dl-num dives">{site.dives}</td>
+          <td class="n dl-num maps">{drawnCount(site) || '—'}</td>
           <td class="row-actions"
             ><a href={urls.site(site.slug)} target="_blank" rel="noopener"
               >view<span class="dl-visually-hidden"> {site.name} (opens in a new tab)</span>
@@ -122,6 +122,7 @@
     </tbody>
   </table>
 </div>
+}
 
 <style>
   .head {
@@ -134,12 +135,12 @@
     margin-right: auto;
   }
   .secondary {
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text-muted);
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     font-weight: 400;
   }
   .toolbar {
@@ -155,7 +156,7 @@
     gap: 4px;
   }
   .filter label {
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .filter input {
@@ -172,7 +173,7 @@
     overflow-x: auto;
   }
   .new {
-    min-height: 32px;
+    min-height: 36px;
   }
   @media (max-width: 560px) {
     .filter,
@@ -185,13 +186,63 @@
     text-align: right;
   }
   .stale {
-    --dl-tag-color: var(--dl-color-warm);
+    --dl-tag-color: var(--dl-color-text);
     margin-left: 6px;
-    font-size: 10px;
+    font-size: var(--dl-text-label);
   }
   .row-actions {
     white-space: nowrap;
     text-align: right;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
+  }
+  @media (max-width: 700px) {
+    .table-wrap {
+      overflow-x: visible;
+    }
+    .table-wrap :global(thead) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .table-wrap :global(table),
+    .table-wrap :global(tbody) {
+      display: block;
+    }
+    .table-wrap :global(tbody tr) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px var(--dl-space-3);
+      padding: var(--dl-space-3) 0;
+      border-bottom: 1px solid var(--dl-color-border-strong);
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td) {
+      display: block;
+      padding: 0;
+      border: none;
+      min-width: 0;
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td:first-child) {
+      flex-basis: 100%;
+    }
+    .dives::before {
+      content: 'Dives ';
+    }
+    .maps::before {
+      content: 'Maps ';
+    }
+    .row-actions {
+      margin-left: auto;
+    }
+  }
+  @media (max-width: 700px) and (pointer: coarse) {
+    .row-actions a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
 </style>

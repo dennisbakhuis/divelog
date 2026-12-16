@@ -146,7 +146,7 @@
     border-radius: var(--dl-radius-sm);
     background: var(--dl-color-bg-elevated);
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     cursor: pointer;
   }
   @media (pointer: coarse) {
@@ -167,11 +167,11 @@
     cursor: not-allowed;
   }
   .dl-tool-key {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
+    font-family: inherit;
+    font-size: var(--dl-text-micro);
     padding: 0 4px;
     border: 1px solid var(--dl-color-border-strong);
-    border-radius: 4px;
+    border-radius: var(--dl-radius-sm);
     color: var(--dl-color-text-faint);
   }
 </style>

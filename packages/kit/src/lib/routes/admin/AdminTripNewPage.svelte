@@ -88,7 +88,7 @@
 
 <style>
   .breadcrumb {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     margin-bottom: 6px;
   }

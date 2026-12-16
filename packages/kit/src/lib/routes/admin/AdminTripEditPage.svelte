@@ -130,7 +130,7 @@
 
 <style>
   .breadcrumb {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     margin-bottom: 6px;
   }
@@ -145,14 +145,9 @@
     flex-wrap: wrap;
   }
   .badge {
-    font-family: var(--dl-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dl-color-accent-soft);
-    color: var(--dl-color-accent);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    color: var(--dl-color-text-muted);
     vertical-align: middle;
   }
   .form {
@@ -175,12 +170,12 @@
     border: 1px dashed var(--dl-color-border-strong);
   }
   .danger-zone h2 {
-    font-size: 15px;
+    font-size: var(--dl-text-small);
     margin: 0;
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     max-width: 68ch;
   }
   .danger {

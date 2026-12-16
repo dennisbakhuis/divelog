@@ -687,7 +687,7 @@
   }
   .steps {
     margin: 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   .dives {
@@ -714,7 +714,7 @@
     align-items: flex-start;
     gap: 10px;
     padding: 8px 0;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text);
   }
   .dive-row input {
@@ -741,7 +741,7 @@
   .split legend {
     padding: 0;
     margin-bottom: 4px;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     font-weight: 600;
     color: var(--dl-color-text-muted);
   }
@@ -751,7 +751,7 @@
     align-items: center;
     gap: 10px;
     padding: 4px 0;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text);
     font-variant-numeric: tabular-nums;
   }
@@ -764,7 +764,7 @@
     padding: 0 0 0 12px;
     border-left: 2px solid var(--dl-color-accent);
     max-width: 32rem;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .parts .part + .part {
     border-top: 1px solid var(--dl-color-border);
@@ -804,10 +804,10 @@
     color: var(--dl-color-text-muted);
   }
   .outcome.new {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-success);
   }
   .outcome.error {
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
   .empty {
     margin: 12px 0 0;
@@ -884,13 +884,13 @@
     .table-wrap tbody td {
       padding: 0;
       border: none;
-      font-size: var(--dl-text-md);
+      font-size: var(--dl-text-label);
       color: var(--dl-color-text-muted);
     }
     .table-wrap td.file {
       order: -1;
       flex-basis: 100%;
-      font-size: var(--dl-text-base);
+      font-size: var(--dl-text-small);
       color: var(--dl-color-text);
     }
     .table-wrap td.count {
@@ -904,6 +904,6 @@
     }
   }
   h2 {
-    font-size: var(--dl-text-xl);
+    font-size: var(--dl-text-body);
   }
 </style>

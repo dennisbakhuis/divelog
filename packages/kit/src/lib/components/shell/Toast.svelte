@@ -56,8 +56,8 @@
     padding: 0.875rem 1rem;
     border-radius: var(--dl-radius);
     box-shadow: var(--dl-shadow-md);
-    font-size: var(--dl-text-base);
-    animation: toast-in 0.2s ease;
+    font-size: var(--dl-text-small);
+    animation: toast-in 0.2s ease-out;
     pointer-events: auto;
   }
   .toast--success {
@@ -89,7 +89,7 @@
     border: none;
     border-radius: var(--dl-radius-sm);
     color: inherit;
-    font-size: 1.5rem;
+    font-size: var(--dl-text-h3);
     line-height: 1;
     opacity: 0.85;
     cursor: pointer;

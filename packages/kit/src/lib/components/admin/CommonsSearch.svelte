@@ -183,7 +183,7 @@
     flex: none;
   }
   .near {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     display: inline-flex;
     gap: 6px;
@@ -212,12 +212,12 @@
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     margin: 0;
   }
   .error {
     color: var(--dl-color-error);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     margin: 0;
   }
 </style>

@@ -650,18 +650,18 @@
   }
   .id-line {
     margin: calc(-1 * var(--dl-space-2)) 0 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .free {
     color: var(--dl-color-success);
   }
   .taken {
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
   .muted {
-    color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-sm);
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
     margin: 0;
   }
   .sub {
@@ -669,19 +669,16 @@
     align-items: center;
     gap: var(--dl-space-2);
     margin: 0 0 var(--dl-space-2);
-    font-size: var(--dl-text-md);
-    font-family: var(--dl-font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--dl-text-small);
+    font-weight: 600;
     color: var(--dl-color-text-muted);
   }
   .count {
     min-width: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--dl-color-warm-soft);
-    color: var(--dl-color-warm);
-    font-size: var(--dl-text-xs);
+    color: var(--dl-color-text);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    font-variant-numeric: tabular-nums;
     text-align: center;
   }
   .where {
@@ -695,7 +692,7 @@
   }
   .from-pin {
     margin: var(--dl-space-1) 0 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .nearby ul {
@@ -713,8 +710,7 @@
     justify-content: space-between;
     gap: var(--dl-space-2);
     padding: var(--dl-space-2) var(--dl-space-3);
-    border: 1px solid var(--dl-color-border);
-    border-left: 3px solid var(--dl-color-warm);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-surface);
   }
@@ -734,11 +730,9 @@
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   }
   .chip {
-    font-size: var(--dl-text-xs);
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--dl-color-accent-soft);
-    color: var(--dl-color-accent);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    color: var(--dl-color-text-muted);
   }
   .new-region {
     align-self: flex-start;
@@ -763,7 +757,7 @@
   }
   .form-error {
     margin: 0;
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
   .actions {
     display: flex;

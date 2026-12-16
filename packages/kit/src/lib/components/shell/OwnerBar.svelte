@@ -17,7 +17,7 @@
     actions?: OwnerAction[];
     /** A short muted remark, e.g. "no route on the map yet". */
     note?: string | null;
-    /** Inline links without the dashed box, for a nav row; a note gets a small dashed pill. */
+    /** Inline links without the dashed box, for a nav row; a note stays muted italic text. */
     compact?: boolean;
     /** "+ New dive", prefilled for the page shown: `urls.admin.newDive({ site })`. */
     newDiveHref?: string | null;
@@ -57,11 +57,11 @@
     flex-wrap: wrap;
     margin: 16px 0 0;
     padding: 10px 12px;
-    border: 1px dashed var(--dl-color-warm);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
   }
   .note {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .owner-bar.compact {
@@ -72,18 +72,20 @@
     border-radius: 0;
   }
   .owner-link {
-    color: var(--dl-color-warm);
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dl-tap-min, 44px);
+    color: var(--dl-color-link);
     text-decoration: none;
     white-space: nowrap;
   }
   .owner-link:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
+    text-decoration: underline;
   }
   .compact .note {
-    font-size: 12px;
-    padding: 1px 8px;
-    border: 1px dashed var(--dl-color-warm);
-    border-radius: 999px;
+    font-size: var(--dl-text-label);
+    font-style: italic;
     white-space: nowrap;
   }
 </style>

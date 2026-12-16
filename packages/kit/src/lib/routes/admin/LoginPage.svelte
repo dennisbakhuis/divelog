@@ -41,7 +41,6 @@
 
 <section class="login">
   <div class="dl-card box">
-    <p class="dl-kicker">Admin</p>
     <h1>Sign in</h1>
     {#if page.url.searchParams.get('error') === 'expired'}
       <p class="error">That link has expired or was already used. Request a new one.</p>
@@ -85,6 +84,24 @@
     width: min(420px, 100%);
     padding: 32px;
     background: var(--dl-color-bg-elevated);
+    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
+  }
+  h1 {
+    margin-top: 0;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+  }
+  input {
+    min-height: var(--dl-tap-min, 44px);
+  }
+  form .dl-btn {
+    min-height: var(--dl-tap-min, 44px);
   }
   form {
     display: flex;
@@ -92,7 +109,10 @@
     gap: 14px;
   }
   .hint {
-    font-size: 13px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+  }
+  .error {
+    color: var(--dl-color-error);
   }
 </style>
