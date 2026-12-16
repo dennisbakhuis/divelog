@@ -152,4 +152,4 @@ def blob(records: Iterable[bytes], framing: Literal["gzip", "plain"] = "gzip") -
     body = b"".join(records)
     if framing == "plain":
         return body
-    return len(body).to_bytes(4, "little") + gzip.compress(body)
+    return len(body).to_bytes(4, "little") + gzip.compress(body, mtime=0)
