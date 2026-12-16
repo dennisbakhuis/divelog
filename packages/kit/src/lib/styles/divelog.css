@@ -458,10 +458,11 @@
 /*
  * WebKit draws a native select at its own height and ignores min-height (25px on an
  * iPhone), so selects drop the native look and draw a chevron in the text colour: every
- * engine then sizes them like the inputs and buttons beside them. Placed last and two
- * attribute tests strong, so it wins over component and admin `background`/`padding`.
+ * engine then sizes them like the inputs and buttons beside them. Placed last and three
+ * attribute tests strong (0,3,1), so it wins over the component (`.toolbar select`, one
+ * class plus Svelte's scope class) and admin `background`/`padding` rules.
  */
-:where(.divelog) select:not([multiple]):not([size]) {
+:where(.divelog) select:not([multiple]):not([size]):not([data-native]) {
   appearance: none;
   padding-right: 32px;
   background-image:
