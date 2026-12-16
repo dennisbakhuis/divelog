@@ -50,7 +50,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 14px;
-    padding: 10px 8px 4px;
+    padding: 10px 0 4px;
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     align-items: center;

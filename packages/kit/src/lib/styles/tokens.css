@@ -20,6 +20,7 @@
 
   --dl-color-bg: var(--color-bg, #13415e);
   --dl-color-bg-elevated: var(--color-bg-elevated, #185074);
+  --dl-color-abyss: var(--color-abyss, color-mix(in srgb, var(--dl-color-bg) 62%, black));
   --dl-color-surface: var(--color-surface, #1c6089);
   --dl-color-surface-2: var(--color-surface-2, #2170a0);
   --dl-color-text: var(--color-text, #f5fafd);

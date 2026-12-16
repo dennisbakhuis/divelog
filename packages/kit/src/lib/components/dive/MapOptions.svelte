@@ -65,7 +65,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px 16px;
-    padding: 8px 8px 2px;
+    padding: 8px 0 2px;
     border-top: 1px solid var(--dl-color-border);
     margin-top: 6px;
   }

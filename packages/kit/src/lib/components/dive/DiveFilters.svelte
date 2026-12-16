@@ -450,8 +450,8 @@
     }
   }
   .divider {
-    width: 1px;
-    height: 18px;
+    width: var(--dl-rule-hair);
+    height: 28px;
     background: var(--dl-color-border-strong);
     margin: 0 4px;
   }
