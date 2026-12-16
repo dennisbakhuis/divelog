@@ -981,6 +981,12 @@
     text-decoration-color: var(--dl-color-border-strong);
     text-underline-offset: 2px;
   }
+  .buddy-name a,
+  .buddy-meta a {
+    display: inline-block;
+    min-height: 24px;
+    line-height: 24px;
+  }
   .avatar {
     flex: none;
     width: 36px;
