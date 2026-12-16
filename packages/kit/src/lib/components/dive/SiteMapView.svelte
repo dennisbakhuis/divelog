@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import MapGlyph from './MapGlyph.svelte';
   import {
     depthLabel,
@@ -46,9 +47,12 @@
     rotatedBounds,
     textWidth,
     under,
+    type LabelBox,
     type LabelCandidate,
     type Obstacle,
     type PlacedLabel,
+    type Segment,
+    withinPolygon,
   } from '$lib/core/map/labels';
 
   type Selection = {
@@ -900,6 +904,147 @@
   // The scale and turn of the view, in a key that ignores the pan: panning moves every label alike.
   const shape = $derived(`${view.a}|${view.b}|${view.c}|${view.d}|${k * zoom}`);
 
+  // Least gap between two labels, and between a label and the frame or the controls, in pixels.
+  const LABEL_GAP = 3;
+  const EDGE_GAP = 4;
+  // What crossing the dive's own route costs a label, against 1 for any other line.
+  const ROUTE_WEIGHT = 8;
+  // A drawn route (a path) counts half as much; depth contours, which fill whole slopes, least.
+  const LINE_WEIGHT: Partial<Record<MapLine['kind'], number>> = { path: 4, depth: 0.5 };
+  // A pan or zoom has settled once no change came for this long; only then do labels re-flow.
+  const SETTLE_MS = 120;
+  // Other spots for an area's name, nearest first: steps of a quarter of its width and of a line.
+  const AREA_SHIFTS: [number, number][] = [-3, -2, -1, 0, 1, 2, 3]
+    .flatMap((y) => [-2, -1, 0, 1, 2].map((x): [number, number] => [x, y]))
+    .filter(([x, y]) => x !== 0 || y !== 0)
+    .sort((p, q) => Math.hypot(p[0], p[1] * 1.5) - Math.hypot(q[0], q[1] * 1.5));
+
+  /**
+   * The frame's size and where the view controls sit on it, in pixels from the SVG's top-left
+   * corner. Measured once the view settles; null until then, and where nothing is laid out
+   * (server rendering, tests without layout).
+   */
+  let chrome = $state.raw<{ width: number; height: number; controls: LabelBox | null } | null>(
+    null,
+  );
+  let controls = $state<HTMLDivElement>();
+  // The drawing is letterboxed into the frame: the empty band on each side, in pixels.
+  const letterbox = $derived({
+    x: (clientWidth - width / hk) / 2,
+    y: (clientHeight - height / hk) / 2,
+  });
+  // How far the scale bar sits from the drawing's left edge, in pixels: clear of the control column.
+  const scaleInset = $derived.by(() => {
+    const group = chrome?.controls;
+    if (!group) return 14;
+    const bottom = clientHeight - letterbox.y;
+    const covered =
+      group.x < letterbox.x + 104 && group.y + group.h > bottom - 40 && group.y < bottom;
+    return covered ? Math.round(group.x + group.w - letterbox.x + 10) : 14;
+  });
+
+  /** Where the pan-free label pixels sit on the SVG: the pan plus any letterboxing. */
+  function screenOffset(): Point {
+    return {
+      x: (view.e - box.minX) / hk + letterbox.x,
+      y: (view.f - box.minY) / hk + letterbox.y,
+    };
+  }
+
+  function grow(r: LabelBox, by: number): LabelBox {
+    return { x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by };
+  }
+
+  function boundsOf(points: Point[]): LabelBox {
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+
+  /** The controls, compass and scale bar, in pixels from the SVG's corner, with a margin. */
+  function overlays(controlBox: LabelBox | null): LabelBox[] {
+    const blocks: LabelBox[] = controlBox ? [controlBox] : [];
+    const right = letterbox.x + width / hk;
+    const bottom = letterbox.y + height / hk;
+    const turn = ((rotation - map.north) * Math.PI) / 180;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const centre = { x: right - 24, y: letterbox.y + 36 };
+    const spin = ([x, y]: [number, number]) => ({
+      x: centre.x + x * cos - y * sin,
+      y: centre.y + x * sin + y * cos,
+    });
+    // The needle, its head and the N (about 8 by 12 pixels round its centre).
+    const needle: [number, number][] = [
+      [0, 12],
+      [0, -16],
+      [5, -4],
+      [-5, -4],
+    ];
+    const north = spin([0, -24]);
+    blocks.push(
+      boundsOf([
+        ...needle.map(spin),
+        { x: north.x - 5, y: north.y - 7 },
+        { x: north.x + 5, y: north.y + 7 },
+      ]),
+    );
+    const left = letterbox.x + scaleInset;
+    const base = bottom - 14;
+    if (map.to_scale) {
+      const bar = scaleBar / k;
+      const text = textWidth(`${scaleBar} m`, 12);
+      const from = Math.min(0, (bar - text) / 2);
+      const to = Math.max(bar, (bar + text) / 2);
+      blocks.push({ x: left + from, y: base - 22, w: to - from, h: 26 });
+    } else {
+      blocks.push({ x: left, y: base - 13, w: textWidth('not to scale', 12), h: 17 });
+    }
+    return blocks.map((b) => grow(b, EDGE_GAP));
+  }
+
+  function measure() {
+    if (!svg || !clientWidth || !clientHeight) {
+      chrome = null;
+      return;
+    }
+    const frameRect = svg.getBoundingClientRect();
+    const r = controls?.getBoundingClientRect();
+    const x0 = frameRect.left + svg.clientLeft;
+    const y0 = frameRect.top + svg.clientTop;
+    chrome = {
+      width: clientWidth,
+      height: clientHeight,
+      controls: r && r.width ? { x: r.left - x0, y: r.top - y0, w: r.width, h: r.height } : null,
+    };
+  }
+
+  // Everything that moves the frame, the controls, the compass or the scale bar on screen.
+  const chromeKey = $derived(
+    [
+      view.a,
+      view.b,
+      view.c,
+      view.d,
+      view.e,
+      view.f,
+      clientWidth,
+      clientHeight,
+      coarse,
+      moved,
+      fullscreen,
+      canFullscreen,
+      zoomControls,
+    ].join('|'),
+  );
+  $effect(() => {
+    void chromeKey;
+    const timer = setTimeout(measure, untrack(() => chrome) ? SETTLE_MS : 0);
+    return () => clearTimeout(timer);
+  });
+
   /** Keep a label along a line readable: never upside down on screen. */
   function upright(angle: number): number {
     let a = angle + rotation;
@@ -908,8 +1053,11 @@
     return a - rotation;
   }
 
-  /** Where each label goes, or no entry for a label that would collide with a more important one. */
-  const layout = $derived.by((): Map<string, PlacedLabel> => {
+  /**
+   * The labels, the symbols they keep off and the lines they would rather not cross, in pixels
+   * that ignore the pan.
+   */
+  const labelSet = $derived.by(() => {
     const [a, b, c, d, unit] = shape.split('|').map(Number);
     const screen = (p: MapPoint) => ({
       x: (a * p.x + c * p.y) / unit,
@@ -918,7 +1066,21 @@
     const turn = (Math.atan2(b, a) * 180) / Math.PI;
     const candidates: LabelCandidate[] = [];
     const obstacles: Obstacle[] = [];
+    const segments: Segment[] = [];
     const lineH = (size: number) => size * LEADING;
+    // A line's own label (an edge's length, a drawn line's name) may sit on it.
+    const trace = (
+      id: string,
+      points: MapPoint[],
+      weight: number,
+      owned: boolean,
+      closed = false,
+    ) => {
+      const ring = closed && points.length > 2 ? [...points, points[0]] : points;
+      const owner = owned ? id : undefined;
+      for (let i = 1; i < ring.length; i++)
+        segments.push({ a: screen(ring[i - 1]), b: screen(ring[i]), weight, owner, line: id });
+    };
 
     map.nodes.forEach((node) => {
       const at = screen(node);
@@ -979,11 +1141,21 @@
       const size = area.label ? NAME : SOUNDING;
       const at = screen(area.kind === 'depth' ? bandLabelAt(area) : centroid(area.points));
       const w = textWidth(text, size);
-      const anchor = area.kind === 'depth' ? { x: at.x, y: at.y - lineH(size) / 2 } : at;
+      const h = lineH(size);
+      const anchor = area.kind === 'depth' ? { x: at.x, y: at.y - h / 2 } : at;
+      // A name may slide off a line that runs through the middle, as long as it stays in its area.
+      const outline = area.kind === 'depth' ? [] : area.points.map(screen);
+      const spots = [
+        anchor,
+        ...AREA_SHIFTS.map(([x, y]) => ({
+          x: anchor.x + (x * w) / 4,
+          y: anchor.y + y * (h + LABEL_GAP),
+        })).filter((p) => withinPolygon(p, outline)),
+      ];
       candidates.push({
         id: `a:${area.id}`,
         priority: area.label ? PRIORITY.feature + 0.2 : PRIORITY.measure,
-        options: centred(anchor, w, lineH(size)),
+        options: spots.flatMap((p) => centred(p, w, h)),
       });
     }
 
@@ -1016,7 +1188,39 @@
         });
       }
     }
-    return placeLabels(candidates, obstacles);
+
+    // The dive's own route weighs most; other survey lines, tracks and drawn lines a little.
+    for (const edge of map.edges) {
+      const ends = edgeEndpoints(map, edge);
+      if (!ends) continue;
+      const weight = routed && onRoute(edge) ? ROUTE_WEIGHT : 1;
+      trace(`e:${edge.from}|${edge.to}`, [ends.a, ends.b], weight, true);
+    }
+    if (path.length > 1) trace('path', path, ROUTE_WEIGHT, false);
+    tracks.forEach((t, i) => trace(`t:${i}`, t.path, 1, false));
+    for (const line of map.lines)
+      trace(`l:${line.id}`, line.points, LINE_WEIGHT[line.kind] ?? 1, true, line.closed);
+    return { candidates, obstacles, segments };
+  });
+
+  /** Where each label goes, or no entry for a label that would collide with a more important one. */
+  const layout = $derived.by((): Map<string, PlacedLabel> => {
+    const { candidates, obstacles, segments } = labelSet;
+    const seen = chrome;
+    if (!seen) return placeLabels(candidates, obstacles, { pad: LABEL_GAP, segments });
+    // Read without tracking: a pan alone moves every label alike, and only re-runs once it settles.
+    const at = untrack(screenOffset);
+    const shift = (r: LabelBox): LabelBox => ({ x: r.x - at.x, y: r.y - at.y, w: r.w, h: r.h });
+    return placeLabels(candidates, [...obstacles, ...overlays(seen.controls).map(shift)], {
+      pad: LABEL_GAP,
+      segments,
+      frame: shift({
+        x: EDGE_GAP,
+        y: EDGE_GAP,
+        w: seen.width - 2 * EDGE_GAP,
+        h: seen.height - 2 * EDGE_GAP,
+      }),
+    });
   });
 
   /** Which side of its anchor a placed box ended up on. */
@@ -1036,6 +1240,16 @@
 
   function distanceText(edge: MapEdge): string {
     return `${edgeLength(map, edge)} m${edge.note ? ` · ${edge.note}` : ''}`;
+  }
+
+  /** Where an area's label sits from its anchor, in the label's upright frame; null when dropped. */
+  function areaShift(key: string, p: MapPoint) {
+    const placed = layout.get(key);
+    if (!placed) return null;
+    const unit = k * zoom;
+    const at = { x: (view.a * p.x + view.c * p.y) / unit, y: (view.b * p.x + view.d * p.y) / unit };
+    const { box } = placed;
+    return { dx: (box.x + box.w / 2 - at.x) * k, dy: (box.y + box.h / 2 - at.y) * k };
   }
 
   /**
@@ -1142,6 +1356,7 @@
       <g class="areas">
         {#each areas as area (area.id)}
           {@const c = area.kind === 'depth' ? bandLabelAt(area) : centroid(area.points)}
+          {@const shift = areaShift(`a:${area.id}`, c)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
             class="area {area.kind}"
@@ -1163,7 +1378,7 @@
             }}
           >
             <polygon points={polygon(area.points)} style:fill={areaFill(area)} />
-            {#if layout.has(`a:${area.id}`)}
+            {#if shift}
               {@const size = area.label ? NAME : SOUNDING}
               <text
                 class="area-label"
@@ -1171,7 +1386,8 @@
                 class:land={area.kind === 'outline'}
                 x={c.x}
                 y={c.y}
-                dy={area.kind === 'depth' ? ((-size * LEADING) / 2) * k : 0}
+                dx={shift.dx}
+                dy={shift.dy}
                 font-size={size * k}
                 dominant-baseline="central"
                 text-anchor="middle"
@@ -1540,7 +1756,7 @@
     {#if map.to_scale}
       <g
         class="scale"
-        transform="translate({box.minX + 14 * hk} {box.maxY - 14 * hk})"
+        transform="translate({box.minX + scaleInset * hk} {box.maxY - 14 * hk})"
         font-size={12 * hk}
       >
         <line x1="0" y1="0" x2={scaleBar * zoom} y2="0" />
@@ -1549,12 +1765,15 @@
         <text x={(scaleBar * zoom) / 2} y={-6 * hk} text-anchor="middle">{scaleBar} m</text>
       </g>
     {:else}
-      <text class="not-to-scale" x={box.minX + 14 * hk} y={box.maxY - 14 * hk} font-size={12 * hk}
-        >not to scale</text
+      <text
+        class="not-to-scale"
+        x={box.minX + scaleInset * hk}
+        y={box.maxY - 14 * hk}
+        font-size={12 * hk}>not to scale</text
       >
     {/if}
   </svg>
-  <div class="view-controls" role="group" aria-label="Map view">
+  <div class="view-controls" role="group" aria-label="Map view" bind:this={controls}>
     {#if zoomControls}
       <button type="button" onclick={() => zoomIn()} title="Zoom in (+)" aria-label="Zoom in"
         >{@render icon('M8 3v10M3 8h10')}</button
@@ -1708,12 +1927,15 @@
     vector-effect: non-scaling-stroke;
     cursor: grab;
   }
+  /* A column down the left edge that wraps into a second one on a short frame. */
   .view-controls {
     position: absolute;
     top: 8px;
     left: 8px;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(auto-fill, 32px);
+    max-height: calc(100% - 16px);
     gap: 4px;
   }
   .view-controls button {
@@ -2131,7 +2353,7 @@
       left: auto;
       right: 8px;
       bottom: 8px;
-      flex-direction: row;
+      grid-template-rows: none;
     }
     .view-controls .turn {
       display: none;

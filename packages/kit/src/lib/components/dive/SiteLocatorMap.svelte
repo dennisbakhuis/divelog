@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import type { Map as MapLibreMap } from 'maplibre-gl';
+  import type { LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
   import type { NearbySite } from '$lib/core/dive/types';
   import {
     absoluteTilesBase,
@@ -39,6 +39,29 @@
 
   let container: HTMLDivElement | undefined = $state();
   let ready = $state(false);
+
+  // Names of lakes, seas and islands sit on one point; these let one step aside from the pins.
+  const AREA_NAMES = new Set(['water_label_lakes', 'water_label_ocean', 'earth_label_islands']);
+  // The pins' footprint in pixels (the 16 px site mark and its ring), and how far a name steps
+  // aside in ems: clear of it, with MapLibre's 2 px padding on the pin and on the text.
+  const PIN_SPACE = 22;
+  const NAME_OFFSET = 1.5;
+
+  /** The basemap, with names of water and islands free to move off the pins rather than vanish. */
+  function basemap(all: LayerSpecification[]): LayerSpecification[] {
+    return all.map((layer) =>
+      layer.type === 'symbol' && AREA_NAMES.has(layer.id)
+        ? {
+            ...layer,
+            layout: {
+              ...layer.layout,
+              'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'],
+              'text-radial-offset': NAME_OFFSET,
+            },
+          }
+        : layer,
+    );
+  }
 
   function pin(className: string, title: string): HTMLDivElement {
     const el = document.createElement('div');
@@ -97,7 +120,7 @@
               attribution: index.attribution,
             },
           },
-          layers: layers('protomaps', siteFlavor(palette), { lang: 'en' }),
+          layers: basemap(layers('protomaps', siteFlavor(palette), { lang: 'en' })),
         },
         center: [lon, lat],
         zoom: startZoom(siteType),
@@ -127,6 +150,32 @@
       new maplibre.Marker({ element: pin('site-pin', name) }).setLngLat([lon, lat]).addTo(instance);
 
       instance.on('load', () => {
+        // The pins are HTML markers, which map labels cannot see. An empty icon under each one,
+        // in the top layer, is placed first and keeps every basemap label clear of it.
+        instance.addImage('pin-space', {
+          width: PIN_SPACE,
+          height: PIN_SPACE,
+          data: new Uint8Array(PIN_SPACE * PIN_SPACE * 4),
+        });
+        instance.addSource('pins', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [[lon, lat], ...(access ? [[access.lon, access.lat]] : [])].map(
+              (coordinates) => ({
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'Point', coordinates },
+              }),
+            ),
+          },
+        });
+        instance.addLayer({
+          id: 'pin-space',
+          type: 'symbol',
+          source: 'pins',
+          layout: { 'icon-image': 'pin-space', 'icon-allow-overlap': true },
+        });
         if (access) {
           instance.addSource('access', {
             type: 'geojson',
@@ -161,7 +210,7 @@
       const ensureContext = () => {
         const context = instance
           .queryRenderedFeatures()
-          .filter((f) => !f.layer.id.startsWith('water'));
+          .filter((f) => !f.layer.id.startsWith('water') && f.layer.id !== 'pin-space');
         if (instance.getZoom() <= 9 || context.length >= 4) return;
         instance.zoomTo(instance.getZoom() - 1, { duration: 0 });
         instance.once('idle', ensureContext);

@@ -426,6 +426,33 @@ describe('SiteMapView labels and opening view', () => {
     unmount(app);
   });
 
+  it('moves a name off a line that runs through its first spot', () => {
+    const wreck = named('w', 0, 0, 'Wrack');
+    const posts = [
+      { ...node('s1', 1), y: -30 },
+      { ...node('s2', 1), y: 30 },
+    ];
+    const line: SiteMap['edges'][number] = {
+      from: 's1',
+      to: 's2',
+      distance: null,
+      azimuth: null,
+      note: '',
+      style: 'line',
+    };
+    const anchorOf = (site: SiteMap) => {
+      const target = document.createElement('div');
+      const app = mount(SiteMapView, { target, props: { map: site } });
+      flushSync();
+      const anchor = target.querySelector('text.label')?.getAttribute('text-anchor');
+      unmount(app);
+      return anchor;
+    };
+    const open: SiteMap = { ...lake, lines: [], nodes: [wreck, ...posts] };
+    expect(anchorOf(open)).toBe('start');
+    expect(anchorOf({ ...open, edges: [line] })).toBe('end');
+  });
+
   it('sets every label at 12 px or more on screen', () => {
     const target = document.createElement('div');
     const app = mount(SiteMapView, { target, props: { map: lake } });

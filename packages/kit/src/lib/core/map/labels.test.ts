@@ -3,12 +3,16 @@ import {
   PRIORITY,
   around,
   centred,
+  crosses,
+  inside,
   overlaps,
   placeLabels,
   rotatedBounds,
   textWidth,
   under,
+  withinPolygon,
   type LabelCandidate,
+  type Segment,
 } from './labels.js';
 
 function label(id: string, x: number, y: number, priority: number, w = 60, h = 14): LabelCandidate {
@@ -96,7 +100,118 @@ describe('placeLabels', () => {
   });
 });
 
+describe('placeLabels in a frame', () => {
+  const frame = { x: 0, y: 0, w: 200, h: 100 };
+
+  it('takes a spot inside the frame over a preferred one that would run off it', () => {
+    const placed = placeLabels([label('a', 180, 50, 1)], [], { frame });
+    expect(placed.get('a')?.slot).toBe('left');
+    expect(inside(placed.get('a')!.box, frame)).toBe(true);
+  });
+
+  it('drops a label that fits nowhere inside the frame', () => {
+    expect(placeLabels([label('a', 250, 50, 1)], [], { frame }).size).toBe(0);
+    expect(placeLabels([label('a', 100, 50, 1, 210)], [], { frame }).size).toBe(0);
+  });
+
+  it('keeps every label inside the frame and clear of a control group', () => {
+    const controls = { x: 0, y: 0, w: 44, h: 100 };
+    const many = Array.from({ length: 40 }, (_, i) =>
+      label(`n${i}`, (i * 37) % 220, (i * 23) % 110, i % 5, 40, 12),
+    );
+    for (const { box } of placeLabels(many, [controls], { frame }).values()) {
+      expect(inside(box, frame)).toBe(true);
+      expect(overlaps(box, controls)).toBe(false);
+    }
+  });
+
+  it('keeps the gap it is given between labels', () => {
+    const a = { id: 'a', priority: 1, options: centred({ x: 0, y: 0 }, 40, 10) };
+    const b = { id: 'b', priority: 1, options: centred({ x: 42, y: 0 }, 40, 10) };
+    expect(placeLabels([a, b], [], { pad: 1 }).size).toBe(2);
+    expect(placeLabels([a, b], [], { pad: 3 }).size).toBe(1);
+  });
+});
+
+describe('placeLabels with lines to avoid', () => {
+  const route: Segment = { a: { x: 20, y: -50 }, b: { x: 20, y: 50 }, weight: 8 };
+
+  it('moves a label off the route to a clean spot', () => {
+    expect(placeLabels([label('a', 0, 0, 1)]).get('a')?.slot).toBe('right');
+    expect(placeLabels([label('a', 0, 0, 1)], [], { segments: [route] }).get('a')?.slot).toBe(
+      'left',
+    );
+  });
+
+  it('crosses the cheapest line when every spot crosses one', () => {
+    const left: Segment = { a: { x: -20, y: -50 }, b: { x: -20, y: 50 }, weight: 1 };
+    const across: Segment = { a: { x: -100, y: -12 }, b: { x: 100, y: -12 }, weight: 8 };
+    const below: Segment = { a: { x: -100, y: 15 }, b: { x: 100, y: 15 }, weight: 8 };
+    const placed = placeLabels([label('a', 0, 0, 1)], [], {
+      segments: [route, left, across, below],
+    });
+    expect(placed.get('a')?.slot).toBe('left');
+  });
+
+  it('counts a line once however often a spot crosses it', () => {
+    const zigzag: Segment[] = [
+      { a: { x: 15, y: -50 }, b: { x: 30, y: 0 }, weight: 1, line: 'shore' },
+      { a: { x: 30, y: 0 }, b: { x: 15, y: 50 }, weight: 1, line: 'shore' },
+    ];
+    const left: Segment = { a: { x: -20, y: -50 }, b: { x: -20, y: 50 }, weight: 1.5 };
+    const across: Segment = { a: { x: -100, y: -12 }, b: { x: 100, y: -12 }, weight: 8 };
+    const below: Segment = { a: { x: -100, y: 15 }, b: { x: 100, y: 15 }, weight: 8 };
+    const segments = [...zigzag, left, across, below];
+    expect(placeLabels([label('a', 0, 0, 1)], [], { segments }).get('a')?.slot).toBe('right');
+    const apart = segments.map((s) => ({ ...s, line: undefined }));
+    expect(placeLabels([label('a', 0, 0, 1)], [], { segments: apart }).get('a')?.slot).toBe('left');
+  });
+
+  it('still places a label that can only cross, rather than dropping it', () => {
+    const only = { id: 'a', priority: 1, options: centred({ x: 20, y: 0 }, 40, 10) };
+    expect(placeLabels([only], [], { segments: [route] }).has('a')).toBe(true);
+  });
+
+  it('lets a label sit on its own line', () => {
+    const own = { ...route, owner: 'a' };
+    expect(placeLabels([label('a', 0, 0, 1)], [], { segments: [own] }).get('a')?.slot).toBe(
+      'right',
+    );
+  });
+
+  it('never trades a free spot for a collision to avoid a line', () => {
+    const wall = { x: -200, y: -200, w: 190, h: 400 };
+    const placed = placeLabels([label('a', 0, 0, 1)], [wall], { segments: [route] });
+    expect(placed.get('a')?.slot).not.toBe('left');
+  });
+});
+
 describe('label geometry', () => {
+  it('finds a segment through a box, and misses one beside it', () => {
+    const box = { x: 0, y: 0, w: 10, h: 10 };
+    expect(crosses({ x: -5, y: 5 }, { x: 15, y: 5 }, box)).toBe(true);
+    expect(crosses({ x: 2, y: 2 }, { x: 3, y: 3 }, box)).toBe(true);
+    expect(crosses({ x: -5, y: -5 }, { x: 15, y: 15 }, box)).toBe(true);
+    expect(crosses({ x: -5, y: 12 }, { x: 15, y: 12 }, box)).toBe(false);
+    expect(crosses({ x: -5, y: 0 }, { x: 5, y: -10 }, box)).toBe(false);
+    expect(crosses({ x: 20, y: 5 }, { x: 30, y: 5 }, box)).toBe(false);
+  });
+
+  it('tells a point inside a polygon from one outside it', () => {
+    const l = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 4 },
+      { x: 4, y: 4 },
+      { x: 4, y: 10 },
+      { x: 0, y: 10 },
+    ];
+    expect(withinPolygon({ x: 2, y: 8 }, l)).toBe(true);
+    expect(withinPolygon({ x: 8, y: 2 }, l)).toBe(true);
+    expect(withinPolygon({ x: 8, y: 8 }, l)).toBe(false);
+    expect(withinPolygon({ x: 2, y: 2 }, [])).toBe(false);
+  });
+
   it('estimates wider text for longer and capital-heavy strings', () => {
     expect(textWidth('Baum', 12)).toBeLessThan(textWidth('Weihnachtsbaumwald', 12));
     expect(textWidth('MMMM', 12)).toBeGreaterThan(textWidth('iiii', 12));
