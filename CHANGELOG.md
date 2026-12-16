@@ -3,6 +3,13 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.7.2 — select chevrons (16 December 2026)
+
+- The select chevron from 0.7.1 was hidden on selects whose component sets `background`
+  (`.toolbar select` on Sites and People, the globe's size and colour options): the rule is now
+  three attribute tests strong, so it wins there too. Add `data-native` to a select to keep the
+  browser's own look.
+
 ## 0.7.1 — the log page lines up (16 December 2026)
 
 Kit only; the server is unchanged apart from its version.
