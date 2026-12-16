@@ -705,7 +705,7 @@
   }
   @media (pointer: coarse) {
     .dl-combobox .dl-combobox-input {
-      font-size: max(var(--dl-text-body), 1rem);
+      font-size: max(16px, var(--dl-text-body), 1rem);
     }
     .dl-combobox-chip-remove,
     .dl-combobox-clear,
