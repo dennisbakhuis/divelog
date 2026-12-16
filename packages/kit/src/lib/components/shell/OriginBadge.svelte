@@ -21,12 +21,9 @@
 
 <style>
   .origin {
-    font-size: 10px;
-    padding: 1px 8px;
+    font-size: var(--dl-text-micro);
   }
   .detail {
-    text-transform: none;
-    letter-spacing: 0;
     color: var(--dl-color-text-muted);
   }
 </style>

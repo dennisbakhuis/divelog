@@ -148,14 +148,13 @@
   }
   .tile-title {
     font-family: var(--dl-font-display);
-    font-size: 22px;
+    font-stretch: var(--dl-h3-wdth);
+    font-size: var(--dl-text-h3);
     font-weight: 600;
   }
   .tile-link {
-    font-size: 13px;
-    opacity: 0.7;
-    font-family: var(--dl-font-mono);
-    color: inherit;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
     text-decoration: none;
   }
   .tile-link::after {
@@ -164,17 +163,15 @@
     inset: 0;
   }
   .tile:hover .tile-link {
-    opacity: 1;
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .tile-blurb {
-    opacity: 0.8;
-    font-size: 15px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-small);
     line-height: 1.5;
     max-width: 44ch;
-  }
-  .muted {
-    opacity: 0.5;
   }
   .stats {
     margin: auto 0 0;
@@ -183,11 +180,8 @@
     gap: 18px 12px;
   }
   .stats dt {
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    opacity: 0.65;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .spark {
     margin: 22px 0 0;
@@ -211,7 +205,7 @@
     stroke-dashoffset: 0;
   }
   .spark-dot {
-    fill: var(--dl-color-warm);
+    fill: var(--dl-color-accent2);
   }
   .spark svg.armed .spark-line {
     stroke-dashoffset: 1;
@@ -243,20 +237,14 @@
     justify-content: space-between;
     gap: 12px;
     margin-top: 6px;
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    opacity: 0.6;
-  }
-  .spark-caption {
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
+    font-style: italic;
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
   .last-dive {
     margin: 14px 0 0;
-    font-family: var(--dl-font-mono);
-    font-size: 13px;
-    opacity: 0.75;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .last-dive a {
     position: relative;
@@ -267,12 +255,12 @@
     text-underline-offset: 3px;
   }
   .last-dive a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .stats dd {
     margin: 2px 0 0;
     font-size: clamp(26px, 3vw, 36px);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1;
   }
 </style>

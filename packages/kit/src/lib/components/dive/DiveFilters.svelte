@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagLabel } from './tag-label';
   import type { DiveEnvelope } from '$lib/core/dive/types';
   import { announce } from '$lib/core/ui/announce';
   import {
@@ -282,7 +283,7 @@
         aria-pressed={filter.tags.includes(tag)}
         onclick={() => onChange(toggleTag(filter, tag))}
       >
-        {tag}
+        {tagLabel(tag)}
       </button>
     {/each}
     <span class="divider" aria-hidden="true"></span>
@@ -349,41 +350,37 @@
   }
   input {
     font: inherit;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-control);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
+    min-height: 44px;
     padding: 9px 12px;
     width: 100%;
-  }
-  input:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--dl-color-focus-ring);
-    outline-offset: 1px;
   }
   .clear {
     flex: none;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text);
     background: none;
-    border: 1px dashed var(--dl-color-border-strong);
-    border-radius: 999px;
-    padding: 7px 14px;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius);
+    min-height: 44px;
+    padding: 0 14px;
     cursor: pointer;
     white-space: nowrap;
   }
   .clear:hover {
-    border-color: var(--dl-color-accent);
-    color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-link);
   }
 
-  /* One grid of equal fields, each with a small caption: reads as a form, not a jumble. */
   .fields {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-    gap: 10px 12px;
+    gap: 12px;
   }
   .field {
     display: flex;
@@ -392,33 +389,35 @@
     min-width: 0;
   }
   .field span {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    font-weight: 500;
+    color: var(--dl-color-text-muted);
   }
   .field.set span {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
+    text-decoration: underline;
+    text-decoration-color: var(--dl-color-accent2);
+    text-decoration-thickness: var(--dl-rule-mark);
+    text-underline-offset: 3px;
   }
   select {
     font: inherit;
-    font-size: 13.5px;
+    font-size: var(--dl-text-small);
     width: 100%;
     color: var(--dl-color-text-muted);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-control);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
+    min-height: 44px;
     padding: 7px 10px;
     cursor: pointer;
-    transition: border-color 0.15s ease;
   }
   select:hover {
     border-color: var(--dl-color-text-muted);
   }
   .field.set select {
     color: var(--dl-color-text);
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-text);
   }
   select.names {
     text-transform: capitalize;
@@ -432,6 +431,25 @@
   }
   .chips .dl-tag {
     cursor: pointer;
+    min-height: 36px;
+    padding: 0 12px;
+    font: inherit;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: var(--dl-text-label);
+    background: transparent;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius);
+  }
+  .chips .dl-tag:hover {
+    color: var(--dl-color-text);
+    border-color: var(--dl-color-text-muted);
+  }
+  @media (pointer: coarse) {
+    .chips .dl-tag {
+      min-height: var(--dl-tap-min);
+    }
   }
   .divider {
     width: 1px;
@@ -443,12 +461,14 @@
     display: none;
   }
   .dl-tag.active {
-    border-color: var(--dl-color-accent);
-    color: var(--dl-color-accent);
+    background: var(--dl-color-accent-soft);
+    border-color: var(--dl-color-text);
+    color: var(--dl-color-text);
   }
-  .dl-tag.pinned {
-    border-color: var(--dl-color-warm);
-    color: var(--dl-color-warm);
+  .chips .dl-tag.pinned {
+    border-color: var(--dl-color-accent2);
+    background: var(--dl-color-accent2-soft);
+    color: var(--dl-color-accent2-ink);
   }
   .dl-tag.pinned::before {
     display: none;

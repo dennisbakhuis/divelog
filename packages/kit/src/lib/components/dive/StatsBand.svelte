@@ -1,16 +1,18 @@
 <script lang="ts">
   import type { DiveStats } from '$lib/core/dive/types';
-  import { headlineTiles, notableTiles, recordTiles } from '$lib/core/dive/stats-view';
+  import { headlineTiles, recordTiles } from '$lib/core/dive/stats-view';
   import { getDivelog } from '$lib/core/dive/context';
   import { counter } from '$lib/components/anim/counter';
   import { reveal } from '$lib/components/anim/reveal';
 
   let { stats }: { stats: DiveStats } = $props();
 
-  const headline = $derived(headlineTiles(stats));
+  const HEADLINE = ['Dives', 'Time underwater', 'Countries', 'Sites'];
+
   const { urls } = getDivelog();
-  const notable = $derived(notableTiles(stats, urls));
+  const headline = $derived(headlineTiles(stats).filter((t) => HEADLINE.includes(t.label)));
   const records = $derived(recordTiles(stats, urls));
+  const since = $derived(stats.first_dive ? stats.first_dive.slice(0, 4) : null);
 
   function numeric(value: string): { n: number; suffix: string; decimals: number } | null {
     const m = /^([\d.]+)(.*)$/.exec(value);
@@ -23,10 +25,10 @@
 
 <section class="band" use:reveal={{ stagger: 50 }}>
   <div class="dl-container">
-    <dl class="headline">
+    <dl class="cartouche">
       {#each headline as tile (tile.label)}
         {@const num = numeric(tile.value)}
-        <div class="tile" data-reveal>
+        <div class="cell" data-reveal>
           <dt>{tile.label}</dt>
           <dd class="dl-num">
             {#if num}
@@ -47,107 +49,102 @@
         </div>
       {/each}
     </dl>
-    <div class="secondary">
-      <div class="notable">
-        {#each notable as tile (tile.label)}
-          <a class="mini" href={tile.href} data-reveal>
-            <span class="k">{tile.label}</span>
-            <span class="v dl-num">{tile.value}</span>
-          </a>
-        {/each}
-      </div>
-      <div class="records">
-        {#each records as tile (tile.label)}
-          <a class="mini record" href={tile.href} data-reveal>
+    {#if since}<p class="since">Diving since <span class="dl-num">{since}</span></p>{/if}
+    <ul class="records">
+      {#each records as tile (tile.label)}
+        <li data-reveal>
+          <a class="record" href={tile.href}>
             <span class="k">{tile.label}</span>
             <span class="v dl-num">{tile.value}</span>
             {#if tile.note}<span class="note">{tile.note}</span>{/if}
           </a>
-        {/each}
-      </div>
-    </div>
+        </li>
+      {/each}
+    </ul>
   </div>
 </section>
 
 <style>
   .band {
     background: var(--dl-color-bg-elevated);
-    border-top: 1px solid var(--dl-color-border);
-    border-bottom: 1px solid var(--dl-color-border);
+    border-top: var(--dl-rule-hair) solid var(--dl-color-border);
+    border-bottom: var(--dl-rule-hair) solid var(--dl-color-border);
     padding: 40px 0;
   }
   dl {
     margin: 0;
   }
-  .headline {
+  .cartouche {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 24px 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border: var(--dl-rule-ink) solid var(--dl-color-text);
   }
-  .tile dt,
-  .mini .k {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
-  }
-  .tile {
+  .cell {
     container-type: inline-size;
     min-width: 0;
+    padding: 16px 18px 18px;
   }
-  .tile dd {
+  .cell + .cell {
+    border-left: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+  }
+  @media (max-width: 640px) {
+    .cartouche {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cell:nth-child(n + 3) {
+      border-top: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    }
+    .cell:nth-child(3) {
+      border-left: 0;
+    }
+  }
+  .cell dt,
+  .record .k {
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+  }
+  .cell dd {
     margin: 4px 0 0;
-    font-size: clamp(30px, 4vw, 44px);
-    font-size: clamp(24px, min(4vw, 21cqi), 44px);
-    font-weight: 500;
-    line-height: 1;
+    font-size: clamp(34px, min(5vw, 24cqi), 52px);
+    font-weight: 600;
+    line-height: 1.05;
     white-space: nowrap;
     color: var(--dl-color-text);
   }
   .note {
     display: block;
-    font-size: var(--dl-text-sm);
-    color: var(--dl-color-text-faint);
-    margin-top: 4px;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+    margin-top: 2px;
   }
-  .secondary {
-    margin-top: 32px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: flex-start;
-    justify-content: space-between;
+  .since {
+    margin: 12px 0 0;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
-  .notable,
   .records {
+    list-style: none;
+    margin: 28px 0 0;
+    padding: 0;
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 12px 40px;
   }
-  .mini {
+  .record {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 10px 14px;
-    border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    background: var(--dl-color-surface);
     text-decoration: none;
     color: inherit;
-    min-width: 120px;
-    transition: border-color 0.15s ease;
   }
-  .mini:hover {
-    border-color: var(--dl-color-accent);
-  }
-  .mini .v {
-    margin: 0;
-    font-size: var(--dl-text-2xl);
-    font-weight: 500;
-    line-height: 1.1;
+  .record:hover .v {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
   .record .v {
-    color: var(--dl-color-warm);
+    font-size: var(--dl-text-h3);
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--dl-color-accent2-ink);
   }
 </style>

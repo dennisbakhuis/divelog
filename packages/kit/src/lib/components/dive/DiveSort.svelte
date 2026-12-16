@@ -75,16 +75,17 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   select {
     font: inherit;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-control);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
+    min-height: 40px;
     padding: 6px 10px;
   }
   @media (max-width: 480px) {
