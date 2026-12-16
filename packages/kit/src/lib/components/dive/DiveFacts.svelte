@@ -3,6 +3,8 @@
   import { profileSpark } from '$lib/core/dive/dive-page';
   import type { Dive } from '$lib/core/dive/types';
   import { getDivelog } from '$lib/core/dive/context';
+  import Cartouche from './Cartouche.svelte';
+  import Jargon from './Jargon.svelte';
 
   const { urls } = getDivelog();
 
@@ -133,7 +135,7 @@
 </script>
 
 <div class="facts">
-  <dl class="row">
+  <Cartouche size="lg" min={150} label="The dive in numbers">
     {#if spark}
       <div class="spark-tile">
         <dt>Profile</dt>
@@ -153,21 +155,21 @@
     {/if}
     {#each numbers as fact (fact.label)}
       <div>
-        <dt>{fact.label}</dt>
-        <dd class:dl-num={fact.numeric}>
-          {fact.value}{#if fact.sub}<small class="sub dl-num">{fact.sub}</small>{/if}
+        <dt><Jargon text={fact.label} /></dt>
+        <dd class="num">
+          {fact.value}{#if fact.sub}<small class="note">{fact.sub}</small>{/if}
         </dd>
       </div>
     {/each}
-  </dl>
+  </Cartouche>
 
-  <p class="divider"><span>Kit</span></p>
+  <h2 class="group">Kit and gas</h2>
 
-  <dl class="row">
+  <Cartouche size="md" min={170} label="Kit and gas">
     {#each kit as fact (fact.label)}
       <div>
-        <dt>{fact.label}</dt>
-        <dd class:dl-num={fact.numeric}>{fact.value}</dd>
+        <dt><Jargon text={fact.label} /></dt>
+        <dd class:num={fact.numeric}><Jargon text={fact.value} /></dd>
       </div>
     {/each}
     {#if dive.gear_setup}<div>
@@ -186,65 +188,23 @@
         <dt>Conditions</dt>
         <dd class="small">{dive.conditions}</dd>
       </div>{/if}
-  </dl>
+  </Cartouche>
 </div>
 
 <style>
   .facts {
-    margin: 22px 0 0;
-    padding: 16px 18px;
-    border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    background: var(--dl-color-bg-elevated);
+    margin: 28px 0 0;
   }
-  .row {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 14px 16px;
-    margin: 0;
-  }
-  .row > div {
-    display: grid;
-    grid-row: span 2;
-    grid-template-rows: subgrid;
-    row-gap: 0;
-    align-content: start;
-    min-width: 0;
-  }
-  .row .wide {
-    grid-column: 1 / -1;
-  }
-  dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--dl-color-text-muted);
-  }
-  dd {
-    margin: 2px 0 0;
-    font-size: 18px;
-    line-height: 1.3;
-    font-weight: 500;
-    overflow-wrap: anywhere;
-  }
-  dd.small {
-    font-size: 14px;
-    font-weight: 400;
-  }
-  .sub {
-    display: block;
-    font-size: 11.5px;
-    font-weight: 400;
-    color: var(--dl-color-text-faint);
+  .group {
+    margin: 28px 0 12px;
+    font-size: var(--dl-text-h3);
   }
   .spark-tile {
     grid-column: span 2;
   }
   .spark-cell {
-    margin: 2px 0 0;
     height: 46px;
+    margin: 4px 0 0;
   }
   .spark {
     width: 100%;
@@ -259,29 +219,5 @@
     stroke: var(--dl-color-accent);
     stroke-width: 1.5;
     stroke-linejoin: round;
-  }
-  .divider {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 16px 0 12px;
-    font-family: var(--dl-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-faint);
-  }
-  .divider::after {
-    content: '';
-    flex: 1;
-    border-top: 1px solid var(--dl-color-border);
-  }
-  @media (max-width: 480px) {
-    .facts {
-      padding: 16px;
-    }
-    .row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 </style>

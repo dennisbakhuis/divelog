@@ -23,7 +23,6 @@
 
 <section class="page dl-container">
   <a class="back" href={urls.log()}>← Dive log</a>
-  <p class="dl-kicker">Gear</p>
   <h1>{copy.gearTitle}</h1>
   <p class="lede">{copy.gearLede}</p>
 
@@ -44,9 +43,13 @@
         <article class="dl-card setup" id={setup.slug} data-reveal>
           <header>
             <h2>{setup.name}</h2>
-            <a class="count dl-num" href={urls.filter({ setup: setup.slug })}
-              >{pluralize(setup.dive_count, 'dive')} →</a
-            >
+            {#if setup.dive_count}
+              <a class="count num" href={urls.filter({ setup: setup.slug })}
+                >{pluralize(setup.dive_count, 'dive')} →</a
+              >
+            {:else}
+              <span class="count none">not in the log yet</span>
+            {/if}
           </header>
           {#if setup.description_html}
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
@@ -55,8 +58,8 @@
           <ul class="setup-items">
             {#each setup.items as item (item.id)}
               <li>
-                <a href="#item-{item.id}">{item.name}</a><span class="muted">
-                  · {item.brand} {item.model}</span
+                <a href="#item-{item.id}">{item.name}</a><span class="muted"
+                  >&nbsp;·&nbsp;{item.brand} {item.model}</span
                 >
               </li>
             {/each}
@@ -79,9 +82,11 @@
             <div class="item-body">
               <h4>{item.name}</h4>
               <p class="muted">{item.brand} {item.model}</p>
-              <p class="facts dl-num">
-                {#if item.acquired}since {formatDate(item.acquired)} ·
-                {/if}{pluralize(item.dive_count, 'dive')}
+              <p class="facts">
+                {#if item.acquired}<span class="num">since {formatDate(item.acquired)}</span> ·
+                {/if}{#if item.dive_count}<span class="num"
+                    >{pluralize(item.dive_count, 'dive')}</span
+                  >{:else}not in the log yet{/if}
               </p>
               {#if item.notes_html}
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
@@ -103,10 +108,9 @@
             <strong>{item.name}</strong>
             <span class="muted"
               >{item.brand}
-              {item.model} · {formatDate(item.acquired)} – {formatDate(item.retired)} · {pluralize(
-                item.dive_count,
-                'dive',
-              )}</span
+              {item.model} · {formatDate(item.acquired)} – {formatDate(
+                item.retired,
+              )}{item.dive_count ? ` · ${pluralize(item.dive_count, 'dive')}` : ''}</span
             >
           </li>
         {/each}
@@ -123,12 +127,19 @@
   .back {
     text-decoration: none;
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     display: inline-block;
     margin-bottom: 24px;
   }
+  .num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-weight: 500;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
   h1 {
-    font-size: clamp(34px, 5vw, 52px);
+    font-size: var(--dl-text-h1);
   }
   .empty {
     color: var(--dl-color-text-muted);
@@ -136,7 +147,8 @@
   }
   .lede {
     color: var(--dl-color-text-muted);
-    font-size: 1.1rem;
+    font-size: var(--dl-text-lede);
+    line-height: 1.4;
     max-width: 52ch;
     margin-bottom: 32px;
   }
@@ -158,19 +170,24 @@
     margin-bottom: 8px;
   }
   .setup h2 {
-    font-size: 21px;
+    font-size: var(--dl-text-h3);
     margin: 0;
   }
   .count {
-    font-size: 13px;
+    font-size: var(--dl-text-small);
     text-decoration: none;
     white-space: nowrap;
+  }
+  .count.none {
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+    font-style: italic;
   }
   .setup-items {
     list-style: none;
     padding: 0;
     margin: 8px 0 0;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -180,20 +197,17 @@
     color: var(--dl-color-text);
   }
   .setup-items a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .section-title {
-    font-size: 26px;
+    font-size: var(--dl-text-h2);
   }
   .category {
     margin-top: 28px;
   }
   .category h3 {
-    font-family: var(--dl-font-mono);
-    font-size: 12px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-body);
+    color: var(--dl-color-text);
     margin-bottom: 12px;
   }
   .items {
@@ -213,16 +227,16 @@
     padding: 16px;
   }
   .item h4 {
-    font-size: 17px;
+    font-size: var(--dl-text-body);
     margin-bottom: 2px;
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .facts {
-    font-size: 12.5px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .retired ul {
     padding-left: 18px;

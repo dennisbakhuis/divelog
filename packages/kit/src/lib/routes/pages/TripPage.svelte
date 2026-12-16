@@ -13,6 +13,7 @@
     pluralize,
   } from '$lib/core/dive/format';
   import { listScale } from '$lib/core/dive/list-view';
+  import Cartouche from '$lib/components/dive/Cartouche.svelte';
   import { getDivelog } from '$lib/core/dive/context';
 
   const { urls } = getDivelog();
@@ -41,41 +42,40 @@
         }
       : null}
   />
-  <p class="dl-kicker">
-    Trip · {trip.countries.map((c) => `${flagEmoji(c.country_code)} ${c.country_name}`).join(', ')}
-  </p>
   <h1>{trip.name}</h1>
-  <p class="where dl-num">
-    {formatDateRange(trip.start_date, trip.end_date)} · {pluralize(
-      trip.days,
-      'day',
-    )}{#each trip.regions as region (region.id)}
+  <p class="where">
+    {trip.countries.map((c) => `${flagEmoji(c.country_code)} ${c.country_name}`).join(', ')} · {formatDateRange(
+      trip.start_date,
+      trip.end_date,
+    )} · {pluralize(trip.days, 'day')}{#each trip.regions as region (region.id)}
       <span class="sep">·</span>
       <a href={urls.region(region.id)}>{region.name}</a>{/each}
   </p>
 
-  <dl class="band">
-    <div>
-      <dt>Dives</dt>
-      <dd class="dl-num">{stats.dives}</dd>
-    </div>
-    <div>
-      <dt>Diving days</dt>
-      <dd class="dl-num">{divingDays}</dd>
-    </div>
-    <div>
-      <dt>Sites</dt>
-      <dd class="dl-num">{stats.sites}</dd>
-    </div>
-    <div>
-      <dt>Time underwater</dt>
-      <dd class="dl-num">{formatHours(stats.minutes)}</dd>
-    </div>
-    <div>
-      <dt>Deepest</dt>
-      <dd class="dl-num">{formatDepth(stats.max_depth_m)}</dd>
-    </div>
-  </dl>
+  <div class="band">
+    <Cartouche min={130} label="{trip.name} in numbers">
+      <div>
+        <dt>Dives</dt>
+        <dd class="num">{stats.dives}</dd>
+      </div>
+      <div>
+        <dt>Diving days</dt>
+        <dd class="num">{divingDays}</dd>
+      </div>
+      <div>
+        <dt>Sites</dt>
+        <dd class="num">{stats.sites}</dd>
+      </div>
+      <div>
+        <dt>Time underwater</dt>
+        <dd class="num">{formatHours(stats.minutes)}</dd>
+      </div>
+      <div>
+        <dt>Deepest</dt>
+        <dd class="num">{formatDepth(stats.max_depth_m)}</dd>
+      </div>
+    </Cartouche>
+  </div>
 
   {#if data.map && data.map.dots.length}
     <div class="trip-map">
@@ -102,7 +102,7 @@
       <div class="chips">
         {#each trip.buddies as buddy (buddy.slug)}
           <a class="chip" href={urls.person(buddy.slug)}
-            >{buddy.name} <span class="dl-num faint">{buddy.dives}</span></a
+            >{buddy.name} <span class="faint num">{buddy.dives}</span></a
           >
         {/each}
       </div>
@@ -126,13 +126,24 @@
     padding-top: 40px;
     padding-bottom: var(--dl-space-section);
   }
+  .num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
   h1 {
-    font-size: clamp(30px, 5vw, 48px);
+    font-size: var(--dl-text-h1);
     margin-bottom: 6px;
   }
   .where {
+    margin: 0 0 28px;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: var(--dl-text-lede);
     color: var(--dl-color-text-muted);
-    margin-bottom: 28px;
   }
   .where a {
     color: var(--dl-color-text);
@@ -141,29 +152,10 @@
     text-underline-offset: 3px;
   }
   .where a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .band {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 14px 18px;
     margin: 0 0 20px;
-    padding: 18px 20px;
-    border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    background: var(--dl-color-bg-elevated);
-  }
-  .band dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
-  }
-  .band dd {
-    margin: 2px 0 0;
-    font-size: 22px;
-    font-weight: 500;
   }
   .trip-map {
     margin-bottom: 28px;
@@ -176,31 +168,33 @@
     margin-top: 32px;
   }
   .block h2 {
-    font-size: 22px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 12px;
   }
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
   }
   .chip {
     display: inline-flex;
-    gap: 6px;
+    gap: 8px;
     align-items: baseline;
+    min-height: 36px;
+    align-items: center;
     padding: 4px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     background: var(--dl-color-surface);
     text-decoration: none;
     color: var(--dl-color-text);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .chip:hover {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
   .faint {
-    color: var(--dl-color-text-faint);
-    font-size: 12.5px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
   }
 </style>

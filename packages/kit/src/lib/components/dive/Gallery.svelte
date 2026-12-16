@@ -90,16 +90,19 @@
     justify-content: center;
     text-decoration: none;
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-base);
+    font-size: var(--dl-text-small);
     padding: 16px;
   }
   .caption {
     position: absolute;
     inset: auto 0 0;
     padding: 6px 10px;
-    font-size: var(--dl-text-sm);
-    color: #fff;
-    background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text);
+    background: linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--dl-c-abyss) 88%, transparent)
+    );
     text-align: left;
   }
   :global(.dl-dialog.lightbox .dl-dialog-content) {
@@ -125,6 +128,6 @@
   figcaption {
     color: var(--dl-color-text-muted);
     text-align: center;
-    font-size: var(--dl-text-base);
+    font-size: var(--dl-text-small);
   }
 </style>

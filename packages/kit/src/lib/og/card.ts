@@ -8,22 +8,23 @@ import { formatDate, formatDepth, formatTemp } from '$lib/core/dive/format.js';
 export const OG_WIDTH = 1200;
 export const OG_HEIGHT = 630;
 
-// Mirrors the tokens in src/lib/styles/theme.css; SVG rendered off-page
-// cannot read CSS custom properties.
+// Mirrors the depth-zone tokens of the Sea chart theme (website theme.css);
+// SVG rendered off-page cannot read CSS custom properties.
 const C = {
-  mid: '#0b2a4a',
-  deep: '#071426',
-  abyss: '#030912',
-  text: '#e8eef6',
-  muted: '#94a3b8',
-  faint: '#64748b',
-  accent: '#4cc9f0',
-  warm: '#f4a261',
-  border: 'rgba(148, 163, 184, 0.16)',
+  bg: '#13415e',
+  band: '#1c6089',
+  wash: '#1a5880',
+  text: '#f5fafd',
+  muted: '#e2eff6',
+  faint: '#c9dfec',
+  accent: '#d4f2fd',
+  mark: '#ff8ccb',
+  rule: '#28698f',
+  ruleStrong: '#5590b6',
 };
 
-export const FONT_DISPLAY = 'Space Grotesk';
-export const FONT_MONO = 'JetBrains Mono';
+export const FONT_DISPLAY = 'Archivo';
+export const FONT_SOUNDING = 'Archivo Narrow';
 
 const PAD = 72;
 
@@ -96,22 +97,12 @@ export function profilePaths(
   return { line, area, deepest: { x: x(deep.t), y: y(deep.d), d: deep.d } };
 }
 
-function frame(inner: string, kicker: string, host: string): string {
+function frame(inner: string, label: string, host: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="${C.mid}"/>
-      <stop offset="0.55" stop-color="${C.deep}"/>
-      <stop offset="1" stop-color="${C.abyss}"/>
-    </linearGradient>
-    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="${C.accent}" stop-opacity="0.32"/>
-      <stop offset="1" stop-color="${C.accent}" stop-opacity="0.04"/>
-    </linearGradient>
-  </defs>
-  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="url(#bg)"/>
-  <text x="${PAD}" y="${PAD + 14}" font-family="${FONT_MONO}" font-size="24" letter-spacing="4" fill="${C.accent}">${escapeXml(kicker)}</text>
-  <text x="${OG_WIDTH - PAD}" y="${PAD + 14}" text-anchor="end" font-family="${FONT_MONO}" font-size="22" fill="${C.faint}">${escapeXml(host)}</text>
+  <rect width="${OG_WIDTH}" height="${OG_HEIGHT}" fill="${C.bg}"/>
+  <rect width="${OG_WIDTH - 48}" height="${OG_HEIGHT - 48}" x="24" y="24" fill="none" stroke="${C.ruleStrong}" stroke-width="1.5"/>
+  <text x="${PAD}" y="${PAD + 12}" font-family="${FONT_SOUNDING}" font-style="italic" font-weight="500" font-size="32" fill="${C.accent}">${escapeXml(label)}</text>
+  <text x="${OG_WIDTH - PAD}" y="${PAD + 12}" text-anchor="end" font-family="${FONT_DISPLAY}" font-weight="500" font-size="26" fill="${C.faint}">${escapeXml(host)}</text>
 ${inner}
 </svg>`;
 }
@@ -138,14 +129,14 @@ function titleBlock(title: string, subtitle: string, top: number): { svg: string
 }
 
 function statRow(stats: { label: string; value: string }[], y: number): string {
-  const colW = 250;
+  const colW = 260;
   return stats
     .map(
       (
         s,
         i,
-      ) => `  <text x="${PAD + i * colW}" y="${y}" font-family="${FONT_MONO}" font-size="20" letter-spacing="3" fill="${C.faint}">${escapeXml(s.label.toUpperCase())}</text>
-  <text x="${PAD + i * colW}" y="${y + 50}" font-family="${FONT_MONO}" font-size="44" fill="${C.text}">${escapeXml(s.value)}</text>`,
+      ) => `  <text x="${PAD + i * colW}" y="${y}" font-family="${FONT_DISPLAY}" font-weight="500" font-size="26" fill="${C.faint}">${escapeXml(s.label)}</text>
+  <text x="${PAD + i * colW}" y="${y + 56}" font-family="${FONT_SOUNDING}" font-style="italic" font-weight="500" font-size="56" fill="${C.text}">${escapeXml(s.value)}</text>`,
     )
     .join('\n');
 }
@@ -186,14 +177,14 @@ export function diveCardSvg(dive: Dive, host: string): string {
     height: OG_HEIGHT - (statsY + 96) - 40,
   };
   const profile = dive.profile && box.height > 40 ? profilePaths(dive.profile, box) : null;
-  const surface = `  <line x1="${box.x}" y1="${box.y}" x2="${box.x + box.width}" y2="${box.y}" stroke="${C.border}" stroke-width="2"/>`;
+  const surface = `  <line x1="${box.x}" y1="${box.y}" x2="${box.x + box.width}" y2="${box.y}" stroke="${C.ruleStrong}" stroke-width="2"/>`;
   const chart = profile
     ? `${surface}
-  <path d="${profile.area}" fill="url(#water)"/>
-  <path d="${profile.line}" fill="none" stroke="${C.accent}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="${profile.deepest.x}" cy="${profile.deepest.y}" r="6" fill="${C.warm}"/>`
+  <path d="${profile.area}" fill="${C.wash}"/>
+  <path d="${profile.line}" fill="none" stroke="${C.accent}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="${profile.deepest.x}" cy="${profile.deepest.y}" r="8" fill="${C.mark}"/>`
     : '';
-  return frame(`${head.svg}\n${stats}\n${chart}`, `DIVE #${dive.number}`, host);
+  return frame(`${head.svg}\n${stats}\n${chart}`, `Dive #${dive.number}`, host);
 }
 
 /** The card for one site and its dives; `host` is the site name printed top right. */
@@ -223,8 +214,8 @@ export function siteCardSvg(site: Site, dives: DiveListItem[], host: string): st
     height: OG_HEIGHT - (statsY + 96) - 40,
   };
   const bars = box.height > 40 ? depthBars(dives, box, deepest ?? 0) : '';
-  const type = site.site_type ? ` · ${site.site_type.toUpperCase()}` : '';
-  return frame(`${head.svg}\n${stats}\n${bars}`, `DIVE SITE${type}`, host);
+  const type = site.site_type ? ` · ${site.site_type}` : '';
+  return frame(`${head.svg}\n${stats}\n${bars}`, `Dive site${type}`, host);
 }
 
 /** One vertical stroke per dive, oldest first, as deep as that dive went. */
@@ -237,9 +228,9 @@ export function depthBars(dives: DiveListItem[], box: Box, maxDepth: number): st
     .map((d, i) => {
       const h = Math.max(2, (d.max_depth_m / maxDepth) * box.height);
       const x = Math.round((box.x + i * slot + (slot - w) / 2) * 10) / 10;
-      return `<rect x="${x}" y="${box.y}" width="${Math.round(w * 10) / 10}" height="${Math.round(h * 10) / 10}" rx="${Math.min(4, w / 2)}" fill="url(#water)" stroke="${C.accent}" stroke-opacity="0.7" stroke-width="1.5"/>`;
+      return `<rect x="${x}" y="${box.y}" width="${Math.round(w * 10) / 10}" height="${Math.round(h * 10) / 10}" fill="${C.wash}" stroke="${C.accent}" stroke-width="1.5"/>`;
     })
     .join('\n  ');
-  return `  <line x1="${box.x}" y1="${box.y}" x2="${box.x + box.width}" y2="${box.y}" stroke="${C.border}" stroke-width="2"/>
+  return `  <line x1="${box.x}" y1="${box.y}" x2="${box.x + box.width}" y2="${box.y}" stroke="${C.ruleStrong}" stroke-width="2"/>
   ${rects}`;
 }

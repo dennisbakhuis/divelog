@@ -164,7 +164,7 @@
   }
   .title {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--dl-text-body);
     line-height: 1.35;
   }
   .line {

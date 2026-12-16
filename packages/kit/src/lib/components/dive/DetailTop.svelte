@@ -75,7 +75,7 @@
     align-items: baseline;
     flex-wrap: wrap;
     gap: 8px 16px;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     margin-bottom: 28px;
   }
   .left,
@@ -94,7 +94,7 @@
     color: var(--dl-color-text-muted);
   }
   .back:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .left :global(.owner-bar)::before {
     content: '·';

@@ -6,6 +6,7 @@
   import { getDivelog } from '$lib/core/dive/context';
   import { notDived } from '$lib/core/dive/sites-filter';
   import NotDivedBadge from '$lib/components/dive/NotDivedBadge.svelte';
+  import Cartouche from '$lib/components/dive/Cartouche.svelte';
 
   const { urls } = getDivelog();
 
@@ -25,53 +26,55 @@
         }
       : null}
   />
-  <p class="dl-kicker">Region · {flagEmoji(region.country_code)} {region.country ?? ''}</p>
   <h1>{region.name}</h1>
-  <p class="where dl-num">
-    {pluralize(region.sites.length, 'site')} · {pluralize(region.dives, 'dive')}{region.waters
-      .length
-      ? ` · ${region.waters.join(', ')}`
-      : ''}
+  <p class="where">
+    {flagEmoji(region.country_code)}
+    {region.country ?? ''} · {pluralize(region.sites.length, 'site')} · {pluralize(
+      region.dives,
+      'dive',
+    )}{region.waters.length ? ` · ${region.waters.join(', ')}` : ''}
   </p>
 
   {#if stats && stats.dives}
-    <dl class="band">
-      <div>
-        <dt>Dives</dt>
-        <dd class="dl-num">{stats.dives}</dd>
-      </div>
-      <div>
-        <dt>Sites dived</dt>
-        <dd class="dl-num">{stats.sites}</dd>
-      </div>
-      <div>
-        <dt>Time underwater</dt>
-        <dd class="dl-num">{formatHours(stats.minutes)}</dd>
-      </div>
-      <div>
-        <dt>Deepest</dt>
-        <dd class="dl-num">{formatDepth(stats.max_depth_m)}</dd>
-      </div>
-      {#if stats.first_year}
+    <div class="band">
+      <Cartouche min={140} label="{region.name} in numbers">
         <div>
-          <dt>First · last</dt>
-          <dd class="dl-num">
-            {stats.first_year}{stats.last_year && stats.last_year !== stats.first_year
-              ? ` · ${stats.last_year}`
-              : ''}
-          </dd>
+          <dt>Dives</dt>
+          <dd class="num">{stats.dives}</dd>
         </div>
-      {/if}
-      {#if stats.top_site}
-        <div class="top-site">
-          <dt>Most dived</dt>
-          <dd>
-            <a href={urls.site(stats.top_site.slug)}>{stats.top_site.name}</a>
-            <span class="dl-num faint">{pluralize(stats.top_site.dives, 'dive')}</span>
-          </dd>
+        <div>
+          <dt>Sites dived</dt>
+          <dd class="num">{stats.sites}</dd>
         </div>
-      {/if}
-    </dl>
+        <div>
+          <dt>Time underwater</dt>
+          <dd class="num">{formatHours(stats.minutes)}</dd>
+        </div>
+        <div>
+          <dt>Deepest</dt>
+          <dd class="num">{formatDepth(stats.max_depth_m)}</dd>
+        </div>
+        {#if stats.first_year}
+          <div>
+            <dt>First · last</dt>
+            <dd class="num">
+              {stats.first_year}{stats.last_year && stats.last_year !== stats.first_year
+                ? ` · ${stats.last_year}`
+                : ''}
+            </dd>
+          </div>
+        {/if}
+        {#if stats.top_site}
+          <div class="top-site">
+            <dt>Most dived</dt>
+            <dd class="top">
+              <a href={urls.site(stats.top_site.slug)}>{stats.top_site.name}</a>
+              <span class="faint num">{pluralize(stats.top_site.dives, 'dive')}</span>
+            </dd>
+          </div>
+        {/if}
+      </Cartouche>
+    </div>
   {/if}
 
   {#if data.map && data.map.dots.length}
@@ -117,54 +120,50 @@
     padding-bottom: var(--dl-space-section);
   }
   h1 {
-    font-size: clamp(30px, 5vw, 48px);
+    font-size: var(--dl-text-h1);
     margin-bottom: 6px;
   }
   .where {
+    margin: 0 0 28px;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: var(--dl-text-lede);
     color: var(--dl-color-text-muted);
-    margin-bottom: 28px;
   }
   .band {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 14px 18px;
     margin: 0 0 20px;
-    padding: 18px 20px;
-    border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    background: var(--dl-color-bg-elevated);
-  }
-  .band dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
-  }
-  .band dd {
-    margin: 2px 0 0;
-    font-size: 22px;
-    font-weight: 500;
   }
   .band .top-site {
     grid-column: span 2;
   }
-  .band .top-site dd {
-    font-size: 16px;
+  .band dd.top {
+    font-size: var(--dl-text-body);
     display: flex;
     flex-direction: column;
   }
-  .band .top-site a {
-    color: inherit;
+  .band dd.top a {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: 1.375rem;
+    font-weight: 500;
     text-decoration: none;
   }
-  .band .top-site a:hover {
-    color: var(--dl-color-accent);
+  .band dd.top a:hover {
+    color: var(--dl-color-link-hover);
   }
   .faint {
-    color: var(--dl-color-text-faint);
-    font-size: 12.5px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
     font-weight: 400;
+  }
+  .num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
   }
   .region-map {
     margin-bottom: 36px;
@@ -179,7 +178,7 @@
     max-width: 72ch;
   }
   aside h2 {
-    font-size: 16px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 10px;
   }
   .sites {
@@ -200,7 +199,7 @@
     font-weight: 500;
   }
   .sites a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .name {
     display: flex;
@@ -212,8 +211,8 @@
     color: var(--dl-color-text-muted);
   }
   .muted {
-    color: var(--dl-color-text-faint);
-    font-size: 13px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
     text-transform: capitalize;
   }
   @media (max-width: 800px) {

@@ -35,7 +35,7 @@
       Site data © {@render contributors()}
       {COMMONS_LICENCES}
     {/if}
-    {#if commit}<span class="dl-attribution-ref dl-num">· {commit}</span>{/if}
+    {#if commit}<span class="dl-attribution-ref">· {commit}</span>{/if}
     {#if variant === 'site' && origin === 'fork'}
       <span class="dl-attribution-fork"
         >· {forkRevision !== null

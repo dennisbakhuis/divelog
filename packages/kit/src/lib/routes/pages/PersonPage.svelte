@@ -15,12 +15,14 @@
   import { sitesTogether } from '$lib/core/dive/people';
   import { barHeights } from '$lib/core/dive/stats-view';
   import { getDivelog } from '$lib/core/dive/context';
+  import Cartouche from '$lib/components/dive/Cartouche.svelte';
 
   const { urls } = getDivelog();
 
   let { data }: { data: PublicDataFor<'person'> } = $props();
   const person = $derived(data.person);
   const stats = $derived(person.stats);
+  const thisYear = new Date().getFullYear();
   const yearHeights = $derived(barHeights(data.years, (y) => y.dives));
   const topSites = $derived(sitesTogether(data.dives));
   const siteWidths = $derived(barHeights(topSites, (s) => s.dives));
@@ -60,10 +62,9 @@
       {/if}
     </span>
     <div>
-      <p class="dl-kicker">Dive buddy</p>
       <h1>{person.name}</h1>
       {#if stats.first_dive}
-        <p class="where dl-num">
+        <p class="where">
           Since {formatDate(stats.first_dive)}{stats.last_dive
             ? ` · last dive ${formatDate(stats.last_dive)}`
             : ''}
@@ -72,37 +73,39 @@
     </div>
   </header>
 
-  <dl class="facts">
-    <div>
-      <dt>Dives together</dt>
-      <dd class="dl-num">{stats.dives}</dd>
-    </div>
-    <div>
-      <dt>Time underwater</dt>
-      <dd class="dl-num">{formatHours(stats.minutes)}</dd>
-    </div>
-    <div>
-      <dt>Deepest together</dt>
-      <dd class="dl-num">{formatDepth(stats.max_depth_m)}</dd>
-    </div>
-    <div>
-      <dt>Longest dive</dt>
-      <dd class="dl-num">{Math.round(stats.longest_min)} min</dd>
-    </div>
-    <div>
-      <dt>Coldest</dt>
-      <dd class="dl-num">{formatTemp(stats.coldest_c)}</dd>
-    </div>
-    <div>
-      <dt>Countries · sites</dt>
-      <dd class="dl-num">{stats.countries} · {stats.sites}</dd>
-    </div>
-  </dl>
+  <div class="stats">
+    <Cartouche min={140} label="Dives together in numbers">
+      <div>
+        <dt>Dives together</dt>
+        <dd class="num">{stats.dives}</dd>
+      </div>
+      <div>
+        <dt>Time underwater</dt>
+        <dd class="num">{formatHours(stats.minutes)}</dd>
+      </div>
+      <div>
+        <dt>Deepest together</dt>
+        <dd class="num">{formatDepth(stats.max_depth_m)}</dd>
+      </div>
+      <div>
+        <dt>Longest dive</dt>
+        <dd class="num">{Math.round(stats.longest_min)} min</dd>
+      </div>
+      <div>
+        <dt>Coldest</dt>
+        <dd class="num">{formatTemp(stats.coldest_c)}</dd>
+      </div>
+      <div>
+        <dt>Countries · sites</dt>
+        <dd class="num">{stats.countries} · {stats.sites}</dd>
+      </div>
+    </Cartouche>
+  </div>
 
   {#if person.private}
     <section class="private">
       <h2>Only you see this</h2>
-      <dl class="facts small">
+      <Cartouche size="sm" min={190} label="Private details">
         <div>
           <dt>Full name</dt>
           <dd>{person.private.first_name} {person.private.last_name ?? ''}</dd>
@@ -127,7 +130,7 @@
             <dt>Notes</dt>
             <dd>{person.private.notes}</dd>
           </div>{/if}
-      </dl>
+      </Cartouche>
     </section>
   {/if}
 
@@ -158,13 +161,13 @@
                   <span class="hbar-track"
                     ><span class="hbar" style="width: {siteWidths[i]}%"></span></span
                   >
-                  <span class="hbar-value dl-num">{site.dives}</span>
+                  <span class="hbar-value num">{site.dives}</span>
                 </a>
               </li>
             {/each}
           </ul>
           {#if stats.sites > topSites.length}
-            <p class="more dl-num">
+            <p class="more num">
               and {pluralize(stats.sites - topSites.length, 'other site')}
             </p>
           {/if}
@@ -181,7 +184,7 @@
               >
                 <span class="flag" aria-hidden="true">{flagEmoji(country.country_code)}</span>
                 {country.country_name}
-                <span class="dl-num faint"
+                <span class="num faint"
                   >{country.dives}<span class="dl-visually-hidden">
                     {country.dives === 1 ? 'dive' : 'dives'}</span
                   ></span
@@ -201,7 +204,7 @@
         {#each data.trips as trip (trip.slug)}
           <a class="flag-chip" href={urls.trip(trip.slug)}>
             {trip.name}
-            <span class="dl-num faint"
+            <span class="num faint"
               >{trip.dives}<span class="dl-visually-hidden">
                 {trip.dives === 1 ? 'dive' : 'dives'} together, {formatDateRange(
                   trip.start_date,
@@ -221,9 +224,13 @@
       <ul class="bars dl-card" style="--n: {data.years.length}">
         {#each data.years as year, i (year.year)}
           <li class="bar-col">
-            <span class="bar-value dl-num" aria-hidden="true">{year.dives}</span>
-            <span class="bar" style="height: {yearHeights[i]}%"></span>
-            <span class="bar-label dl-num" aria-hidden="true">{String(year.year).slice(2)}</span>
+            <span class="bar-value num" aria-hidden="true">{year.dives}</span>
+            <span
+              class="bar"
+              class:current={year.year === thisYear}
+              style="height: {yearHeights[i]}%"
+            ></span>
+            <span class="bar-label num" aria-hidden="true">{String(year.year).slice(2)}</span>
             <span class="dl-visually-hidden">{year.year}: {pluralize(year.dives, 'dive')}</span>
           </li>
         {/each}
@@ -242,24 +249,31 @@
     padding-top: 40px;
     padding-bottom: var(--dl-space-section);
   }
+  .num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-weight: 500;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
   .head {
     display: flex;
     gap: 22px;
     align-items: center;
-    margin-bottom: 24px;
+    margin-bottom: 28px;
   }
   .avatar {
     width: 96px;
     height: 96px;
-    border-radius: 50%;
+    border-radius: var(--dl-radius);
     background: var(--dl-color-surface-2);
     display: flex;
     align-items: center;
     justify-content: center;
     font-family: var(--dl-font-display);
-    font-size: 30px;
+    font-size: var(--dl-text-h3);
     font-weight: 600;
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
     overflow: hidden;
     flex: none;
   }
@@ -269,67 +283,37 @@
     object-fit: cover;
   }
   h1 {
-    font-size: clamp(30px, 5vw, 48px);
+    font-size: var(--dl-text-h1);
     margin-bottom: 6px;
   }
   .where {
+    margin: 0;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: var(--dl-text-lede);
     color: var(--dl-color-text-muted);
   }
-  .facts {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 14px 16px;
-    margin: 0 0 36px;
-    padding: 16px 18px;
-    border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    background: var(--dl-color-bg-elevated);
-  }
-  .facts dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--dl-color-text-muted);
-  }
-  .facts dd {
-    margin: 2px 0 0;
-    font-size: 22px;
-    font-weight: 500;
-  }
-  .facts.small {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  }
-  .facts.small dd {
-    font-size: 15px;
-    font-weight: 400;
-  }
-  .facts .wide {
-    grid-column: 1 / -1;
+  .stats {
+    margin-bottom: 36px;
   }
   .private {
-    border: 1px dashed var(--dl-color-warm);
+    border: var(--dl-rule-hair) dashed var(--dl-color-accent2);
     border-radius: var(--dl-radius);
     padding: 16px;
     margin-bottom: 36px;
   }
   .private h2 {
-    color: var(--dl-color-warm);
-    font-size: 15px;
+    color: var(--dl-color-accent2-ink);
+    font-size: var(--dl-text-body);
     margin-bottom: 12px;
-  }
-  .private .facts {
-    margin-bottom: 12px;
-    background: transparent;
-    border: none;
-    padding: 0;
   }
   .block {
     margin-bottom: 44px;
   }
   .block h2 {
-    font-size: 22px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 14px;
   }
   .prose-block {
@@ -359,35 +343,35 @@
     color: inherit;
   }
   .hbar-row:hover .name {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .name {
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .hbar-track {
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-surface-2);
     overflow: hidden;
   }
   .hbar {
     display: block;
     height: 100%;
-    border-radius: 4px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-accent);
   }
   .hbar-value {
-    font-size: 12px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     text-align: right;
   }
   .more {
     margin: 8px 0 0;
-    font-size: 13px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .flags {
     display: flex;
@@ -398,35 +382,28 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 5px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border-strong);
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: var(--dl-radius);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     text-decoration: none;
     color: var(--dl-color-text);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .flag-chip:hover {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
   .flag {
-    font-size: 17px;
+    font-size: var(--dl-text-body);
     line-height: 1;
   }
   .faint {
-    color: var(--dl-color-text-faint);
-    font-size: 12.5px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
   }
   @media (max-width: 760px) {
     .together {
       grid-template-columns: 1fr;
-    }
-    .facts {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 480px) {
-    .facts {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   .bars {
@@ -435,7 +412,7 @@
     display: grid;
     grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     gap: 6px;
-    height: 140px;
+    height: 150px;
     align-items: end;
     padding: 16px;
     background: var(--dl-color-bg-elevated);
@@ -452,15 +429,18 @@
     width: 100%;
     max-width: 32px;
     min-height: 2px;
-    border-radius: 4px 4px 2px 2px;
-    background: var(--dl-color-warm);
+    border-radius: var(--dl-radius-sm) var(--dl-radius-sm) 0 0;
+    background: var(--dl-color-accent);
+  }
+  .bar.current {
+    background: var(--dl-color-accent2);
   }
   .bar-value {
-    font-size: 11px;
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   .bar-label {
-    font-size: 10.5px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
 </style>
