@@ -39,7 +39,7 @@
             {/if}
             <figcaption class="by">
               {#if buddy}<a href={urls.person(buddy.slug)}>{name}</a>{:else}{name}{/if}
-              <span class="when dl-num">· signed {signedOn(note.signed_at)}</span>
+              <span class="when">· signed {signedOn(note.signed_at)}</span>
             </figcaption>
           </figure>
         </li>
@@ -53,7 +53,7 @@
     margin-top: 44px;
   }
   h2 {
-    font-size: 22px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 14px;
   }
   .notes {
@@ -66,7 +66,7 @@
   }
   .note {
     padding: 14px 16px;
-    border: 1px solid var(--dl-color-border);
+    border: var(--dl-rule-hair) solid var(--dl-color-border);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
     color: var(--dl-color-text);
@@ -83,8 +83,14 @@
     line-height: 1.5;
   }
   .by {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
+  }
+  .when {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
   }
   .by a {
     color: var(--dl-color-text);
@@ -92,6 +98,6 @@
     text-decoration: none;
   }
   .by a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
 </style>

@@ -17,7 +17,7 @@
     actions?: OwnerAction[];
     /** A short muted remark, e.g. "no route on the map yet". */
     note?: string | null;
-    /** Inline links without the dashed box, for a nav row; a note gets a small dashed pill. */
+    /** Inline links without the dashed box, for a nav row; a note stays muted italic text. */
     compact?: boolean;
     /** "+ New dive", prefilled for the page shown: `urls.admin.newDive({ site })`. */
     newDiveHref?: string | null;
@@ -30,7 +30,10 @@
     class={compact ? 'owner-link' : 'dl-btn dl-btn-ghost dl-btn-sm'}
     href={edit.href}
     target={edit.external ? '_blank' : undefined}
-    rel={edit.external ? 'noopener' : undefined}>✎ {edit.label}</a
+    rel={edit.external ? 'noopener' : undefined}
+    ><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
+      ><path d="M2 10 L2.5 7.5 L8 2 L10 4 L4.5 9.5 Z M7 3 L9 5" /></svg
+    >{edit.label}</a
   >
   {#each actions as action (action.href)}
     <a
@@ -57,11 +60,11 @@
     flex-wrap: wrap;
     margin: 16px 0 0;
     padding: 10px 12px;
-    border: 1px dashed var(--dl-color-warm);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
   }
   .note {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .owner-bar.compact {
@@ -71,19 +74,32 @@
     border: none;
     border-radius: 0;
   }
+  .icon {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
   .owner-link {
-    color: var(--dl-color-warm);
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dl-tap-min, 44px);
+    color: var(--dl-color-link);
     text-decoration: none;
     white-space: nowrap;
   }
   .owner-link:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
+    text-decoration: underline;
   }
   .compact .note {
-    font-size: 12px;
-    padding: 1px 8px;
-    border: 1px dashed var(--dl-color-warm);
-    border-radius: 999px;
+    font-size: var(--dl-text-label);
+    font-style: italic;
     white-space: nowrap;
   }
 </style>

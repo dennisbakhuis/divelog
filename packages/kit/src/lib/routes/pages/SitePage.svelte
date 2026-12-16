@@ -10,6 +10,8 @@
   import { getDivelog } from '$lib/core/dive/context';
   import { revisionLine } from '$lib/core/dive/revision';
   import SiteAttribution from '$lib/components/dive/SiteAttribution.svelte';
+  import Cartouche from '$lib/components/dive/Cartouche.svelte';
+  import Term from '$lib/components/dive/Term.svelte';
 
   const { urls } = getDivelog();
 
@@ -63,11 +65,11 @@
         }
       : null}
   />
-  <p class="dl-kicker">
+  <h1>{flagEmoji(site.country_code)} {site.name}</h1>
+  <p class="meta">
     Dive site · {site.site_type}
     {#if site.region_name}· <a href={urls.region(site.region ?? '')}>{site.region_name}</a>{/if}
   </p>
-  <h1>{flagEmoji(site.country_code)} {site.name}</h1>
   <p class="where">
     {[site.area, site.country_name].filter(Boolean).join(', ')}
     {#if site.system}· part of <strong>{site.system}</strong>{/if}
@@ -76,29 +78,28 @@
 
   <div class="grid">
     <div>
-      <dl class="facts">
+      <Cartouche size="md" min={150} label="{site.name} in numbers">
         <div>
           <dt>Dives here</dt>
-          <dd class="dl-num">{data.dives.length}</dd>
+          <dd class="num">{data.dives.length}</dd>
         </div>
         <div>
           <dt>Deepest</dt>
-          <dd class="dl-num">{formatDepth(deepest)}</dd>
+          <dd class="num">{formatDepth(deepest)}</dd>
         </div>
         {#if site.water}
           <div>
             <dt>Water</dt>
             <dd class="small">
-              {site.water}{site.halocline
-                ? ` · halocline${site.halocline_m !== null ? ` at ${site.halocline_m} m` : ''}`
-                : ''}
+              {site.water}{#if site.halocline}&nbsp;·&nbsp;<Term id="halocline">halocline</Term
+                >{site.halocline_m !== null ? ` at ${site.halocline_m} m` : ''}{/if}
             </dd>
           </div>
         {/if}
         {#if site.first_dive}
           <div>
             <dt>First · last</dt>
-            <dd class="dl-num small">
+            <dd class="num small">
               {site.first_dive.slice(0, 4)}{site.last_dive && site.last_dive !== site.first_dive
                 ? ` · ${site.last_dive.slice(0, 4)}`
                 : ''}
@@ -108,11 +109,12 @@
         {#if site.lat !== null && site.lon !== null}
           <div>
             <dt>Position</dt>
-            <dd class="dl-num small">
+            <dd class="num small">
               <a
                 href="https://www.openstreetmap.org/?mlat={site.lat}&mlon={site.lon}#map=15/{site.lat}/{site.lon}"
                 target="_blank"
-                rel="noopener">{site.lat.toFixed(4)}, {site.lon.toFixed(4)}</a
+                rel="noopener"
+                class="nowrap">{site.lat.toFixed(4)}, {site.lon.toFixed(4)}</a
               >
             </dd>
           </div>
@@ -128,7 +130,7 @@
             <dd class="small">
               {site.access.note ?? ''}
               {#if site.access.lat !== null && site.access.lon !== null}
-                <span class="dl-num faint"
+                <span class="faint nowrap"
                   >({site.access.lat.toFixed(4)}, {site.access.lon.toFixed(4)})</span
                 >
               {/if}
@@ -154,7 +156,7 @@
         {#if latestPrice}
           <div>
             <dt>Entry</dt>
-            <dd class="dl-num small">
+            <dd class="num small">
               {latestPrice.amount === 0
                 ? 'free'
                 : `${latestPrice.amount.toFixed(2)} ${latestPrice.currency}`}
@@ -162,32 +164,7 @@
             </dd>
           </div>
         {/if}
-      </dl>
-      {#if historyLine}
-        <div class="versioning">
-          <p class="revision dl-num">{historyLine}</p>
-          {#if site.changelog.length}
-            <details class="dl-detail history">
-              <summary>History</summary>
-              <ol>
-                {#each site.changelog as entry (entry.revision)}
-                  <li>
-                    <span class="dl-num rev">r{entry.revision}</span>
-                    <span class="dl-num faint">{formatDate(entry.date)}</span>
-                    <span class="note">{entry.note}</span>
-                    {#if entry.author}<span class="faint">· {entry.author}</span>{/if}
-                  </li>
-                {/each}
-              </ol>
-            </details>
-          {/if}
-        </div>
-      {/if}
-      <SiteAttribution
-        origin={site.origin}
-        attribution={site.attribution}
-        forkedFrom={site.forked_from}
-      />
+      </Cartouche>
     </div>
     <div class="map dl-card">
       {#snippet globe()}
@@ -271,8 +248,8 @@
         <tbody>
           {#each [...site.prices].sort( (a, b) => b.date.localeCompare(a.date) ) as price (price.date + price.note)}
             <tr>
-              <td class="dl-num">{formatDate(price.date)}</td>
-              <td class="dl-num"
+              <td class="num">{formatDate(price.date)}</td>
+              <td class="num"
                 >{price.amount === 0 ? 'free' : `${price.amount.toFixed(2)} ${price.currency}`}</td
               >
               <td>{price.note}</td>
@@ -310,7 +287,7 @@
           <li>
             <a class="nearby-site dl-card" href={urls.site(other.slug)}>
               <span class="nearby-name">{flagEmoji(other.country_code)} {other.name}</span>
-              <span class="nearby-meta dl-num"
+              <span class="nearby-meta num"
                 >{other.distance_km.toFixed(1)} km · {other.dives
                   ? pluralize(other.dives, 'dive')
                   : 'not dived yet'} · {other.site_type}</span
@@ -338,13 +315,13 @@
                   aria-pressed={openYear === year}
                   onclick={() => (openYear = openYear === year ? null : year)}
                 >
-                  <span class="dl-num" aria-hidden="true">{year}</span>
+                  <span class="num" aria-hidden="true">{year}</span>
                   <span
                     class="bar"
                     aria-hidden="true"
                     style="height: {Math.min(100, 12 + dives.length * 12)}%"
                   ></span>
-                  <span class="dl-num faint" aria-hidden="true">{dives.length}</span>
+                  <span class="num" aria-hidden="true">{dives.length}</span>
                   <span class="dl-visually-hidden"
                     >{year}: {pluralize(dives.length, 'dive')}, show only these</span
                   >
@@ -359,7 +336,7 @@
             <div class="temps" aria-hidden="true">
               {#each temps as month, i (month.month)}
                 <div class="temp-col">
-                  <span class="temp-value dl-num"
+                  <span class="temp-value num"
                     >{month.temp !== null ? `${Math.round(month.temp)}°` : ''}</span
                   >
                   <span
@@ -367,28 +344,31 @@
                     class:empty={month.temp === null}
                     style="height: {tempHeights[i]}%"
                   ></span>
-                  <span class="temp-label dl-num">{month.label}</span>
+                  <span class="temp-label num">{month.label}</span>
                 </div>
               {/each}
             </div>
             <p class="temp-legend">Mean water temperature in °C; an empty month had no dives.</p>
-            <table class="dl-visually-hidden">
-              <caption>Mean water temperature per month at {site.name}</caption>
-              <thead>
-                <tr
-                  ><th scope="col">Month</th><th scope="col">Mean</th><th scope="col">Dives</th></tr
-                >
-              </thead>
-              <tbody>
-                {#each temps as month (month.month)}
-                  <tr>
-                    <th scope="row">{monthName(month.month)}</th>
-                    <td>{month.temp !== null ? `${month.temp.toFixed(1)} °C` : 'no dives'}</td>
-                    <td>{month.dives}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+            <div class="dl-visually-hidden">
+              <table>
+                <caption>Mean water temperature per month at {site.name}</caption>
+                <thead>
+                  <tr
+                    ><th scope="col">Month</th><th scope="col">Mean</th><th scope="col">Dives</th
+                    ></tr
+                  >
+                </thead>
+                <tbody>
+                  {#each temps as month (month.month)}
+                    <tr>
+                      <th scope="row">{monthName(month.month)}</th>
+                      <td>{month.temp !== null ? `${month.temp.toFixed(1)} °C` : 'no dives'}</td>
+                      <td>{month.dives}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
           </div>
         {/if}
       </div>
@@ -399,17 +379,44 @@
     />
   </section>
 
-  {#if site.sources.length}
-    <section class="block sources">
-      <h2 class="minor">Sources</h2>
-      <ul>
-        {#each site.sources as source (source)}
-          {@const [title, url] = source.split(' — ')}
-          <li>
-            {#if url}<a href={url} rel="noopener">{title}</a>{:else}{source}{/if}
-          </li>
-        {/each}
-      </ul>
+  {#if site.sources.length || historyLine || site.origin !== 'log'}
+    <section class="block sources" aria-labelledby="site-sources-title">
+      <h2 class="minor" id="site-sources-title">Sources and history</h2>
+      {#if site.sources.length}
+        <ul>
+          {#each site.sources as source (source)}
+            {@const [title, url] = source.split(' — ')}
+            <li>
+              {#if url}<a href={url} rel="noopener">{title}</a>{:else}{source}{/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if historyLine}
+        <div class="versioning">
+          <p class="revision num">{historyLine}</p>
+          {#if site.changelog.length}
+            <details class="history">
+              <summary>History</summary>
+              <ol>
+                {#each site.changelog as entry (entry.revision)}
+                  <li>
+                    <span class="num rev">r{entry.revision}</span>
+                    <span class="num faint">{formatDate(entry.date)}</span>
+                    <span class="note">{entry.note}</span>
+                    {#if entry.author}<span class="faint">· {entry.author}</span>{/if}
+                  </li>
+                {/each}
+              </ol>
+            </details>
+          {/if}
+        </div>
+      {/if}
+      <SiteAttribution
+        origin={site.origin}
+        attribution={site.attribution}
+        forkedFrom={site.forked_from}
+      />
     </section>
   {/if}
 
@@ -426,78 +433,64 @@
     padding-top: 40px;
     padding-bottom: var(--dl-space-section);
   }
-  .dl-kicker a {
-    color: inherit;
+  .num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-weight: 500;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
   }
   h1 {
-    font-size: clamp(30px, 5vw, 48px);
+    font-size: var(--dl-text-h1);
     margin-bottom: 6px;
   }
+  .meta {
+    margin: 0 0 6px;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: var(--dl-text-lede);
+    color: var(--dl-color-text-muted);
+  }
+  .meta a {
+    color: inherit;
+  }
   .where {
+    margin: 0;
     color: var(--dl-color-text-muted);
   }
   .summary {
-    font-size: 1.15rem;
+    font-size: var(--dl-text-lede);
+    line-height: 1.4;
     max-width: 60ch;
-    margin-top: 12px;
+    margin-top: 16px;
   }
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 28px;
-    margin: 24px 0 40px;
+    margin: 28px 0 44px;
     align-items: start;
-  }
-  .facts {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 14px;
-    margin: 0;
-  }
-  .facts .wide {
-    grid-column: 1 / -1;
-  }
-  .facts dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
-  }
-  .facts dd {
-    margin: 2px 0 0;
-    font-size: 22px;
-    font-weight: 500;
-  }
-  .facts dd.small {
-    font-size: 14px;
-    font-weight: 400;
-  }
-  .facts dd a {
-    color: inherit;
   }
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 2px 16px;
   }
   .chip {
-    padding: 2px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border-strong);
-    text-decoration: none;
-    color: var(--dl-color-text);
-    font-size: 13px;
+    color: var(--dl-color-link);
+    text-underline-offset: 3px;
+    font-size: var(--dl-text-small);
   }
   .chip:hover {
-    border-color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .faint {
-    color: var(--dl-color-text-faint);
+    color: var(--dl-color-text-muted);
   }
   .versioning {
-    margin-top: 18px;
-    font-size: 13px;
+    margin-top: 16px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .revision {
@@ -505,10 +498,9 @@
   }
   .history summary {
     cursor: pointer;
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-size: var(--dl-text-label);
+    font-weight: 500;
+    min-height: 24px;
   }
   .history summary:hover {
     color: var(--dl-color-text);
@@ -517,12 +509,12 @@
     list-style: none;
     margin: 8px 0 0;
     padding: 0 0 0 12px;
-    border-left: 1px solid var(--dl-color-border);
+    border-left: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     display: grid;
     gap: 6px;
   }
   .history .rev {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
   }
   .history .note {
     color: var(--dl-color-text);
@@ -548,24 +540,25 @@
   }
   .land {
     fill: var(--dl-color-surface-2);
-    stroke: color-mix(in srgb, var(--dl-color-text) 14%, transparent);
+    stroke: var(--dl-color-border-strong);
     stroke-width: 0.5;
   }
   .halo {
-    fill: var(--dl-color-warm);
-    opacity: 0.25;
+    fill: none;
+    stroke: var(--dl-color-accent2);
+    stroke-width: 1.5;
   }
   .dot {
-    fill: var(--dl-color-warm);
-    stroke: var(--dl-color-bg);
+    fill: var(--dl-color-accent2);
+    stroke: var(--dl-color-bg-elevated);
     stroke-width: 1.5;
   }
   h2 {
-    font-size: 24px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 14px;
   }
   h3 {
-    font-size: 16px;
+    font-size: var(--dl-text-body);
     margin-bottom: 8px;
   }
   .block {
@@ -577,19 +570,16 @@
   .prices {
     width: 100%;
     border-collapse: collapse;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
   }
   .prices th,
   .prices td {
     text-align: left;
     padding: 8px 10px;
-    border-bottom: 1px solid var(--dl-color-border);
+    border-bottom: var(--dl-rule-hair) solid var(--dl-color-border);
   }
   .prices th {
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     font-weight: 500;
   }
@@ -602,9 +592,10 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 5px 14px 5px 6px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border-strong);
+    min-height: 36px;
+    padding: 4px 12px 4px 5px;
+    border-radius: var(--dl-radius);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     text-decoration: none;
     color: var(--dl-color-text);
     font-weight: 500;
@@ -612,11 +603,11 @@
   .person img {
     width: 26px;
     height: 26px;
-    border-radius: 50%;
+    border-radius: var(--dl-radius-sm);
     object-fit: cover;
   }
   .person:hover {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
   .nearby {
     list-style: none;
@@ -635,16 +626,15 @@
     padding: 12px 14px;
     text-decoration: none;
     color: inherit;
-    transition: border-color 0.15s ease;
   }
   .nearby-site:hover {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
   .nearby-name {
     font-weight: 500;
   }
   .nearby-meta {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .site-charts {
@@ -657,19 +647,18 @@
     min-width: 0;
   }
   .chart-title {
-    font-size: 11px;
-    font-family: var(--dl-font-mono);
+    font-size: var(--dl-text-label);
+    font-family: var(--dl-font-body);
     font-weight: 500;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
     color: var(--dl-color-text-muted);
     margin-bottom: 8px;
   }
   .years {
+    position: relative;
     display: flex;
     gap: 6px;
     align-items: flex-end;
-    height: 84px;
+    height: 96px;
     overflow-x: auto;
     padding-bottom: 4px;
   }
@@ -677,7 +666,7 @@
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 4px;
-    height: 84px;
+    height: 96px;
     align-items: end;
   }
   .temp-col {
@@ -692,21 +681,22 @@
     width: 100%;
     max-width: 22px;
     min-height: 2px;
-    border-radius: 3px 3px 0 0;
-    background: var(--dl-tag-drift);
+    border-radius: var(--dl-radius-sm) var(--dl-radius-sm) 0 0;
+    background: var(--dl-color-accent);
   }
   .temp-bar.empty {
     background: var(--dl-color-surface-2);
   }
   .temp-value {
-    font-size: 10.5px;
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   .temp-label {
-    font-size: 10.5px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
   .year {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -717,15 +707,14 @@
     background: none;
     border: none;
     color: var(--dl-color-text-muted);
-    font-size: 11.5px;
+    font-size: var(--dl-text-micro);
     cursor: pointer;
     padding: 0;
   }
   .year .bar {
     width: 22px;
-    border-radius: 3px 3px 0 0;
+    border-radius: var(--dl-radius-sm) var(--dl-radius-sm) 0 0;
     background: var(--dl-color-surface-2);
-    transition: background 0.15s ease;
   }
   .year:hover .bar,
   .year.active .bar {
@@ -738,26 +727,28 @@
     margin: 0;
     padding-left: 20px;
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
+    max-inline-size: var(--dl-measure);
+    text-wrap: pretty;
   }
   .private {
-    border-top: 1px dashed var(--dl-color-warm);
+    border-top: var(--dl-rule-hair) dashed var(--dl-color-border-strong);
     padding-top: 16px;
   }
   .private h2 {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
   }
   h2.minor {
-    font-size: 16px;
+    font-size: var(--dl-text-body);
     margin-bottom: 8px;
   }
   .temp-legend {
     margin: 6px 0 0;
-    font-size: 12px;
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   @media (max-width: 800px) {

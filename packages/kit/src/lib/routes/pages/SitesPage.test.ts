@@ -87,3 +87,24 @@ describe('SitesPage undived sites', () => {
     expect(target.querySelector('[data-dived]')).toBeNull();
   });
 });
+
+describe('SitesPage country jump links', () => {
+  it('links each country group with its site count', () => {
+    const target = sites([
+      fakeSite(),
+      fakeSite({ slug: 'mex-x', country_code: 'MX', country_name: 'Mexico' } as Partial<Site>),
+    ]);
+    const links = [...target.querySelectorAll<HTMLAnchorElement>('nav.jump a')];
+    expect(links.length).toBe(2);
+    for (const link of links) {
+      const id = link.getAttribute('href')!.slice(1);
+      expect(target.querySelector(`section.country#${id}`)).not.toBeNull();
+      expect(link.querySelector('.jump-count')?.textContent).toMatch(/^\d+$/);
+    }
+  });
+
+  it('shows no jump row for a single country', () => {
+    const target = sites([fakeSite()]);
+    expect(target.querySelector('nav.jump')).toBeNull();
+  });
+});

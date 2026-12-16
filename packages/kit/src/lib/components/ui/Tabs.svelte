@@ -158,24 +158,28 @@
   }
   .dl-tabs--underline {
     margin-bottom: var(--dl-space-4);
-    border-bottom: 1px solid var(--dl-color-border);
+    border-bottom: 1px solid var(--dl-color-border-strong);
     overflow-x: auto;
+    scrollbar-width: thin;
   }
   .dl-tabs--underline .dl-tab {
     background: none;
     border: none;
     border-bottom: 2px solid transparent;
-    padding: var(--dl-space-2) 14px;
+    min-height: var(--dl-tap-min, 44px);
+    padding: var(--dl-space-2) var(--dl-space-4);
     margin-bottom: -1px;
     color: var(--dl-color-text-muted);
     font-family: var(--dl-font-display);
     font-weight: 600;
+    font-stretch: var(--dl-ui-wdth);
+    font-size: var(--dl-text-small);
     white-space: nowrap;
     cursor: pointer;
   }
   .dl-tabs--underline .dl-tab.active {
     color: var(--dl-color-text);
-    border-bottom-color: var(--dl-color-accent);
+    border-bottom-color: var(--dl-color-accent2);
   }
   .dl-tabs--pills {
     flex-wrap: wrap;
@@ -185,18 +189,24 @@
     display: inline-flex;
     gap: 6px;
     align-items: center;
+    min-height: 36px;
     padding: 5px var(--dl-space-3);
     border: 1px solid var(--dl-color-border-control);
-    border-radius: 999px;
+    border-radius: var(--dl-radius-sm);
     background: none;
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     cursor: pointer;
   }
   .dl-tabs--pills .dl-tab.active {
     color: var(--dl-color-text);
     border-color: var(--dl-color-accent);
     background: var(--dl-color-accent-soft);
+  }
+  @media (pointer: coarse) {
+    .dl-tabs--pills .dl-tab {
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
   .dl-tab:disabled {
     opacity: 0.5;

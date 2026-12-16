@@ -75,7 +75,7 @@
     align-items: baseline;
     flex-wrap: wrap;
     gap: 8px 16px;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     margin-bottom: 28px;
   }
   .left,
@@ -83,7 +83,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px 14px;
+    gap: 6px 20px;
     min-width: 0;
   }
   .right {
@@ -94,11 +94,6 @@
     color: var(--dl-color-text-muted);
   }
   .back:hover {
-    color: var(--dl-color-accent);
-  }
-  .left :global(.owner-bar)::before {
-    content: '·';
-    margin-right: 8px;
-    color: var(--dl-color-text-faint);
+    color: var(--dl-color-link-hover);
   }
 </style>

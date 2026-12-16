@@ -7,8 +7,11 @@ import {
   dotRadius,
   dotRadiusBy,
   headlineTiles,
-  notableTiles,
   recordTiles,
+  DEPTH_RAMP,
+  YEAR_RAMP,
+  rampColour,
+  rampGradient,
   typeColour,
   waterTempByMonth,
   UNDIVED_COLOUR,
@@ -48,14 +51,8 @@ describe('stats view', () => {
     const tiles = headlineTiles(stats);
     expect(tiles[0]).toEqual({ label: 'Dives', value: '45', note: '1 private' });
     expect(tiles[1].value).toBe('2.5 h');
-    expect(tiles[5].value).toBe('2017');
-    expect(tiles[5].group).toBe(false);
+    expect(tiles.map((t) => t.label)).toEqual(['Dives', 'Time underwater', 'Countries', 'Sites']);
     expect(tiles[0].group).toBeUndefined();
-  });
-
-  it('only lists notable tags that exist', () => {
-    expect(notableTiles(stats, urls).map((t) => t.label)).toEqual(['Cave dives', 'Scooter dives']);
-    expect(notableTiles(stats, urls)[0].href).toBe('/dive?tag=cave');
   });
 
   it('skips missing records', () => {
@@ -125,11 +122,45 @@ describe('stats view', () => {
   });
 });
 
+describe('colour ramps', () => {
+  const site = {
+    slug: 'd',
+    name: 'd',
+    country_code: 'FR',
+    lat: 0,
+    lon: 0,
+    dives: 3,
+    minutes: 120,
+    site_type: 'cave',
+    max_depth_m: 0,
+    first_year: 2019,
+    last_year: 2010,
+  };
+
+  it('draws the map key and the dots from the same stops', () => {
+    for (const ramp of [DEPTH_RAMP, YEAR_RAMP]) {
+      const [from, to] = [rampColour(ramp, 0), rampColour(ramp, 1)];
+      expect(rampGradient(ramp)).toBe(`linear-gradient(90deg, ${from}, ${to})`);
+    }
+    const shallow = dotColour({ ...site, max_depth_m: 0 }, 'depth', { min: 0, max: 40 });
+    const deep = dotColour({ ...site, max_depth_m: 40 }, 'depth', { min: 0, max: 40 });
+    expect(shallow).toBe(rampColour(DEPTH_RAMP, 0));
+    expect(deep).toBe(rampColour(DEPTH_RAMP, 1));
+  });
+
+  it('keeps amber out of the depth ramp', () => {
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const hue = Number(/hsl\(([\d.]+)/.exec(rampColour(DEPTH_RAMP, t))?.[1]);
+      expect(hue).toBeGreaterThanOrEqual(180);
+      expect(hue).toBeLessThanOrEqual(240);
+    }
+  });
+});
+
 describe('stats view edge cases', () => {
   it('omits the private note and handles missing first dive', () => {
     const tiles = headlineTiles({ ...stats, private_dives: 0, first_dive: null });
     expect(tiles[0].note).toBeUndefined();
-    expect(tiles[5].value).toBe('—');
   });
 
   it('renders coldest and records without a site', () => {

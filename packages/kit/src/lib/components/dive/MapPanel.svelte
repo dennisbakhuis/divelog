@@ -87,9 +87,7 @@
         {#if m}
           <span class="coll">{LABEL[m.collection]}</span>
           {m.title}
-          {#if defaultRef === m.ref}<span class="star" aria-hidden="true">★</span><span
-              class="dl-visually-hidden">(shown first)</span
-            >{/if}
+          {#if defaultRef === m.ref}<span class="first">· shown first</span>{/if}
         {/if}
       {/snippet}
       {#snippet panel()}
@@ -135,7 +133,9 @@
             class:active={shown === 'none'}
             onclick={() => (shown = 'none')}>Map only</button
           >
-          {#if selected}<a class="open" href={urls.dive(selected.number)}>open dive ↗</a>{/if}
+          {#if selected}<a class="open" href={urls.dive(selected.number)}
+              >Open dive <span class="dl-num">#{selected.number}</span></a
+            >{/if}
         </div>
       {/if}
       <SiteMapView
@@ -149,12 +149,12 @@
         turn={selected?.annotation.turn ?? null}
         pins={selected?.annotation.pins ?? []}
       />
-      {#if selected?.annotation.note}<p class="muted">{selected.annotation.note}</p>{/if}
+      {#if selected?.annotation.note}<p class="muted prose">{selected.annotation.note}</p>{/if}
       <div class="foot">
         <MapLegend map={drawn} />
         <span class="muted dl-num">{defaultTitle(drawn.kind)} · {mapSummary(drawn)}</span>
       </div>
-      {#if drawn.notes}<p class="muted">{drawn.notes}</p>{/if}
+      {#if drawn.notes}<p class="muted prose">{drawn.notes}</p>{/if}
     {:else if active.url}
       <figure class="image" class:reference={active.collection === 'reference'}>
         <img src={active.url} alt="{active.title} of {siteName}" loading="lazy" />
@@ -167,69 +167,80 @@
 
 <style>
   .panel {
-    padding: 10px;
+    padding: 12px;
     background: var(--dl-color-bg-elevated);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
   .panel > :global(.dl-tabpanel:not([hidden])) {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
   .tabs {
     display: flex;
-    gap: 4px;
+    gap: 6px;
     flex-wrap: wrap;
     align-items: center;
   }
   .tabs button {
     background: none;
-    border: 1px solid var(--dl-color-border);
-    border-radius: 999px;
-    padding: 5px 12px;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
+    min-height: 36px;
+    padding: 4px 12px;
     color: var(--dl-color-text-muted);
-    font-size: 13px;
+    font: inherit;
+    font-size: var(--dl-text-label);
     display: inline-flex;
     gap: 6px;
     align-items: center;
     cursor: pointer;
+  }
+  .tabs button:hover {
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-text);
   }
   .tabs button.active {
     color: var(--dl-color-text);
     border-color: var(--dl-color-accent);
     background: var(--dl-color-accent-soft);
   }
+  .tabs button:focus-visible {
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
+  }
   .panel :global(.dl-tab.private) {
     border-style: dashed;
   }
   .coll {
-    font-family: var(--dl-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-faint);
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
-  .dives button {
-    font-size: 12px;
-    padding: 4px 10px;
+  .first {
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
   .open {
     margin-left: auto;
-    font-size: 12px;
-    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-link);
   }
-  .star {
-    color: var(--dl-color-warm);
+  .open:hover {
+    color: var(--dl-color-link-hover);
   }
   .warning {
     margin: 0;
+    max-width: 70ch;
     padding: 8px 12px;
     border-radius: var(--dl-radius-sm);
-    border: 1px dashed var(--dl-color-warm);
-    color: var(--dl-color-warm);
-    font-size: 13px;
+    border: var(--dl-rule-hair) dashed var(--dl-color-border-control);
+    color: var(--dl-color-text);
+    font-size: var(--dl-text-label);
   }
   .warning .credit {
     display: block;
@@ -249,9 +260,8 @@
     background: var(--dl-color-surface);
   }
   .image figcaption {
-    font-size: 12px;
-    color: var(--dl-color-text-faint);
-    font-family: var(--dl-font-mono);
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
     text-align: right;
   }
   .foot {
@@ -263,7 +273,16 @@
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     margin: 0;
+  }
+  .panel :global(.dl-attribution),
+  .prose {
+    max-width: var(--dl-measure);
+  }
+  .prose {
+    font-size: var(--dl-text-small);
+    line-height: 1.55;
+    text-wrap: pretty;
   }
 </style>

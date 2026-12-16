@@ -15,7 +15,7 @@
 
 <style>
   .crumbs {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-faint);
     margin-bottom: 6px;
   }

@@ -54,7 +54,7 @@ describe('phone styles', () => {
 
   it('sizes the combobox for touch and keeps its footer in view', () => {
     const css = coarse('components/ui/Combobox.svelte');
-    expect(rule(css, '.dl-combobox .dl-combobox-input')).toMatch(/font-size:\s*max\(16px, 1rem\)/);
+    expect(rule(css, '.dl-combobox .dl-combobox-input')).toMatch(/font-size:\s*max\(16px,/);
     expect(rule(css, '.dl-combobox-toggle')).toMatch(/min-height:\s*var\(--dl-tap-min, 44px\)/);
     expect(rule(css, '.dl-combobox-option')).toMatch(/min-height:\s*var\(--dl-tap-min, 44px\)/);
     const footer = rule(read('components/ui/Combobox.svelte'), '.dl-combobox-footer');

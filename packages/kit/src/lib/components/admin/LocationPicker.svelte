@@ -13,6 +13,7 @@
   import {
     absoluteTilesBase,
     archiveForTile,
+    chartPalette,
     PICKER_DETAIL_PROTOCOL,
     pickerStyle,
     startZoom,
@@ -297,12 +298,6 @@
     }
   }
 
-  function cssColour(name: string, fallback: string): string {
-    if (!container) return fallback;
-    const v = getComputedStyle(container).getPropertyValue(name).trim();
-    return v || fallback;
-  }
-
   onMount(() => {
     if (!webglAvailable()) {
       mapState = 'off';
@@ -341,16 +336,15 @@
           );
         });
       }
+      const computed = getComputedStyle(container);
+      const palette = chartPalette((token) => computed.getPropertyValue(token).trim());
       const style = pickerStyle({
         base,
         index,
         layers: basemaps?.layers ?? null,
         outline: { type: 'FeatureCollection', features: countries.map((c) => c.feature) },
-        colours: {
-          water: cssColour('--dl-color-bg', '#0a1a30'),
-          land: cssColour('--dl-color-surface-2', '#132a47'),
-          border: cssColour('--dl-color-border-strong', '#3d5a7a'),
-        },
+        palette,
+        colours: { water: palette.water, land: palette.land, border: palette.rule },
       });
       const start = value ?? near;
       const instance = new maplibre.Map({
@@ -502,11 +496,11 @@
     transform: translateX(-50%);
     margin: 0;
     padding: 4px 12px;
-    border-radius: 999px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-bg-elevated);
     border: 1px solid var(--dl-color-border-strong);
     color: var(--dl-color-text);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     pointer-events: none;
     white-space: nowrap;
   }
@@ -514,12 +508,12 @@
   .dl-picker-hint,
   .dl-picker-off {
     margin: 0;
-    font-size: var(--dl-text-sm);
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .dl-picker-off {
     padding: var(--dl-space-3);
-    border: 1px dashed var(--dl-color-border-control);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
   }
   .dl-picker-controls {
@@ -536,7 +530,7 @@
     min-width: 0;
   }
   .dl-picker-field label {
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .dl-picker-row {
@@ -546,17 +540,17 @@
   .dl-picker-row input {
     flex: 1 1 auto;
     min-width: 0;
-    font-family: var(--dl-font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .dl-picker-error {
     margin: 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-error);
   }
   .dl-picker-notice {
     margin: 0;
-    font-size: var(--dl-text-sm);
-    color: var(--dl-color-warm);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .dl-picker-actions {
     display: flex;
@@ -577,16 +571,15 @@
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: var(--dl-color-warm);
+    background: var(--dl-color-accent2);
     border: 3px solid var(--dl-color-bg);
-    box-shadow: 0 0 0 6px var(--dl-color-warm-soft);
   }
   .dl-picker-map :global(.picker-other) {
     display: flex;
     align-items: center;
     gap: 5px;
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-xs);
+    font-size: var(--dl-text-label);
     pointer-events: none;
   }
   .dl-picker-map :global(.picker-other i) {
@@ -598,7 +591,7 @@
   }
   .dl-picker-map :global(.picker-other span) {
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-bg-elevated);
     white-space: nowrap;
   }

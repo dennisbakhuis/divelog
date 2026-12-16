@@ -39,6 +39,7 @@
     underlayCentre,
   } from '$lib/core/map/trace';
   import { renderLocatorImage, LocatorImageError, type TileSource } from './locator-image';
+  import { chartPalette } from '$lib/core/map/locator';
   import { tick } from 'svelte';
   import {
     addArea,
@@ -473,7 +474,11 @@
     locatorBusy = true;
     locatorError = '';
     try {
-      const image = await renderLocator(frame, tiles);
+      const style = canvasEl ? getComputedStyle(canvasEl) : null;
+      const palette = style
+        ? chartPalette((token) => style.getPropertyValue(token).trim())
+        : undefined;
+      const image = await renderLocator(frame, tiles, undefined, palette);
       locator = {
         href: image.href,
         ...frame.placement,
@@ -1519,20 +1524,30 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 12.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .editor input,
   .editor select,
   .editor textarea {
     font: inherit;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
+    min-height: 36px;
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-strong);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
     padding: 6px 8px;
     width: 100%;
+  }
+  .editor input:focus-visible,
+  .editor select:focus-visible,
+  .editor textarea:focus-visible {
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
+  }
+  .editor input[type='color'] {
+    padding: 2px;
   }
   .editor input[type='checkbox'],
   .editor input[type='range'] {
@@ -1559,7 +1574,7 @@
     flex-direction: row;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
   }
   .inline select {
     width: auto;
@@ -1584,7 +1599,7 @@
     align-items: start;
   }
   .hint {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     margin: 8px 0 0;
   }
@@ -1593,12 +1608,15 @@
     flex-direction: column;
     gap: 10px;
     padding: 14px;
-    border: 1px solid var(--dl-color-border);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-surface);
   }
   .panel h3 {
-    font-size: 15px;
+    font-family: var(--dl-font-display);
+    font-stretch: var(--dl-h3-wdth);
+    font-size: var(--dl-text-body);
+    font-weight: 600;
     margin: 0;
   }
   .section {
@@ -1609,11 +1627,12 @@
     gap: 8px;
   }
   .section summary {
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    font-size: var(--dl-text-label);
+    font-weight: 600;
+    color: var(--dl-color-text);
     cursor: pointer;
   }
   .xy {
@@ -1622,8 +1641,8 @@
     gap: 8px;
   }
   .muted {
-    color: var(--dl-color-text-faint);
-    font-size: 13px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
     margin: 0;
   }
   .danger:hover {
@@ -1632,7 +1651,7 @@
   }
   .json textarea {
     font-family: var(--dl-font-mono);
-    font-size: 12.5px;
+    font-size: var(--dl-text-label);
     width: 100%;
   }
   .json-actions {
@@ -1644,7 +1663,7 @@
   }
   .error {
     color: var(--dl-color-error);
-    font-size: 13px;
+    font-size: var(--dl-text-label);
   }
   .tool-actions {
     display: flex;
@@ -1662,7 +1681,7 @@
     flex-direction: row !important;
     align-items: center;
     gap: 8px !important;
-    font-size: var(--dl-text-md) !important;
+    font-size: var(--dl-text-label) !important;
     color: var(--dl-color-text) !important;
     margin-bottom: 6px;
   }
@@ -1671,7 +1690,7 @@
     grid-template-columns: auto 1fr;
     gap: 4px 12px;
     margin: 8px 0 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
   }
   .keys dt {
     white-space: nowrap;
@@ -1682,10 +1701,10 @@
   }
   kbd {
     font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
+    font-size: var(--dl-text-micro);
     padding: 0 4px;
-    border: 1px solid var(--dl-color-border-strong);
-    border-radius: 4px;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius-sm);
     color: var(--dl-color-text-muted);
   }
   .canvas-focus {
@@ -1697,11 +1716,11 @@
     outline-offset: 2px;
   }
   .canvas-focus.focused {
-    box-shadow: 0 0 0 1px var(--dl-color-accent);
+    outline: var(--dl-rule-hair) solid var(--dl-color-accent);
   }
   .focus-note {
     margin: 6px 0 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .context-menu {
@@ -1721,7 +1740,7 @@
     padding: 0 12px;
     text-align: left;
     font: inherit;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text);
     background: none;
     border: 0;
@@ -1763,6 +1782,15 @@
   @media (max-width: 700px) {
     .canvas-row {
       grid-template-columns: 1fr;
+    }
+    .editor input,
+    .editor select {
+      min-height: var(--dl-tap-min);
+      font-size: var(--dl-text-body);
+    }
+    .editor input[type='checkbox'],
+    .editor input[type='range'] {
+      min-height: 0;
     }
     .toolbar {
       order: 3;
@@ -1814,7 +1842,8 @@
       margin: 0 -14px;
       min-height: 44px;
       font: inherit;
-      font-size: var(--dl-text-md);
+      font-size: var(--dl-text-small);
+      font-weight: 600;
       color: var(--dl-color-text);
       background: var(--dl-color-surface-2);
       border: 0;

@@ -46,7 +46,7 @@
     margin-bottom: 0;
   }
   .crumbs {
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-faint);
     margin: 0 0 6px;
   }

@@ -23,6 +23,7 @@
   import type { Snapshot } from '@sveltejs/kit';
   import { getDivelog } from '$lib/core/dive/context';
   import { copyFor } from '$lib/core/dive/config';
+  import Glossary from '$lib/components/dive/Glossary.svelte';
   import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
 
   const { urls, config } = getDivelog();
@@ -74,9 +75,9 @@
 </script>
 
 <section class="intro dl-container">
-  <p class="dl-kicker">Dive log</p>
-  <h1>Every dive, <span class="accent">on the record</span></h1>
+  <h1>Every dive, on the record</h1>
   <p class="lede">{copy.logLede}</p>
+  <p class="words"><a href="#glossary">Dive words</a></p>
   {#if data.owner}
     <OwnerBar
       edit={{ label: 'Edit dives', href: data.editHref }}
@@ -89,7 +90,6 @@
 
 <section class="dl-container charts-section" use:reveal>
   <div data-reveal>
-    <p class="dl-kicker">Numbers</p>
     <h2>By year, by depth, by type</h2>
   </div>
   <div data-reveal>
@@ -99,7 +99,6 @@
 
 <section class="dl-container explore-section" use:reveal>
   <div data-reveal>
-    <p class="dl-kicker">Explore</p>
     <h2>Where, when and what</h2>
   </div>
   <div data-reveal>
@@ -141,7 +140,6 @@
 </section>
 
 <section class="dl-container list-section" id="dives">
-  <p class="dl-kicker">The log</p>
   <div class="list-head">
     <h2>
       {#if filtered.length === data.envelope.total}
@@ -179,22 +177,30 @@
   />
 </section>
 
+<div class="dl-container glossary-end">
+  <Glossary />
+</div>
+
 <style>
   .intro {
     padding-top: 56px;
     padding-bottom: 40px;
   }
   h1 {
-    font-size: clamp(36px, 6vw, 64px);
+    font-size: var(--dl-text-h1);
     max-width: 16ch;
-  }
-  .accent {
-    color: var(--dl-color-accent);
   }
   .lede {
     color: var(--dl-color-text-muted);
-    font-size: 1.15rem;
+    font-size: var(--dl-text-lede);
     max-width: 56ch;
+  }
+  .glossary-end {
+    padding-bottom: var(--dl-space-section);
+  }
+  .words {
+    margin: var(--dl-space-3) 0 0;
+    font-size: var(--dl-text-label);
   }
   .explore-section,
   .charts-section,
@@ -222,7 +228,7 @@
     padding-bottom: var(--dl-space-section);
   }
   h2 {
-    font-size: clamp(26px, 3.5vw, 36px);
+    font-size: var(--dl-text-h2);
   }
   .hits {
     display: flex;
@@ -234,22 +240,22 @@
     display: inline-flex;
     gap: 6px;
     align-items: baseline;
-    padding: 4px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border-strong);
+    padding: 6px 12px;
+    border-radius: var(--dl-radius);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     background: var(--dl-color-surface);
     text-decoration: none;
     color: var(--dl-color-text);
-    font-size: 13.5px;
+    font-size: var(--dl-text-small);
   }
   .hit:hover {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
   .hit.person {
     border-style: dashed;
   }
   .hit .dl-num {
-    color: var(--dl-color-text-faint);
-    font-size: 12px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
   }
 </style>

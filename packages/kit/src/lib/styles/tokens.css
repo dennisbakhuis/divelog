@@ -3,68 +3,85 @@
  *
  * Every dive, map and admin component reads only these `--dl-*` tokens. Each
  * one maps onto the host site's own token when it defines it and otherwise
- * falls back to the default dark palette, so a consumer can re-theme the log by
- * setting either its own names or the `--dl-*` names on `.divelog`.
- * `:where()` keeps the specificity at zero so any consumer rule wins.
+ * falls back to the default palette, the Sea chart DEPTH zone (bathymetric
+ * blues, chart-blue links, chart-magenta for "you are here"), so a consumer
+ * can re-theme the log by setting either its own names or the `--dl-*` names
+ * on `.divelog`. `:where()` keeps the specificity at zero so any consumer rule
+ * wins.
+ *
+ * Accent jobs: `accent` is everything you can press and the line on drawn
+ * maps; `accent2` (graphic) and `accent2-ink` (text) mark "you are here" only:
+ * the current item, the current year, the entry point on a map, records.
  */
 
 :where(.divelog) {
   /* Palette */
-  --dl-c-abyss: var(--c-abyss, #030912);
+  --dl-c-abyss: var(--c-abyss, #13415e);
 
-  --dl-color-bg: var(--color-bg, #071426);
-  --dl-color-bg-elevated: var(--color-bg-elevated, #0d1f38);
-  --dl-color-surface: var(--color-surface, #10243f);
-  --dl-color-surface-2: var(--color-surface-2, #16304f);
-  --dl-color-text: var(--color-text, #e8eef6);
-  --dl-color-text-muted: var(--color-text-muted, #94a3b8);
-  --dl-color-text-faint: var(--color-text-faint, #8a9bb3);
-  --dl-color-border: var(--color-border, rgba(148, 163, 184, 0.16));
-  --dl-color-border-strong: var(--color-border-strong, rgba(148, 163, 184, 0.32));
-  /* Borders that identify a control (inputs, selects, toggles): >= 3:1 on surface and surface-2. */
-  --dl-color-border-control: var(--color-border-control, #6b82a3);
+  --dl-color-bg: var(--color-bg, #13415e);
+  --dl-color-bg-elevated: var(--color-bg-elevated, #185074);
+  --dl-color-surface: var(--color-surface, #1c6089);
+  --dl-color-surface-2: var(--color-surface-2, #2170a0);
+  --dl-color-text: var(--color-text, #f5fafd);
+  --dl-color-text-muted: var(--color-text-muted, #e2eff6);
+  /* Not on surface-2. */
+  --dl-color-text-faint: var(--color-text-faint, #c9dfec);
+  --dl-color-border: var(--color-border, #28698f);
+  --dl-color-border-strong: var(--color-border-strong, #5590b6);
+  /* Borders that identify a control (inputs, selects, toggles): >= 3:1 on bg, bg-elevated and surface. */
+  --dl-color-border-control: var(--color-border-control, #9cc0d8);
 
-  --dl-color-accent: var(--color-accent, #4cc9f0);
-  --dl-color-accent-strong: var(--color-accent-strong, #22b8e8);
-  --dl-color-accent-soft: var(--color-accent-soft, rgba(76, 201, 240, 0.14));
-  --dl-color-warm: var(--color-warm, #f4a261);
-  --dl-color-warm-soft: var(--color-warm-soft, rgba(244, 162, 97, 0.16));
-  --dl-color-success: var(--color-success, #4ade80);
-  --dl-color-error: var(--color-error, #f87171);
-  --dl-color-focus-ring: var(--color-focus-ring, #f4a261);
-  --dl-color-danger: var(--color-danger, #f87171);
-  --dl-color-danger-fg: var(--color-danger-fg, #06101f);
-  --dl-color-danger-soft: var(--color-danger-soft, rgba(248, 113, 113, 0.14));
-  --dl-color-success-fg: var(--color-success-fg, #06101f);
+  --dl-color-accent: var(--color-accent, #d4f2fd);
+  --dl-color-accent-strong: var(--color-accent-strong, #e0f5fd);
+  --dl-color-accent-soft: var(--color-accent-soft, #1a5880);
+  /* "You are here". accent2 is graphic (>= 3:1 on bg-elevated and surface, never on surface-2); text in it uses accent2-ink. */
+  --dl-color-accent2: var(--color-accent2, #ff8ccb);
+  --dl-color-accent2-ink: var(--color-accent2-ink, #ffeaf5);
+  --dl-color-accent2-soft: var(--color-accent2-soft, #4f2d57);
+  /* Deprecated: amber is retired; these alias accent2 until the components move to it. */
+  --dl-color-warm: var(--dl-color-accent2);
+  --dl-color-warm-soft: var(--dl-color-accent2-soft);
+  --dl-color-success: var(--color-success, #a6efc4);
+  --dl-color-error: var(--color-error, #ffcdc8);
+  --dl-color-focus-ring: var(--color-focus-ring, #ffc6e5);
+  --dl-color-danger: var(--color-danger, #ffcdc8);
+  --dl-color-danger-fg: var(--color-danger-fg, #0b2c42);
+  --dl-color-danger-soft: var(--color-danger-soft, #5c2f45);
+  --dl-color-success-fg: var(--color-success-fg, #0b2c42);
   --dl-color-info: var(--color-info, var(--dl-color-accent));
-  --dl-color-info-fg: var(--color-info-fg, #06101f);
+  --dl-color-info-fg: var(--color-info-fg, #0b2c42);
   --dl-focus-ring: var(--focus-ring, 2px solid var(--dl-color-focus-ring));
   --dl-focus-offset: var(--focus-offset, 2px);
 
-  --dl-color-link: var(--color-link, #4cc9f0);
+  --dl-color-link: var(--color-link, #d4f2fd);
   --dl-color-link-hover: var(--color-link-hover, #ffffff);
-  --dl-color-button-bg: var(--color-button-bg, #4cc9f0);
-  --dl-color-button-text: var(--color-button-text, #06101f);
-  --dl-color-button-hover: var(--color-button-hover, #7ad9f5);
+  --dl-color-button-bg: var(--color-button-bg, #d4f2fd);
+  --dl-color-button-text: var(--color-button-text, #0b2c42);
+  --dl-color-button-hover: var(--color-button-hover, #ffffff);
 
-  /* Tag colours (dive types) */
-  --dl-tag-cave: var(--tag-cave, #f4a261);
-  --dl-tag-cavern: var(--tag-cavern, #fdba74);
-  --dl-tag-mine: var(--tag-mine, #d4a373);
-  --dl-tag-dpv: var(--tag-dpv, #c084fc);
-  --dl-tag-wreck: var(--tag-wreck, #fb7185);
-  --dl-tag-night: var(--tag-night, #818cf8);
-  --dl-tag-deco: var(--tag-deco, #fbbf24);
-  --dl-tag-deep: var(--tag-deep, #38bdf8);
-  --dl-tag-drift: var(--tag-drift, #34d399);
-  --dl-tag-boat: var(--tag-boat, #67e8f9);
-  --dl-tag-training: var(--tag-training, #a3a3a3);
-  --dl-tag-stage: var(--tag-stage, #5eead4);
+  /* Code blocks; the Shiki theme's own background is overridden with this. */
+  --dl-color-code-bg: var(--color-code-bg, #0b2c42);
+  --dl-color-code-text: var(--color-code-text, #f5fafd);
+
+  /* Tag colours (dive types): >= 4.5:1 on bg and bg-elevated, >= 3:1 on surface. */
+  --dl-tag-cave: var(--tag-cave, #edb161);
+  --dl-tag-cavern: var(--tag-cavern, #fed4b9);
+  --dl-tag-mine: var(--tag-mine, #c8c29d);
+  --dl-tag-dpv: var(--tag-dpv, #d4afff);
+  --dl-tag-wreck: var(--tag-wreck, #ffa99d);
+  --dl-tag-night: var(--tag-night, #bfd0ff);
+  --dl-tag-deco: var(--tag-deco, #f4e151);
+  --dl-tag-deep: var(--tag-deep, #75c4fa);
+  --dl-tag-drift: var(--tag-drift, #72d577);
+  --dl-tag-boat: var(--tag-boat, #a3f5fe);
+  --dl-tag-training: var(--tag-training, #b1c0c8);
+  --dl-tag-stage: var(--tag-stage, #61d5c0);
 
   /* Typography */
   --dl-font-display: var(
     --font-display,
-    'Space Grotesk Variable',
+    'Archivo Variable',
+    'Archivo',
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
@@ -92,15 +109,36 @@
     monospace
   );
 
-  /* Type scale. Kit-owned (no host fallback): hosts often define their own `--text-*` with other meanings. */
-  --dl-text-xs: 0.6875rem; /* 11px */
-  --dl-text-sm: 0.75rem; /* 12px */
-  --dl-text-md: 0.8125rem; /* 13px */
-  --dl-text-base: 0.875rem; /* 14px */
-  --dl-text-lg: 1rem; /* 16px */
-  --dl-text-xl: 1.125rem; /* 18px */
-  --dl-text-2xl: 1.375rem; /* 22px */
-  --dl-text-3xl: 1.75rem; /* 28px */
+  /* Archivo width axis, used with font-stretch: display, section heads, h3, buttons and nav, soundings. */
+  --dl-display-wdth: var(--display-wdth, 118%);
+  --dl-head-wdth: var(--head-wdth, 115%);
+  --dl-h3-wdth: var(--h3-wdth, 105%);
+  --dl-ui-wdth: var(--ui-wdth, 108%);
+  --dl-sounding-wdth: var(--sounding-wdth, 92%);
+
+  /* Type scale, mapped onto the host's `--text-*`. Nothing functional under micro (12px). */
+  --dl-text-micro: var(--text-micro, 0.75rem); /* 12px: gauge ticks, thumb notes */
+  --dl-text-label: var(--text-label, 0.8125rem); /* 13px: labels, meta */
+  --dl-text-small: var(--text-sm, 0.9375rem); /* 15px: secondary text */
+  --dl-text-body: var(--text-base, 1.0625rem); /* 17px: body */
+  --dl-text-lede: var(--text-lede, clamp(1.1875rem, 2.1vw, 1.5rem));
+  --dl-text-h3: var(--text-h3, clamp(1.375rem, 1.6vw + 1rem, 1.75rem));
+  --dl-text-h2: var(--text-h2, clamp(1.75rem, 2.4vw + 1rem, 2.5rem));
+  --dl-text-h1: var(--text-h1, clamp(2.25rem, 4.6vw, 3.5rem));
+  --dl-text-display: var(--text-display, clamp(3.125rem, 8.6vw, 7.75rem));
+
+  /* Deprecated, removed in 1.0: the legacy step scale, aliased onto the named scale. */
+  --dl-text-xs: var(--dl-text-micro);
+  --dl-text-sm: var(--dl-text-micro);
+  --dl-text-md: var(--dl-text-label);
+  --dl-text-base: var(--dl-text-label);
+  --dl-text-lg: var(--dl-text-body);
+  --dl-text-xl: var(--dl-text-lede);
+  --dl-text-2xl: var(--dl-text-h3);
+  --dl-text-3xl: var(--dl-text-h3);
+
+  /* Reading measure: 62ch of a proportional face is about 75 characters a line. */
+  --dl-measure: 62ch;
 
   /* Spacing scale, kit-owned like the type scale. */
   --dl-space-1: 4px;
@@ -112,13 +150,18 @@
   --dl-space-7: 32px;
   --dl-space-8: 48px;
 
-  /* Layout */
-  --dl-radius-sm: var(--radius-sm, 6px);
-  --dl-radius: var(--radius, 12px);
+  /* Materials: chart paper. 2px radii, ink rules, no shadows (an overlay gets a hairline ring). */
+  --dl-radius-sm: var(--radius-sm, 2px);
+  --dl-radius: var(--radius, 2px);
   --dl-radius-md: var(--radius-md, var(--dl-radius));
-  --dl-radius-lg: var(--radius-lg, 20px);
-  --dl-shadow-sm: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.2));
-  --dl-shadow-md: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.35), 0 24px 64px rgba(0, 0, 0, 0.25));
+  --dl-radius-lg: var(--radius-lg, 2px);
+  --dl-rule-hair: var(--rule-hair, 1px);
+  --dl-rule-ink: var(--rule-ink, 1.5px);
+  --dl-rule-mark: var(--rule-mark, 2px);
+  --dl-shadow-sm: var(--shadow-sm, none);
+  --dl-shadow-md: var(--shadow-md, 0 0 0 1px var(--dl-color-border-strong));
+
+  /* Layout */
   --dl-container-max: var(--container-max, 1160px);
   --dl-container-narrow: var(--container-narrow, 720px);
   --dl-container-detail: var(--container-detail, 960px);

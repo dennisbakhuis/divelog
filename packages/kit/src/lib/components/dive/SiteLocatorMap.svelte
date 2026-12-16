@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import type { Map as MapLibreMap } from 'maplibre-gl';
+  import type { LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
   import type { NearbySite } from '$lib/core/dive/types';
   import {
     absoluteTilesBase,
     archiveFor,
+    chartPalette,
     minZoomFor,
     siteFlavor,
     startZoom,
@@ -38,6 +39,29 @@
 
   let container: HTMLDivElement | undefined = $state();
   let ready = $state(false);
+
+  // Names of lakes, seas and islands sit on one point; these let one step aside from the pins.
+  const AREA_NAMES = new Set(['water_label_lakes', 'water_label_ocean', 'earth_label_islands']);
+  // The pins' footprint in pixels (the 16 px site mark and its ring), and how far a name steps
+  // aside in ems: clear of it, with MapLibre's 2 px padding on the pin and on the text.
+  const PIN_SPACE = 22;
+  const NAME_OFFSET = 1.5;
+
+  /** The basemap, with names of water and islands free to move off the pins rather than vanish. */
+  function basemap(all: LayerSpecification[]): LayerSpecification[] {
+    return all.map((layer) =>
+      layer.type === 'symbol' && AREA_NAMES.has(layer.id)
+        ? {
+            ...layer,
+            layout: {
+              ...layer.layout,
+              'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'],
+              'text-radial-offset': NAME_OFFSET,
+            },
+          }
+        : layer,
+    );
+  }
 
   function pin(className: string, title: string): HTMLDivElement {
     const el = document.createElement('div');
@@ -79,6 +103,10 @@
       if (workerUrl) maplibre.setWorkerUrl(workerUrl);
       maplibre.addProtocol('pmtiles', new Protocol().tile);
       const base = absoluteTilesBase(urls.tilesBase, location.origin);
+      // Paint cannot read CSS variables: resolve the zone's tokens on the map element.
+      const style = getComputedStyle(container);
+      const read = (token: string) => style.getPropertyValue(token).trim();
+      const palette = chartPalette(read);
       const instance = new maplibre.Map({
         container,
         style: {
@@ -92,7 +120,7 @@
               attribution: index.attribution,
             },
           },
-          layers: layers('protomaps', siteFlavor(), { lang: 'en' }),
+          layers: basemap(layers('protomaps', siteFlavor(palette), { lang: 'en' })),
         },
         center: [lon, lat],
         zoom: startZoom(siteType),
@@ -122,6 +150,32 @@
       new maplibre.Marker({ element: pin('site-pin', name) }).setLngLat([lon, lat]).addTo(instance);
 
       instance.on('load', () => {
+        // The pins are HTML markers, which map labels cannot see. An empty icon under each one,
+        // in the top layer, is placed first and keeps every basemap label clear of it.
+        instance.addImage('pin-space', {
+          width: PIN_SPACE,
+          height: PIN_SPACE,
+          data: new Uint8Array(PIN_SPACE * PIN_SPACE * 4),
+        });
+        instance.addSource('pins', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [[lon, lat], ...(access ? [[access.lon, access.lat]] : [])].map(
+              (coordinates) => ({
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'Point', coordinates },
+              }),
+            ),
+          },
+        });
+        instance.addLayer({
+          id: 'pin-space',
+          type: 'symbol',
+          source: 'pins',
+          layout: { 'icon-image': 'pin-space', 'icon-allow-overlap': true },
+        });
         if (access) {
           instance.addSource('access', {
             type: 'geojson',
@@ -141,7 +195,11 @@
             id: 'access-line',
             type: 'line',
             source: 'access',
-            paint: { 'line-color': '#4cc9f0', 'line-width': 2, 'line-dasharray': [2, 2] },
+            paint: {
+              'line-color': read('--dl-color-accent') || palette.waterInk,
+              'line-width': 2,
+              'line-dasharray': [2, 2],
+            },
           });
         }
         ready = true;
@@ -152,7 +210,7 @@
       const ensureContext = () => {
         const context = instance
           .queryRenderedFeatures()
-          .filter((f) => !f.layer.id.startsWith('water'));
+          .filter((f) => !f.layer.id.startsWith('water') && f.layer.id !== 'pin-space');
         if (instance.getZoom() <= 9 || context.length >= 4) return;
         instance.zoomTo(instance.getZoom() - 1, { duration: 0 });
         instance.once('idle', ensureContext);
@@ -209,13 +267,14 @@
     max-height: 100%;
   }
 
+  /* The site is where the reader is: the "you are here" mark, ringed in the ground colour. */
   .locator :global(.site-pin) {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--dl-color-warm);
+    background: var(--dl-color-accent2);
     border: 2px solid var(--dl-color-bg);
-    box-shadow: 0 0 0 6px var(--dl-color-warm-soft);
+    outline: var(--dl-rule-ink) solid var(--dl-color-accent2);
   }
   .locator :global(.entry-pin) {
     width: 11px;
@@ -230,7 +289,7 @@
     gap: 5px;
     text-decoration: none;
     color: var(--dl-color-text-muted);
-    font-size: 11px;
+    font-size: var(--dl-text-micro);
     white-space: nowrap;
     transform: translateX(3px);
   }
@@ -245,9 +304,9 @@
   .locator :global(.nearby-pin span) {
     display: none;
     padding: 2px 7px;
-    border-radius: 999px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-bg-elevated);
-    border: 1px solid var(--dl-color-border-strong);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
   }
   .locator :global(.nearby-pin:hover),
   .locator :global(.nearby-pin:focus-visible) {

@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fontDir = join(root, 'src/lib/og/fonts');
 const outFile = join(root, 'src/lib/og/font-data.ts');
-const fonts = ['SpaceGrotesk-Bold.ttf', 'SpaceGrotesk-Medium.ttf', 'JetBrainsMono-Regular.ttf'];
+const fonts = ['Archivo-Bold.ttf', 'Archivo-Medium.ttf', 'ArchivoNarrow-MediumItalic.ttf'];
 
 const entries = fonts
   .map((name) => `  '${name}':\n    '${readFileSync(join(fontDir, name)).toString('base64')}',`)

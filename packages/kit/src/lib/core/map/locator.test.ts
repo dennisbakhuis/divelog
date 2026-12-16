@@ -3,6 +3,11 @@ import {
   absoluteTilesBase,
   archiveFor,
   archiveForTile,
+  chartPalette,
+  DEPTH_CHART,
+  mixColour,
+  parseColour,
+  siteFlavor,
   detailMaxZoom,
   minZoomFor,
   startZoom,
@@ -86,5 +91,63 @@ describe('absoluteTilesBase', () => {
     expect(absoluteTilesBase('https://tiles.example.org', 'http://localhost')).toBe(
       'https://tiles.example.org',
     );
+  });
+});
+
+describe('chart palette', () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = parseColour(hex)!.map((c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('reads colours in hex and rgb form and mixes them', () => {
+    expect(parseColour('#abc')).toEqual([170, 187, 204]);
+    expect(parseColour(' rgb(1, 2, 3) ')).toEqual([1, 2, 3]);
+    expect(parseColour('oklch(50% 0.1 200)')).toBeNull();
+    expect(mixColour('#000000', '#ffffff', 0.5)).toBe('#808080');
+  });
+
+  it('takes the zone tokens and keeps the depth default for anything unreadable', () => {
+    const tokens: Record<string, string> = {
+      '--dl-color-bg': '#f8fbfc',
+      '--dl-color-text': 'rgb(13, 34, 51)',
+      '--dl-color-surface': 'oklch(90% 0.02 230)',
+    };
+    const palette = chartPalette((t) => tokens[t] ?? '');
+    expect(palette.water).toBe('#f8fbfc');
+    expect(palette.ink).toBe('#0d2233');
+    expect(palette.land).toBe(DEPTH_CHART.land);
+  });
+
+  it('draws the basemap in the palette', () => {
+    const flavor = siteFlavor(DEPTH_CHART);
+    expect(flavor.water).toBe(DEPTH_CHART.water);
+    expect(flavor.earth).toBe(DEPTH_CHART.land);
+    expect(flavor.city_label_halo).toBe(DEPTH_CHART.water);
+    expect(siteFlavor().background).toBe(DEPTH_CHART.water);
+  });
+
+  it('keeps every label at 4.5:1 or better against its halo and the land', () => {
+    const flavor = siteFlavor();
+    const labels = [
+      flavor.city_label,
+      flavor.subplace_label,
+      flavor.roads_label_major,
+      flavor.roads_label_minor,
+      flavor.state_label,
+      flavor.address_label,
+    ];
+    for (const ink of labels) {
+      expect(contrast(ink, flavor.city_label_halo)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(ink, flavor.earth)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(flavor.ocean_label, flavor.water)).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -289,7 +289,7 @@
     position: relative;
     border-radius: var(--dl-radius-md);
     background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     overflow: hidden;
   }
   .strip.dragging {
@@ -327,8 +327,8 @@
     stroke-width: 1;
   }
   .year {
-    font-size: 11px;
-    fill: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
+    fill: var(--dl-color-text-muted);
   }
   .stem {
     stroke: var(--dl-color-border-strong);
@@ -336,7 +336,7 @@
     stroke-dasharray: 2 2;
   }
   .label {
-    font-size: 11.5px;
+    font-size: var(--dl-text-micro);
     fill: var(--dl-color-text-muted);
   }
   .label.hot {
@@ -363,7 +363,7 @@
   }
   .hint {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .hint strong {

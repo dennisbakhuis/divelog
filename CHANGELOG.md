@@ -3,6 +3,52 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.7.0 — Sea chart look (16 December 2026)
+
+A new look for the log and the admin, made with dennisbakhuis.nl's "Sea chart" redesign: a
+lighter mid-water palette with stepped surfaces, chart blue for anything you can press, magenta
+(`accent2`) only for "you are here", Archivo headings and italic soundings, 2 px chart blocks
+instead of pills and caps labels. The API and data format stay at 1; nothing changes on the
+server.
+
+Theming (see docs/KIT.md):
+
+- New tokens: `--dl-color-accent2`, `-accent2-ink`, `-accent2-soft`, `--dl-color-border-control`,
+  `--dl-color-code-bg` / `-code-text`, a named type scale (`--dl-text-micro`, `-label`, `-small`,
+  `-body`, `-lede`, `-h3`, `-h2`, `-h1`, `-display`), width axes (`--dl-display-wdth` …),
+  rule widths (`--dl-rule-*`) and `--dl-measure`. Defaults are the depth palette; each falls back
+  to the host's `--color-*`. **A light host must set the accent2, border-control and code tokens**
+  (the reference app shows both modes).
+- **Breaking:** `--dl-text-xs` … `-3xl` are deprecated aliases onto the named scale (removed in
+  1.0), so their sizes changed. `--dl-color-warm` / `-warm-soft` are aliases of accent2 and no
+  longer read the host's `--color-warm`. `.dl-kicker` is gone.
+- **Breaking:** `notableTiles` is removed from `@divelog/kit/core`; `headlineTiles` returns the
+  four headline tiles StatsBand shows. Depth and year colours come from `DEPTH_RAMP` /
+  `YEAR_RAMP` (`rampColour`, `rampGradient`), shared by the dots and the map key.
+
+Pages:
+
+- Log: a ruled stats cartouche (dives, time underwater, countries, sites) with three records; no
+  count-up on "diving since"; charts in chart blue with the selection in magenta and the current
+  year marked; "scooter" for the `dpv` tag in charts, filters and the table; a "Dive words"
+  glossary at the bottom, linked from the intro and from the tags.
+- Sites: cards show the site's drawn map (a light, quantised outline in `SiteRow.map`, about
+  80 KB for 203 sites), country jump links with counts, compact row cards on phones.
+- Trips: one timeline row per trip under a year rule.
+- Dive, site, trip, region, person and gear pages: facts in a ruled cartouche, a meta line
+  instead of caps kickers, tap-to-open definitions for jargon (`Term`, `Jargon`, `Glossary`),
+  revision and licence moved to "Sources and history", "not in the log yet" instead of "0 dives",
+  route key colours that match the map, a faster people cascade.
+- Drawn maps: labels never overlap (priority by kind), avoid the controls, compass, scale bar,
+  frame edges and the dive route, depths under names appear from 1.4× zoom, text stays ≥12 px,
+  the opening view fits the dive zone, colours from the tokens, SVG controls. The MapLibre maps
+  draw a chart-palette basemap; the globe lost its glow and halos.
+- Admin: depth palette, 44 px controls and touch targets on phones, stacked tables at 390 px,
+  safe-area insets on save bars, 16 px inputs so iOS does not zoom, SVG icons for the old glyphs.
+- OG cards use Archivo (the Space Grotesk and JetBrains Mono files are gone).
+- No page scrolls sideways on a phone (visually hidden tables, the year strip, region grids and
+  long links were the causes).
+
 ## 0.6.3 — dives list in Safari (23 October 2026)
 
 - On the admin dives list in Safari, the status filters, the search and the other controls

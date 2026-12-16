@@ -71,12 +71,12 @@
   }
   h2 {
     margin: 0;
-    font-size: var(--dl-text-xl);
+    font-size: var(--dl-text-h3);
   }
   .count {
     margin-left: 6px;
-    color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-md);
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
   }
   ul {
     list-style: none;
@@ -111,16 +111,16 @@
     font-weight: 500;
   }
   .chip {
-    font-size: var(--dl-text-xs);
-    padding: 0 8px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-warm);
-    color: var(--dl-color-warm);
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .muted {
     margin: 0;
-    color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-sm);
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
   }
   .error {
     color: var(--dl-color-danger);

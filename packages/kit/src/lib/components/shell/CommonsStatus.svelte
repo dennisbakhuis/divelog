@@ -154,9 +154,11 @@
   .heads {
     display: inline-flex;
     gap: 8px;
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums;
+    color: var(--dl-color-text-muted);
     white-space: nowrap;
   }
   .anchor {
@@ -166,19 +168,24 @@
     align-items: center;
   }
   .badge {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    letter-spacing: 0.06em;
-    padding: 3px 9px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-warm);
-    background: var(--dl-color-warm-soft);
-    color: var(--dl-color-warm);
+    font-family: inherit;
+    font-size: var(--dl-text-label);
+    min-height: 32px;
+    padding: 3px var(--dl-space-3);
+    border-radius: var(--dl-radius-sm);
+    border: 1px solid var(--dl-color-border-control);
+    background: var(--dl-color-accent-soft);
+    color: var(--dl-color-text);
     cursor: pointer;
     white-space: nowrap;
   }
   .pull {
     white-space: nowrap;
+  }
+  @media (pointer: coarse) {
+    .badge {
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
   .anchor :global(.popover) {
     position: absolute;
@@ -196,9 +203,9 @@
     gap: 8px;
     background: var(--dl-color-bg-elevated);
     box-shadow: var(--dl-shadow-md);
-    border: 1px solid var(--dl-color-border);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .anchor.inline {
     flex-wrap: wrap;
@@ -230,18 +237,22 @@
     align-items: center;
   }
   .anchor a {
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
   }
   .muted {
     color: var(--dl-color-text-faint);
   }
   .new {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    text-transform: uppercase;
-    color: var(--dl-color-warm);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    color: var(--dl-color-accent);
   }
   .error {
     color: var(--dl-color-error);
+  }
+  @media (pointer: coarse) {
+    .badge {
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
@@ -1153,7 +1154,8 @@
                 href={urls.site(site.slug)}
                 target="_blank"
                 rel="noopener"
-                >View {site.name}<span class="dl-visually-hidden"> (new tab)</span> ↗</a
+                >View {site.name}<span class="dl-visually-hidden"> (new tab)</span>
+                <Icon name="external" /></a
               >
             {/if}
           </div>
@@ -1411,7 +1413,7 @@
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm remove-tank"
               onclick={() => (form.tanks = form.tanks.filter((_, j) => j !== i))}
-              ><span aria-hidden="true">×</span><span class="label">Remove tank</span><span
+              ><Icon name="close" /><span class="label">Remove tank</span><span
                 class="dl-visually-hidden"
               >
                 {i + 1}</span
@@ -1647,7 +1649,9 @@
               class="dl-btn dl-btn-ghost dl-btn-sm"
               href={urls.admin.siteMaps(site.id)}
               target="_blank"
-              rel="noopener">Draw a map<span class="dl-visually-hidden"> (new tab)</span> ↗</a
+              rel="noopener"
+              >Draw a map<span class="dl-visually-hidden"> (new tab)</span>
+              <Icon name="external" /></a
             >
           {/if}
           <button
@@ -1971,7 +1975,8 @@
         href={urls.dive(dive.number)}
         target="_blank"
         rel="noopener"
-        >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span> ↗</a
+        >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span>
+        <Icon name="external" /></a
       >
       <button
         type="button"
@@ -2064,7 +2069,7 @@
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     margin: 0;
   }
   .derive {
@@ -2073,7 +2078,7 @@
     padding: 0 var(--dl-space-1);
     min-height: 24px;
     font: inherit;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-accent);
     cursor: pointer;
     text-decoration: underline;
@@ -2098,10 +2103,8 @@
     background: var(--dl-color-surface);
   }
   .tank legend {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: var(--dl-text-label);
+    font-weight: 600;
     color: var(--dl-color-text-muted);
     padding: 0 var(--dl-space-1);
   }
@@ -2118,7 +2121,7 @@
   .group-label {
     display: block;
     margin-bottom: var(--dl-space-1);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .chips {
@@ -2129,11 +2132,27 @@
   .chips .dl-tag,
   .chip {
     cursor: pointer;
-    min-height: 28px;
+    min-height: 36px;
+    padding: 4px var(--dl-space-3);
+    font-family: inherit;
+    background: transparent;
+    border: 1px solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
+  }
+  .chips .dl-tag:hover,
+  .chip:hover:not(:disabled) {
+    border-color: var(--dl-color-link);
   }
   .dl-tag.active {
     border-color: var(--dl-color-accent);
-    color: var(--dl-color-accent);
+    background: var(--dl-color-accent-soft);
+    color: var(--dl-color-text);
+  }
+  @media (pointer: coarse) {
+    .chips .dl-tag,
+    .chip {
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
   .chip:disabled {
     cursor: default;
@@ -2147,7 +2166,7 @@
     gap: var(--dl-space-2) var(--dl-space-3);
     margin-bottom: var(--dl-space-3);
     padding: var(--dl-space-2) var(--dl-space-3);
-    border: 1px dashed var(--dl-color-border-strong);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
   }
   .notice {
@@ -2180,8 +2199,7 @@
     background: var(--dl-color-surface);
   }
   textarea {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-base);
+    font-size: var(--dl-text-small);
     line-height: 1.5;
   }
   .photos {
@@ -2192,7 +2210,7 @@
   }
   .section-title {
     margin: 0 0 var(--dl-space-2);
-    font-size: var(--dl-text-lg);
+    font-size: var(--dl-text-body);
   }
   .queue {
     display: flex;
@@ -2230,6 +2248,7 @@
     bottom: 0;
     z-index: 6;
     padding: 10px 14px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
@@ -2248,7 +2267,7 @@
     display: inline-flex;
     gap: 6px;
     min-height: 32px;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
   }
   @media (pointer: coarse) {
     .save-bar .ask {
@@ -2257,22 +2276,22 @@
   }
   .ask-hint {
     flex-basis: 100%;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .unsaved,
   .saved {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
+    font-style: italic;
   }
   .unsaved {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
   }
   .saved {
     color: var(--dl-color-text-muted);
   }
   .danger:hover {
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
   @media (pointer: coarse) {
     .derive,
@@ -2284,7 +2303,7 @@
       padding: 0 var(--dl-space-2);
     }
     .danger {
-      color: var(--dl-color-danger);
+      color: var(--dl-color-error);
     }
   }
   form.mini {

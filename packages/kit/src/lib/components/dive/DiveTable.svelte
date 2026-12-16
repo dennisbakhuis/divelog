@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagLabel } from './tag-label';
   import { tick } from 'svelte';
   import type { DiveListItem } from '$lib/core/dive/types';
   import {
@@ -175,7 +176,8 @@
           {/if}
         </span>
         <span class="tags">
-          {#each dive.tags as tag (tag)}<span class="dl-tag" data-tag={tag}>{tag}</span>{/each}
+          {#each dive.tags as tag (tag)}<span class="dl-tag" data-tag={tag}>{tagLabel(tag)}</span
+            >{/each}
         </span>
       </span>
       <span class="numbers dl-num">
@@ -272,24 +274,26 @@
     margin: 0;
     padding: 14px 0 10px;
     background: var(--dl-color-bg);
-    font-family: var(--dl-font-mono);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--dl-color-accent);
+    border-bottom: var(--dl-rule-ink) solid var(--dl-color-text);
+    font-family: var(--dl-font-display);
+    font-stretch: var(--dl-h3-wdth);
+    font-size: var(--dl-text-small);
+    font-weight: 600;
+    color: var(--dl-color-text);
   }
   .month .count {
-    color: var(--dl-color-text-faint);
+    font-weight: 400;
+    color: var(--dl-color-text-muted);
   }
   .month .trip {
     margin-left: 0.4em;
-    color: var(--dl-color-warm);
+    color: var(--dl-color-link);
+    font-weight: 400;
     text-decoration: none;
-    letter-spacing: 0.08em;
   }
   .month .trip:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
+    text-decoration: underline;
   }
   .dives {
     list-style: none;
@@ -310,20 +314,20 @@
     align-items: center;
     padding: 12px 16px 12px 12px;
     border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     background: var(--dl-color-surface);
     text-decoration: none;
     color: inherit;
-    transition:
-      border-color 0.15s ease,
-      transform 0.15s ease;
   }
   .dive:hover {
-    border-color: var(--dl-color-accent);
-    transform: translateX(2px);
+    border-color: var(--dl-color-link);
+  }
+  .dive:hover .row-link {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .dive:has(.row-link:focus-visible) {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
     outline: var(--dl-focus-ring);
     outline-offset: var(--dl-focus-offset);
   }
@@ -351,20 +355,20 @@
     text-decoration: none;
   }
   .above:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
     text-decoration: underline;
   }
   .cover {
-    --map-bg: var(--dl-color-surface-2);
+    --map-bg: var(--dl-color-bg-elevated);
     width: 96px;
     height: 64px;
     border-radius: var(--dl-radius-sm);
-    background: var(--dl-color-surface-2);
+    background: var(--dl-color-bg-elevated);
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--dl-color-text-faint);
-    font-size: 13px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
     overflow: hidden;
   }
   .cover img {
@@ -401,36 +405,37 @@
   .title {
     font-family: var(--dl-font-display);
     font-weight: 600;
-    font-size: 17px;
+    font-size: var(--dl-text-body);
+    font-stretch: var(--dl-h3-wdth);
     display: flex;
     gap: 10px;
     align-items: baseline;
     flex-wrap: wrap;
   }
   .number {
-    font-size: 12px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
     font-weight: 400;
   }
   .section {
     font-weight: 400;
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .where {
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 4px 12px;
   }
   .numbers {
     display: grid;
     grid-template-columns: auto 64px 64px auto 14px;
     gap: 18px;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     text-align: right;
   }
   .numbers > span {
@@ -443,7 +448,7 @@
     align-self: stretch;
     height: 3px;
     margin-top: 4px;
-    border-radius: 2px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-border);
     overflow: hidden;
     direction: rtl;
@@ -452,17 +457,17 @@
     display: block;
     height: 100%;
     background: var(--dl-color-accent);
-    border-radius: 2px;
+    border-radius: var(--dl-radius-sm);
   }
   .numbers .profile-mark {
     justify-content: center;
-    color: var(--dl-color-text-faint);
+    color: var(--dl-color-text-muted);
   }
   .numbers small {
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-faint);
+    font-family: var(--dl-font-body);
+    font-style: normal;
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
   @media (max-width: 820px) {
     .dive {

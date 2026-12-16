@@ -6,16 +6,11 @@
 
 <style>
   .not-dived {
-    font-size: 10px;
-    padding: 1px 8px;
-    color: var(--dl-color-text-muted);
-    background: transparent;
-    border-style: dashed;
-    border-color: var(--dl-color-border-strong);
+    font-size: var(--dl-text-micro);
   }
   .not-dived::before {
     background: transparent;
-    border: 1px solid var(--dl-color-text-faint);
+    border: var(--dl-rule-hair) solid var(--dl-color-text-faint);
     box-sizing: border-box;
   }
 </style>

@@ -153,22 +153,22 @@
     margin: 0;
   }
   .chip {
-    font-size: var(--dl-text-xs);
-    padding: 2px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border-control);
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .chip.stale {
-    border-color: var(--dl-color-warm);
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
+    font-weight: 600;
   }
   .view {
     margin-left: auto;
   }
   .warn {
     margin-left: 6px;
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
   }
   .revision {
     display: flex;
@@ -180,15 +180,15 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--dl-space-2) var(--dl-space-3);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .pin-row.stale {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
   }
   .hint {
     margin: 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-faint);
   }
   @media (max-width: 560px) {

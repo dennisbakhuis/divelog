@@ -24,6 +24,9 @@
   import { mapFromCommons } from '$lib/core/dive/sharing';
   import DetailTop from '$lib/components/dive/DetailTop.svelte';
   import Tabs from '$lib/components/ui/Tabs.svelte';
+  import Cartouche from '$lib/components/dive/Cartouche.svelte';
+  import { glossaryEntry } from '$lib/components/dive/glossary';
+  import Term from '$lib/components/dive/Term.svelte';
   import {
     defaultTitle,
     fitAnnotation,
@@ -82,6 +85,7 @@
 
   const title = $derived(dive.title || dive.site?.name || `Dive #${dive.number}`);
   const titleIsSite = $derived(!!dive.site && title === dive.site.name);
+  const tagNotes = $derived(dive.tags.flatMap((tag) => glossaryEntry(tag) ?? []));
   const showTypesRaw = $derived(!typesRawAddsNothing(dive.types_raw, dive.tags));
 
   const photoSrc = (a: Attachment, ...names: string[]) =>
@@ -262,13 +266,14 @@
         aria-hidden="true"
       ></div>
     {/if}
-    <p class="dl-kicker">
-      Dive <span class="dl-num">#{dive.number}</span> · {formatLongDate(dive.date)}{dive.time_in
-        ? ` · ${formatTime(dive.time_in)}${dive.time_out ? `–${formatTime(dive.time_out)}` : ''}`
-        : ''}
-      {#if dive.visibility !== 'public'}<span class="status">{dive.visibility}</span>{/if}
-    </p>
     <h1>{title}</h1>
+    <p class="meta">
+      Dive #{dive.number} · {formatLongDate(dive.date)}{#if dive.time_in}
+        · <span class="nowrap"
+          >{formatTime(dive.time_in)}{dive.time_out ? `–${formatTime(dive.time_out)}` : ''}</span
+        >{/if}
+      {#if dive.visibility !== 'public'}<span class="status">· {dive.visibility}</span>{/if}
+    </p>
     {#if dive.site}
       {@const site = dive.site}
       <p class="location">
@@ -294,6 +299,12 @@
             {dive.types_raw}</span
           >{/if}
       </p>
+      {#if tagNotes.length}
+        <ul class="tag-notes">
+          {#each tagNotes as note (note.id)}<li>{note.short}</li>{/each}
+          <li><a href="{urls.log()}#glossary">More dive words</a></li>
+        </ul>
+      {/if}
     {/if}
   </header>
 
@@ -310,10 +321,10 @@
   {/if}
 
   {#if hasPills}
-    <ul class="pills">
+    <ul class="context">
       {#if dive.trip}
         <li>
-          <a class="pill pill-trip" href={urls.trip(dive.trip.slug)}
+          <a class="trip-link" href={urls.trip(dive.trip.slug)}
             >{dive.trip.day_index && dive.trip.days && dive.trip.days > 1
               ? `Day ${dive.trip.day_index} of ${dive.trip.days} · `
               : ''}{dive.trip.name} →</a
@@ -321,7 +332,7 @@
         </li>
       {/if}
       {#if dive.day_index}
-        <li class="pill">
+        <li>
           {dive.day_index === 1
             ? `First of ${dive.same_day.length + 1} dives that day`
             : `${ordinal(dive.day_index)} dive of the day`}{#if dive.same_day.length}<span
@@ -336,7 +347,7 @@
             >{/if}
         </li>
       {/if}
-      {#each factPills as fact (fact)}<li class="pill">{fact}</li>{/each}
+      {#each factPills as fact (fact)}<li>{fact}</li>{/each}
     </ul>
   {/if}
 
@@ -363,7 +374,6 @@
             </div>
           {/if}
           <div class="where-body">
-            <p class="eyebrow">Where</p>
             <h2>
               <a class="stretched" href={urls.site(site.slug)}>{site.name}</a>
             </h2>
@@ -375,7 +385,7 @@
                 >{/if}
             </p>
             {#if site.summary}<p class="where-summary">{site.summary}</p>{/if}
-            {#if siteVisits}<p class="where-visits dl-num">{siteVisits}</p>{/if}
+            {#if siteVisits}<p class="where-visits">{siteVisits}</p>{/if}
             {#if sitePhoto?.credit && !drawnMap && !locatorMap?.url}<p class="where-credit">
                 Photo: {sitePhoto.credit}
               </p>{/if}
@@ -389,7 +399,7 @@
       {/if}
       {#if dive.buddies.length}
         <article class="dl-card with">
-          <h2 class="eyebrow">With</h2>
+          <h2 class="with-title">Dived with</h2>
           <ul class="team">
             {#each dive.buddies as buddy (buddy.slug)}
               <li class="buddy">
@@ -407,15 +417,14 @@
                       >{/if}</span
                   >
                   {#if buddy.dives_together > 1}
-                    <span class="buddy-meta dl-num"
+                    <span class="buddy-meta"
                       ><a href={urls.filter({ with: buddy.slug })}
                         >{pluralize(buddy.dives_together, 'dive')} together</a
                       ></span
                     >
-                    {#if since(buddy)}<span class="buddy-meta faint dl-num">{since(buddy)}</span
-                      >{/if}
+                    {#if since(buddy)}<span class="buddy-meta faint">{since(buddy)}</span>{/if}
                   {:else if !buddy.first_together}
-                    <span class="buddy-meta dl-num">the only dive together</span>
+                    <span class="buddy-meta">the only dive together</span>
                   {/if}
                 </span>
               </li>
@@ -483,9 +492,11 @@
         <h2>Profile</h2>
         {#if dive.profile_meta}
           <p class="map-summary dl-num">
-            {#if dive.profile_meta.deco_model}{dive.profile_meta.deco_model}{/if}
-            {#if dive.profile_meta.gf}· GF {dive.profile_meta.gf}{/if}
-            {#if dive.profile_meta.deco}· deco{/if}
+            {#if dive.profile_meta.deco_model}{dive.profile_meta.gf
+                ? dive.profile_meta.deco_model.replace(/\s*GF$/i, '')
+                : dive.profile_meta.deco_model}{/if}
+            {#if dive.profile_meta.gf}· <Term id="gf">GF</Term> {dive.profile_meta.gf}{/if}
+            {#if dive.profile_meta.deco}· <Term id="deco">deco</Term>{/if}
             {#if dive.computer.length}· Perdix #{dive.computer.join(', #')}{/if}
           </p>
         {/if}
@@ -534,7 +545,7 @@
   {#if dive.private}
     <section class="block private">
       <h2>Only you see this</h2>
-      <dl class="numbers">
+      <Cartouche size="sm" min={200} label="Private notes on this dive">
         {#if dive.private.people.length}<div class="wide">
             <dt>People</dt>
             <dd class="small">
@@ -579,7 +590,7 @@
             <dt>Transcription notes</dt>
             <dd class="small">{dive.private.flags.join(' · ')}</dd>
           </div>{/if}
-      </dl>
+      </Cartouche>
     </section>
   {/if}
 
@@ -606,7 +617,7 @@
     flex-wrap: wrap;
   }
   .map-summary {
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text-muted);
   }
   .map-head + .map-summary {
@@ -614,17 +625,19 @@
     color: var(--dl-color-text);
   }
   .map-title {
-    font-size: 13px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .map-note {
     margin: 10px 0 0;
+    max-inline-size: var(--dl-measure);
+    text-wrap: pretty;
   }
   .way-key {
     display: flex;
     gap: 16px;
     margin: 8px 0 0;
-    font-size: 12px;
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   .way-key span::before {
@@ -634,23 +647,27 @@
     height: 0;
     margin-right: 6px;
     vertical-align: middle;
-    border-top: 3px solid #ef4444;
+    border-top: 3px solid var(--dl-color-accent2);
   }
   .way-key .out::before {
-    border-top-color: #22c55e;
+    border-top-color: var(--dl-color-accent);
   }
   .way-key .both::before {
     border-top-style: dashed;
-    border-top-color: #22c55e;
-    background: #ef4444;
+    border-top-color: var(--dl-color-accent);
+    background: var(--dl-color-accent2);
     height: 3px;
     box-sizing: border-box;
   }
+  .pin-list li {
+    text-wrap: pretty;
+  }
   .pin-list {
     margin: 8px 0 0;
+    max-inline-size: var(--dl-measure);
     padding-left: 22px;
     color: var(--dl-color-text-muted);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
   }
   .dive {
     padding-top: 40px;
@@ -662,7 +679,7 @@
     align-items: baseline;
     flex-wrap: wrap;
     gap: 8px 16px;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     margin-bottom: 28px;
   }
   .crumbs a {
@@ -670,7 +687,7 @@
     color: var(--dl-color-text-muted);
   }
   .crumbs a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .pager {
     display: flex;
@@ -686,7 +703,7 @@
     color: var(--dl-color-text-muted);
   }
   .pager a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .pager-name {
     overflow: hidden;
@@ -694,27 +711,29 @@
     white-space: nowrap;
     max-width: 16ch;
   }
-  .status {
-    margin-left: 8px;
-    color: var(--dl-color-warm);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-size: 11px;
-  }
   .head h1 {
-    font-size: clamp(30px, 5vw, 48px);
+    font-size: var(--dl-text-h1);
     margin-bottom: 10px;
   }
-  .head .dl-kicker {
-    align-items: flex-start;
+  .meta,
+  .where-visits,
+  .buddy-meta {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
   }
-  .head .dl-kicker::before {
-    flex: none;
-    margin-top: 0.55em;
+  .meta {
+    margin: 0 0 8px;
+    font-size: var(--dl-text-lede);
+    color: var(--dl-color-text-muted);
+  }
+  .status {
+    color: var(--dl-color-text);
   }
   .location {
     color: var(--dl-color-text-muted);
-    font-size: 15.5px;
+    font-size: var(--dl-text-body);
   }
   .location > span:not(.flag) + span::before {
     content: '·';
@@ -726,62 +745,42 @@
     color: var(--dl-color-text);
   }
   .location a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .section {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
   }
   .flag {
     margin-right: 0.35em;
   }
   .tags {
     display: flex;
-    gap: 6px;
+    gap: 6px 14px;
     flex-wrap: wrap;
     align-items: center;
   }
   .tags .dl-tag {
     text-decoration: none;
   }
-  .raw {
-    font-size: 12px;
-    color: var(--dl-color-text-faint);
-    font-family: var(--dl-font-mono);
-  }
-  .numbers {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 14px;
-    margin: 28px 0 0;
-    padding: 20px;
-    border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    background: var(--dl-color-bg-elevated);
-  }
-  .numbers .wide {
-    grid-column: 1 / -1;
-  }
-  .numbers dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+  .tag-notes {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
-  .numbers dd {
-    margin: 2px 0 0;
-    font-size: 18px;
-    font-weight: 500;
-  }
-  .numbers dd.small {
-    font-size: 14px;
-    font-weight: 400;
-    color: var(--dl-color-text);
+  .raw {
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+    font-style: italic;
   }
   .crumbs.bottom {
     margin: 44px 0 0;
     padding-top: 20px;
-    border-top: 1px solid var(--dl-color-border);
+    border-top: var(--dl-rule-hair) solid var(--dl-color-border);
   }
   .head {
     position: relative;
@@ -824,79 +823,57 @@
       color-mix(in srgb, var(--dl-color-bg) 35%, transparent) 100%
     );
   }
-  .pills {
+  .context {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px 0;
     list-style: none;
     margin: 16px 0 0;
     padding: 0;
-  }
-  .pill {
-    display: inline-block;
-    max-width: 100%;
-    padding: 3px 10px;
-    border: 1px solid var(--dl-color-border-strong);
-    border-radius: 999px;
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text-muted);
-    text-decoration: none;
   }
-  .pill a {
+  .context li:not(:last-child)::after {
+    content: '·';
+    margin: 0 10px;
+    color: var(--dl-color-text-faint);
+  }
+  .context a {
     color: var(--dl-color-text);
-    text-decoration: none;
+    text-underline-offset: 3px;
   }
-  .pill a:hover,
-  a.pill:hover {
-    color: var(--dl-color-accent);
-    border-color: var(--dl-color-accent);
+  .context a:hover,
+  .context a.trip-link:hover {
+    color: var(--dl-color-link-hover);
   }
-  a.pill-trip {
-    color: var(--dl-color-warm);
-    border-color: color-mix(in srgb, var(--dl-color-warm) 45%, transparent);
+  .context a.trip-link {
+    color: var(--dl-color-link);
+    font-weight: 500;
   }
   .also {
     margin-left: 0.4em;
-  }
-  .also a {
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
   .context-cards {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 14px;
-    margin-top: 14px;
+    margin-top: 28px;
   }
   .context-cards.single {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .eyebrow {
-    margin: 0 0 6px;
-    font-family: var(--dl-font-mono);
-    font-weight: 400;
-    line-height: inherit;
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
   }
   .where {
     position: relative;
     display: grid;
     grid-template-columns: 148px minmax(0, 1fr);
     gap: 18px;
-    padding: 16px 18px;
-    transition: border-color 0.15s ease;
+    padding: 18px 20px;
   }
   .where.no-thumb {
     grid-template-columns: minmax(0, 1fr);
   }
   .where:hover {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
   .where-thumb {
     width: 148px;
@@ -910,16 +887,21 @@
   }
   .where-thumb.drawn {
     background: var(--dl-color-bg-elevated);
-    border: 1px solid var(--dl-color-border);
+    border: var(--dl-rule-hair) solid var(--dl-color-border);
   }
   .where-thumb img {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
+  .where-body h2,
+  .with-title {
+    font-size: var(--dl-text-h3);
+    margin: 0 0 6px;
+  }
   .where-body h2 {
-    font-size: 19px;
-    margin: 0 0 4px;
+    font-family: var(--dl-font-display);
+    font-stretch: var(--dl-h3-wdth);
   }
   .stretched {
     color: var(--dl-color-text);
@@ -932,13 +914,13 @@
     border-radius: inherit;
   }
   .where:hover .stretched {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .where-meta {
     display: flex;
     flex-wrap: wrap;
     margin: 0 0 8px;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .where-meta span:not(:last-child)::after {
@@ -948,30 +930,29 @@
   }
   .where-summary {
     margin: 0 0 8px;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
     line-height: 1.5;
   }
   .where-visits {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text-muted);
   }
   .where-credit {
     margin: 6px 0 0;
-    font-size: 11.5px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
   .where-links {
     margin: 8px 0 0;
-    font-size: 13px;
+    font-size: var(--dl-text-small);
   }
   .above {
     position: relative;
     z-index: 1;
-    text-decoration: none;
   }
   .with {
-    padding: 16px 18px;
+    padding: 18px 20px;
   }
   .team {
     list-style: none;
@@ -993,20 +974,26 @@
   }
   .buddy-name a:hover,
   .buddy-meta a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
   }
   .buddy-meta a {
     text-decoration: underline;
     text-decoration-color: var(--dl-color-border-strong);
     text-underline-offset: 2px;
   }
+  .buddy-name a,
+  .buddy-meta a {
+    display: inline-block;
+    min-height: 24px;
+    line-height: 24px;
+  }
   .avatar {
     flex: none;
     width: 36px;
     height: 36px;
-    border-radius: 50%;
+    border-radius: var(--dl-radius);
     background: var(--dl-color-surface-2);
-    border: 1px solid var(--dl-color-border-strong);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1030,34 +1017,32 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 2px 8px;
   }
   .badge {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-size: var(--dl-text-label);
     font-weight: 500;
-    letter-spacing: 0.04em;
-    padding: 1px 8px;
-    border-radius: 999px;
-    color: var(--dl-color-warm);
-    background: var(--dl-color-warm-soft);
+    color: var(--dl-color-text);
   }
   .buddy-meta {
-    font-size: 12.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .buddy-meta.faint {
-    color: var(--dl-color-text-faint);
+    color: var(--dl-color-text-muted);
   }
   .sign-expired {
     margin: 14px 0 0;
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text-muted);
   }
   .provenance {
     margin: 10px 0 0;
-    font-size: 13px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   @media (max-width: 720px) {
     .context-cards {
@@ -1081,21 +1066,22 @@
     margin-top: 44px;
   }
   .block h2 {
-    font-size: 22px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 14px;
   }
   .block.private {
-    border-top: 1px dashed var(--dl-color-warm);
+    border-top: var(--dl-rule-hair) dashed var(--dl-color-border-strong);
     padding-top: 20px;
   }
   .block.private h2 {
-    color: var(--dl-color-warm);
-    font-size: 16px;
+    color: var(--dl-color-text);
+    font-size: var(--dl-text-body);
   }
   .original {
     margin: 0;
     padding: 12px 18px;
-    border-left: 3px solid var(--dl-color-border-strong);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
     color: var(--dl-color-text-muted);
     white-space: pre-wrap;
     font-style: italic;

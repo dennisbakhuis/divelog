@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import Icon from './Icon.svelte';
   /** Elements a dialog may move focus to, in DOM order. */
   export const FOCUSABLE =
     'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -166,7 +167,7 @@
               type="button"
               class="dl-dialog-close"
               aria-label={closeLabel}
-              onclick={() => (open = false)}><span aria-hidden="true">×</span></button
+              onclick={() => (open = false)}><Icon name="close" /></button
             >
           {/if}
         </div>
@@ -209,7 +210,7 @@
     border-radius: 0;
   }
   .dl-dialog::backdrop {
-    background: rgba(3, 9, 18, 0.8);
+    background: color-mix(in srgb, var(--dl-c-abyss) 82%, transparent);
   }
   .dl-dialog--bare {
     background: transparent;
@@ -217,7 +218,7 @@
     box-shadow: none;
   }
   .dl-dialog--bare::backdrop {
-    background: rgba(3, 9, 18, 0.92);
+    background: color-mix(in srgb, var(--dl-c-abyss) 94%, transparent);
   }
   .dl-dialog-panel {
     display: flex;
@@ -245,7 +246,9 @@
     flex: 1;
     margin: 0;
     font-family: var(--dl-font-display);
-    font-size: var(--dl-text-xl);
+    font-size: var(--dl-text-body);
+    font-weight: 700;
+    font-stretch: var(--dl-h3-wdth);
     line-height: 1.3;
   }
   .dl-dialog-close {
@@ -261,13 +264,13 @@
     border-radius: var(--dl-radius-sm);
     background: none;
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-2xl);
+    font-size: var(--dl-text-h3);
     line-height: 1;
     cursor: pointer;
   }
   .dl-dialog--bare .dl-dialog-close {
-    color: #fff;
-    font-size: 2.25rem;
+    color: var(--dl-color-text);
+    font-size: var(--dl-text-h2);
     min-width: 44px;
     min-height: 44px;
   }
@@ -284,7 +287,7 @@
   .dl-dialog-desc {
     margin: 0;
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-base);
+    font-size: var(--dl-text-small);
   }
   .dl-dialog-content {
     min-width: 0;
@@ -298,5 +301,12 @@
     justify-content: flex-end;
     gap: var(--dl-space-2);
     padding-top: var(--dl-space-2);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (max-width: 640px) {
+    .dl-dialog-footer > :global(*) {
+      flex: 1 1 auto;
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
 </style>

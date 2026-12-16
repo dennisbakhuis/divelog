@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, invalidateAll } from '$app/navigation';
   import { adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
@@ -94,7 +95,7 @@
     class="dl-btn dl-btn-ghost dl-btn-sm"
     href={urls.person(data.person.slug)}
     target="_blank"
-    rel="noopener">View ↗</a
+    rel="noopener">View <Icon name="external" /></a
   >
 </div>
 
@@ -185,7 +186,7 @@
 
 <style>
   .breadcrumb {
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     margin-bottom: 6px;
   }
@@ -201,7 +202,7 @@
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
   }
   .form {
     padding: 16px;
@@ -251,7 +252,7 @@
     border: 1px dashed var(--dl-color-border-strong);
   }
   .danger-zone h2 {
-    font-size: 15px;
+    font-size: var(--dl-text-small);
     margin: 0;
   }
   .danger-zone .danger {

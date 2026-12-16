@@ -12,7 +12,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OG_FONTS } from './font-data.js';
-import { FONT_DISPLAY, FONT_MONO } from './card.js';
+import { FONT_DISPLAY, FONT_SOUNDING } from './card.js';
 
 let fontFiles: Promise<string[]> | null = null;
 
@@ -42,7 +42,7 @@ export async function renderPng(svg: string): Promise<Uint8Array> {
       loadSystemFonts: false,
       defaultFontFamily: FONT_DISPLAY,
       sansSerifFamily: FONT_DISPLAY,
-      monospaceFamily: FONT_MONO,
+      monospaceFamily: FONT_SOUNDING,
     },
   });
   return new Uint8Array(resvg.render().asPng());

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto } from '$app/navigation';
   import { formatDate } from '$lib/core/dive/format';
@@ -54,7 +55,9 @@
               class="dl-btn dl-btn-ghost dl-btn-sm"
               href={urls.trip(t.slug)}
               target="_blank"
-              rel="noopener">view<span class="dl-visually-hidden"> {t.name} (new tab)</span> ↗</a
+              rel="noopener"
+              >view<span class="dl-visually-hidden"> {t.name} (new tab)</span>
+              <Icon name="external" /></a
             >
           </td>
         </tr>
@@ -76,13 +79,13 @@
     flex-wrap: wrap;
   }
   .count {
-    font-size: 16px;
+    font-size: var(--dl-text-body);
     color: var(--dl-color-text-faint);
     font-weight: 400;
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     max-width: 68ch;
   }
   .toolbar {
@@ -95,13 +98,8 @@
     text-align: right;
   }
   .badge {
-    font-family: var(--dl-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dl-color-accent-soft);
-    color: var(--dl-color-accent);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    color: var(--dl-color-text-muted);
   }
 </style>

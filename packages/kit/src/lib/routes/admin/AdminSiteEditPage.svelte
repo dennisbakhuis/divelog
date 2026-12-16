@@ -193,7 +193,7 @@
 
 <style>
   .crumbs {
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-faint);
     margin-bottom: 6px;
   }
@@ -202,7 +202,7 @@
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     margin: 0;
   }
   .danger-zone {

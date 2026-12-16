@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import { toast } from '$lib/components/stores/toast.svelte';
   import LiveRegion from '$lib/components/ui/LiveRegion.svelte';
 </script>
@@ -31,7 +32,7 @@
         aria-label="Dismiss: {item.message}"
         onclick={() => toast.dismiss(item.id)}
       >
-        <span aria-hidden="true">×</span>
+        <Icon name="close" />
       </button>
     </div>
   {/each}
@@ -56,8 +57,8 @@
     padding: 0.875rem 1rem;
     border-radius: var(--dl-radius);
     box-shadow: var(--dl-shadow-md);
-    font-size: var(--dl-text-base);
-    animation: toast-in 0.2s ease;
+    font-size: var(--dl-text-small);
+    animation: toast-in 0.2s ease-out;
     pointer-events: auto;
   }
   .toast--success {
@@ -89,7 +90,7 @@
     border: none;
     border-radius: var(--dl-radius-sm);
     color: inherit;
-    font-size: 1.5rem;
+    font-size: var(--dl-text-h3);
     line-height: 1;
     opacity: 0.85;
     cursor: pointer;

@@ -15,6 +15,7 @@
   import { announce } from '$lib/core/ui/announce';
   import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
   import NotDivedBadge from '$lib/components/dive/NotDivedBadge.svelte';
+  import SiteMapThumb from '$lib/components/dive/SiteMapThumb.svelte';
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
@@ -49,6 +50,12 @@
     shown.reduce((n, c) => n + c.regions.reduce((m, r) => m + r.sites.length, 0), 0),
   );
 
+  const countryCounts = $derived(
+    Object.fromEntries(
+      shown.map((c) => [c.code, c.regions.reduce((n, r) => n + r.sites.length, 0)]),
+    ),
+  );
+
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
   let lastCount: number | null = null;
 
@@ -71,8 +78,7 @@
 </script>
 
 <section class="page dl-container">
-  <p class="dl-kicker">Dive sites</p>
-  <h1>{data.total} places, <span class="accent">{data.countries.length} countries</span></h1>
+  <h1>{data.total} places in {data.countries.length} countries</h1>
   <p class="lede">
     {copy.sitesLede} Or go by <a href={urls.trips()}>trip</a>.
   </p>
@@ -114,8 +120,20 @@
     <span class="count dl-num">{count} sites</span>
   </div>
 
+  {#if shown.length > 1}
+    <nav class="jump" aria-label="Jump to a country">
+      {#each shown as group (group.code)}
+        <a href="#country-{group.code}">
+          <span aria-hidden="true">{flagEmoji(group.code)}</span>
+          {group.name}
+          <span class="dl-num jump-count">{countryCounts[group.code]}</span>
+        </a>
+      {/each}
+    </nav>
+  {/if}
+
   {#each shown as group (group.code)}
-    <section class="country" use:reveal={{ stagger: 30 }}>
+    <section class="country" id="country-{group.code}" use:reveal={{ stagger: 30 }}>
       <h2 data-reveal>
         {flagEmoji(group.code)}
         {group.name} <span class="dl-num muted">{pluralize(group.dives, 'dive')}</span>
@@ -129,30 +147,37 @@
         {/if}
         <ul class="sites">
           {#each region.sites as site (site.slug)}
+            {@const map = site.map}
             <li data-reveal>
               <a class="site dl-card" class:undived={notDived(site)} href={urls.site(site.slug)}>
                 <span class="thumb">
-                  <span class="type-mark">{site.site_type}</span>
+                  {#if map}
+                    <SiteMapThumb {map} />
+                  {:else}
+                    <svg class="glyph" viewBox="0 0 48 32" aria-hidden="true">
+                      <path d="M2 24 Q12 16 24 24 T46 24" />
+                      <path d="M2 17 Q12 9 24 17 T46 17" />
+                      <path d="M2 10 Q12 2 24 10 T46 10" />
+                    </svg>
+                  {/if}
                 </span>
                 <span class="body">
                   <span class="site-name">{site.name}</span>
                   <span class="site-meta">
                     <span class="type">{site.site_type}</span>
-                    {#if site.area}<span>· {site.area}</span>{/if}
-                    {#if site.max_depth_m}<span class="dl-num"
-                        >· {formatDepth(site.max_depth_m)}</span
+                    {#if site.area}<span>{site.area}</span>{/if}
+                    {#if site.max_depth_m}<span class="num">{formatDepth(site.max_depth_m)}</span
                       >{/if}
                   </span>
                   <span class="site-foot">
                     {#if notDived(site)}
                       <NotDivedBadge />
                     {:else}
-                      <span class="dl-num">{pluralize(site.dives, 'dive')}</span>
+                      <span class="num">{pluralize(site.dives, 'dive')}</span>
                     {/if}
-                    {#if site.last_dive}<span class="dl-num faint"
-                        >last {site.last_dive.slice(0, 4)}</span
+                    {#if site.last_dive}<span class="num">last {site.last_dive.slice(0, 4)}</span
                       >{/if}
-                    {#if site.drawn}<span class="badge">drawn map</span>{/if}
+                    {#if site.drawn}<span class="drawn-note">drawn map</span>{/if}
                   </span>
                 </span>
               </a>
@@ -170,14 +195,11 @@
     padding-bottom: var(--dl-space-section);
   }
   h1 {
-    font-size: clamp(34px, 5vw, 52px);
-  }
-  .accent {
-    color: var(--dl-color-accent);
+    font-size: var(--dl-text-h1);
   }
   .lede {
     color: var(--dl-color-text-muted);
-    font-size: 1.1rem;
+    font-size: var(--dl-text-lede);
     max-width: 60ch;
     margin-bottom: 28px;
   }
@@ -191,11 +213,12 @@
   .toolbar input[type='search'],
   .toolbar select {
     font: inherit;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-control);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
+    min-height: 44px;
     padding: 9px 12px;
   }
   .toolbar input[type='search'] {
@@ -208,13 +231,13 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 12px;
-    font-size: 14.5px;
+    font-size: var(--dl-text-small);
     color: var(--dl-color-text);
-    border: 1px solid var(--dl-color-border-control);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
-    background: var(--dl-color-surface);
+    background: var(--dl-color-bg-elevated);
     cursor: pointer;
     white-space: nowrap;
   }
@@ -226,132 +249,185 @@
   }
   .count {
     margin-left: auto;
-    color: var(--dl-color-text-faint);
-    font-size: 13px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
+  }
+  .num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  .jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin: -12px 0 36px;
+  }
+  .jump a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: var(--dl-text-small);
+    color: var(--dl-color-text);
+    text-decoration: none;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
+    background: var(--dl-color-bg-elevated);
+  }
+  .jump a:hover {
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-link-hover);
+  }
+  .jump-count {
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
   }
   .country {
     margin-bottom: 40px;
+    scroll-margin-top: calc(var(--dl-header-h) + 16px);
   }
   .country h2 {
-    font-size: 22px;
+    font-size: var(--dl-text-h3);
     margin-bottom: 12px;
   }
   .muted {
-    font-size: 13px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
     font-weight: 400;
     margin-left: 6px;
   }
   .region {
-    font-family: var(--dl-font-mono);
-    font-size: 11.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-family: var(--dl-font-display);
+    font-stretch: var(--dl-h3-wdth);
+    font-size: var(--dl-text-small);
+    font-weight: 600;
     color: var(--dl-color-text-muted);
     margin: 18px 0 10px;
-    font-weight: 500;
   }
   .region a {
     color: inherit;
     text-decoration: none;
   }
   .region a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link-hover);
+    text-decoration: underline;
   }
   .sites {
     list-style: none;
     padding: 0;
     margin: 0;
     display: grid;
-    gap: 12px;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   }
   .site {
-    display: grid;
-    grid-template-columns: 84px 1fr;
-    gap: 12px;
-    padding: 10px;
+    display: flex;
+    flex-direction: column;
     text-decoration: none;
     color: inherit;
     height: 100%;
-    transition:
-      transform 0.15s ease,
-      border-color 0.15s ease;
+    overflow: hidden;
+    background: var(--dl-color-surface);
   }
   .site:hover {
-    transform: translateY(-2px);
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
   }
-  .site.undived .thumb {
-    background: transparent;
-    border: 1px dashed var(--dl-color-border-strong);
-  }
-  .site.undived .site-name {
-    color: var(--dl-color-text-muted);
+  .site:hover .site-name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .thumb {
     box-sizing: border-box;
-    width: 84px;
-    height: 62px;
-    border-radius: var(--dl-radius-sm);
-    overflow: hidden;
-    background: var(--dl-color-surface-2);
+    height: 132px;
+    padding: 10px;
+    border-bottom: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    background: var(--dl-color-bg-elevated);
     display: flex;
     align-items: center;
     justify-content: center;
   }
-  .type-mark {
-    font-family: var(--dl-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-faint);
-    text-align: center;
-    padding: 4px;
+  .glyph {
+    width: 56px;
+    fill: none;
+    stroke: var(--dl-color-border-strong);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+  .site.undived .thumb {
+    background: transparent;
+  }
+  .site.undived .site-name {
+    color: var(--dl-color-text-muted);
   }
   .body {
     display: flex;
     flex-direction: column;
+    flex: 1;
     gap: 4px;
+    padding: 12px 14px 14px;
     min-width: 0;
   }
   .site-name {
     font-family: var(--dl-font-display);
-    font-size: 16px;
+    font-stretch: var(--dl-h3-wdth);
+    font-size: var(--dl-text-body);
     font-weight: 600;
   }
-  .site-meta {
-    font-size: 13px;
-    color: var(--dl-color-text-muted);
+  .site-meta,
+  .site-foot {
     display: flex;
-    gap: 4px;
     flex-wrap: wrap;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+  }
+  .site-meta > *,
+  .site-foot > * {
+    white-space: nowrap;
+  }
+  /* The separator ends the item before it, so a wrapped line never starts with one. */
+  .site-meta > *:not(:last-child)::after,
+  .site-foot > *:has(+ :not(.drawn-note))::after {
+    content: '·' / '';
+    margin: 0 0.5em;
+    font-style: normal;
   }
   .type {
     text-transform: capitalize;
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
   }
   .site-foot {
-    display: flex;
-    gap: 10px;
-    align-items: center;
     margin-top: auto;
     padding-top: 6px;
-    font-size: 13px;
-    color: var(--dl-color-text-faint);
   }
-  .faint {
-    color: var(--dl-color-text-faint);
-  }
-  .badge {
-    font-family: var(--dl-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dl-color-accent-soft);
-    color: var(--dl-color-accent);
+  .drawn-note {
+    font-style: italic;
     margin-left: auto;
+  }
+  @media (max-width: 699px) {
+    .site {
+      flex-direction: row;
+    }
+    .thumb {
+      flex: none;
+      width: 96px;
+      height: auto;
+      min-height: 96px;
+      padding: 6px;
+      border-bottom: 0;
+      border-right: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    }
+    .body {
+      padding: 10px 12px;
+    }
+    .site-meta,
+    .site-foot {
+      row-gap: 0;
+    }
   }
   .page > :global(.owner-bar) {
     margin: 0 0 28px;

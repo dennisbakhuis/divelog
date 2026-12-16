@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import Icon from './Icon.svelte';
   /** Attributes for the wrapped control; spread them on the input, select or `Combobox`. */
   export interface FieldControlProps {
     id: string;
@@ -76,7 +77,7 @@
   <div class="dl-field-control">
     {@render children(control)}
     {#if error}<p class="dl-field-error" id={errorId}>
-        <span aria-hidden="true">⚠</span>
+        <Icon name="warning" />
         {error}
       </p>{/if}
     {#if hint}<p class="dl-field-hint" id={hintId}>{hint}</p>{/if}
@@ -115,12 +116,12 @@
   }
   .dl-field .dl-field-label {
     display: inline;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .dl-field-req {
     margin-left: 2px;
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
   }
   .dl-field-control {
     display: flex;
@@ -131,13 +132,13 @@
   .dl-field-hint,
   .dl-field-error {
     margin: 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     line-height: 1.4;
   }
   .dl-field-hint {
     color: var(--dl-color-text-faint);
   }
   .dl-field-error {
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
 </style>

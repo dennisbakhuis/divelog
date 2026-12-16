@@ -105,7 +105,7 @@ describe('SiteForm on a commons site', () => {
     expect(byLabel<HTMLInputElement>('Summary').readOnly).toBe(false);
     expect(byLabel<HTMLInputElement>('Also known as').readOnly).toBe(false);
     const chips = [...target.querySelectorAll('.chip')].map((c) => c.textContent?.trim());
-    expect(chips).toContain('🔒 commons');
+    expect(chips).toContain('commons');
     expect(chips).toContain('yours');
     unmount(app);
   });

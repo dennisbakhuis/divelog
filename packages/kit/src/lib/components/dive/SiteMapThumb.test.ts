@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import SiteMapThumb from './SiteMapThumb.svelte';
+import { mapThumb } from '$lib/core/map/thumb.js';
 import type { DiveMapAnnotation, MapNode, SiteMapOut } from '$lib/core/dive/sitemap.js';
 
 function node(id: string, x: number, y: number, type: MapNode['type']): MapNode {
@@ -109,6 +110,21 @@ describe('SiteMapThumb', () => {
       '0,0 20,10 40,0',
     );
     expect(target.querySelector('circle.turn')?.getAttribute('cx')).toBe('20');
+    unmount(app);
+  });
+
+  it('draws the light outline a list page ships', () => {
+    const target = document.createElement('div');
+    const outline = mapThumb(map)!;
+    const app = mount(SiteMapThumb, { target, props: { map: outline } });
+    flushSync();
+    expect(target.querySelector('svg.thumb')?.getAttribute('viewBox')).toBe(
+      `0 0 ${outline.w} ${outline.h}`,
+    );
+    expect(target.querySelectorAll('path.edge')).toHaveLength(2);
+    expect(target.querySelectorAll('path.edge.jump')).toHaveLength(1);
+    expect(target.querySelector('path.entrance')?.getAttribute('d')).toBe('M4 4h0');
+    expect(target.querySelector('line')).toBeNull();
     unmount(app);
   });
 });

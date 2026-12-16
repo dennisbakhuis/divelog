@@ -10,6 +10,7 @@
     sampleAt,
   } from '$lib/core/dive/profile-view';
   import { reducedMotion } from '$lib/components/anim/motion';
+  import Jargon from './Jargon.svelte';
 
   let {
     samples,
@@ -23,9 +24,10 @@
     avgDepth?: number | null;
   } = $props();
 
-  const W = 800;
+  let width = $state(800);
+  const W = $derived(Math.max(width, 280));
   const H = 260;
-  const PAD = { l: 40, r: 44, t: 18, b: 28 };
+  const PAD = { l: 48, r: 52, t: 22, b: 30 };
 
   const tMax = $derived(Math.max(...samples.map((s) => s.t), 1));
   const dMax = $derived(Math.max(maxDepth, ...samples.map((s) => s.d)) * 1.08);
@@ -118,14 +120,22 @@
     pathEl.style.strokeDashoffset = `${length}`;
     areaEl.style.opacity = '0';
     void import('animejs').then(({ animate }) => {
-      animate(pathEl!, { strokeDashoffset: [length, 0], duration: 1800, ease: 'inOutSine' });
+      animate(pathEl!, {
+        strokeDashoffset: [length, 0],
+        duration: 1800,
+        ease: 'inOutSine',
+        onComplete: () => {
+          pathEl!.style.strokeDasharray = '';
+          pathEl!.style.strokeDashoffset = '';
+        },
+      });
       animate(areaEl!, { opacity: [0, 1], duration: 900, delay: 1200, ease: 'outQuad' });
     });
   });
 </script>
 
 <figure class="profile dl-card">
-  <div class="stage">
+  <div class="stage" bind:clientWidth={width}>
     <svg
       bind:this={svg}
       viewBox="0 0 {W} {H}"
@@ -137,10 +147,10 @@
     >
       {#each depthTicks as tick (tick)}
         <line x1={PAD.l} x2={W - PAD.r} y1={y(tick)} y2={y(tick)} class="grid" />
-        <text x={PAD.l - 6} y={y(tick) + 4} class="axis" text-anchor="end">{tick} m</text>
+        <text x={PAD.l - 8} y={y(tick) + 4} class="axis" text-anchor="end">{tick} m</text>
       {/each}
       {#each timeTicks as tick (tick)}
-        <text x={x(tick)} y={H - 8} class="axis" text-anchor="middle">{Math.round(tick / 60)}′</text
+        <text x={x(tick)} y={H - 6} class="axis" text-anchor="middle">{Math.round(tick / 60)}′</text
         >
       {/each}
 
@@ -152,7 +162,7 @@
           width={Math.max(b.x1 - b.x0, 1)}
           height={H - PAD.t - PAD.b}
         />
-        <text x={(b.x0 + b.x1) / 2} y={PAD.t + 12} class="axis break-label" text-anchor="middle"
+        <text x={(b.x0 + b.x1) / 2} y={PAD.t + 14} class="axis break-label" text-anchor="middle"
           >surface</text
         >
       {/each}
@@ -170,10 +180,10 @@
 
       {#if temps.length > 1}
         <path d={tempPath} class="temp" />
-        <text x={W - PAD.r + 6} y={yTemp(tempRange[1] - 1) + 4} class="axis temp-label"
+        <text x={W - PAD.r + 8} y={yTemp(tempRange[1] - 1) + 4} class="axis temp-label"
           >{Math.round(tempRange[1] - 1)} °C</text
         >
-        <text x={W - PAD.r + 6} y={yTemp(tempRange[0] + 1) + 4} class="axis temp-label"
+        <text x={W - PAD.r + 8} y={yTemp(tempRange[0] + 1) + 4} class="axis temp-label"
           >{Math.round(tempRange[0] + 1)} °C</text
         >
       {/if}
@@ -181,7 +191,7 @@
       {#each switches as s (s.t)}
         <line class="switch" x1={s.x} x2={s.x} y1={PAD.t} y2={y(s.depth)} />
         <circle class="switch-dot" cx={s.x} cy={y(s.depth)} r="4" />
-        <text class="axis switch-label" x={s.x} y={PAD.t - 5} text-anchor="middle">{s.label}</text>
+        <text class="axis switch-label" x={s.x} y={PAD.t - 7} text-anchor="middle">{s.label}</text>
       {/each}
 
       {#if hovered}
@@ -191,7 +201,7 @@
     </svg>
 
     <div
-      class="readout dl-num"
+      class="readout"
       class:visible={hovered}
       class:flip={readoutFlip}
       style="left: {readoutLeft}%"
@@ -215,8 +225,8 @@
     <dl class="facts">
       {#each facts as fact (fact.label)}
         <div>
-          <dt>{fact.label}</dt>
-          <dd class="dl-num">{fact.value}</dd>
+          <dt><Jargon text={fact.label} /></dt>
+          <dd class="num">{fact.value}</dd>
           {#if fact.note}<dd class="note">{fact.note}</dd>{/if}
         </div>
       {/each}
@@ -226,8 +236,8 @@
   <figcaption>
     <span><i class="sw depth"></i> depth</span>
     {#if temps.length > 1}<span><i class="sw temp"></i> water temperature</span>{/if}
-    {#if ceiling.length}<span><i class="sw ceiling"></i> deco ceiling</span>{/if}
-    {#if decoPaths.length}<span><i class="sw deco"></i> in deco</span>{/if}
+    {#if ceiling.length}<span><i class="sw ceiling"></i> <Jargon text="deco" /> ceiling</span>{/if}
+    {#if decoPaths.length}<span><i class="sw deco"></i> in <Jargon text="deco" /></span>{/if}
     {#if switches.length}<span><i class="sw switch"></i> gas switch</span>{/if}
     <span class="how">hover or touch the chart for the computer's readout</span>
   </figcaption>
@@ -254,9 +264,12 @@
     stroke-dasharray: 2 4;
   }
   .axis {
-    fill: var(--dl-color-text-faint);
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
+    fill: var(--dl-color-text-muted);
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: var(--dl-text-micro);
   }
   .area {
     fill: color-mix(in srgb, var(--dl-color-accent) 18%, transparent);
@@ -288,18 +301,17 @@
     fill: color-mix(in srgb, var(--dl-color-text) 5%, transparent);
   }
   .break-label {
-    fill: var(--dl-color-text-faint);
-    font-size: 10px;
+    fill: var(--dl-color-text-muted);
   }
   .temp {
     fill: none;
-    stroke: var(--dl-color-warm);
+    stroke: var(--dl-color-text-muted);
     stroke-width: 1.4;
     stroke-dasharray: 4 3;
     opacity: 0.85;
   }
   .temp-label {
-    fill: var(--dl-color-warm);
+    fill: var(--dl-color-text-muted);
   }
   .switch {
     stroke: var(--dl-color-success);
@@ -313,7 +325,6 @@
   }
   .switch-label {
     fill: var(--dl-color-success);
-    font-size: 10.5px;
   }
   .cursor {
     stroke: var(--dl-color-text-muted);
@@ -335,8 +346,12 @@
     border-radius: var(--dl-radius-sm);
     background: color-mix(in srgb, var(--dl-color-surface) 94%, transparent);
     border: 1px solid var(--dl-color-border-strong);
-    box-shadow: var(--dl-shadow-sm);
-    font-size: 12px;
+    box-shadow: var(--dl-shadow-md);
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     opacity: 0;
     pointer-events: none;
@@ -361,13 +376,11 @@
     flex-wrap: wrap;
     gap: 6px 16px;
     padding: 8px 6px 0;
-    font-size: 12px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
-    font-family: var(--dl-font-mono);
   }
   .how {
     margin-left: auto;
-    color: var(--dl-color-text-faint);
   }
   .sw {
     display: inline-block;
@@ -380,7 +393,7 @@
     background: var(--dl-color-accent);
   }
   .sw.temp {
-    background: var(--dl-color-warm);
+    background: var(--dl-color-text-muted);
   }
   .sw.deco {
     background: var(--dl-color-error);
@@ -400,27 +413,32 @@
     gap: 12px 16px;
     margin: 14px 0 0;
     padding: 12px 6px 0;
-    border-top: 1px solid var(--dl-color-border);
+    border-top: var(--dl-rule-hair) solid var(--dl-color-border);
   }
   .facts dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-size: var(--dl-text-label);
+    font-weight: 500;
     color: var(--dl-color-text-muted);
   }
   .facts dd {
     margin: 2px 0 0;
-    font-size: 17px;
+    font-size: var(--dl-text-body);
     font-weight: 500;
     color: var(--dl-color-text);
+  }
+  .facts dd.num {
+    font-family: var(--dl-font-display);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: 1.375rem;
   }
   .facts dd.note {
     display: block;
     margin: 0;
-    font-size: 11.5px;
+    font-size: var(--dl-text-micro);
     font-weight: 400;
-    color: var(--dl-color-text-faint);
+    color: var(--dl-color-text-muted);
   }
   @media (max-width: 480px) {
     .how {

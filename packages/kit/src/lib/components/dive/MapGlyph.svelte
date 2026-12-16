@@ -30,21 +30,21 @@
 >
   {#if type === 'entrance'}
     <circle class="ring" r={8 * k} />
-    <circle class="dot accent" r={3.6 * k} />
+    <circle class="dot here" r={3.6 * k} />
   {:else if type === 'entry'}
     <line class="glyph" x1={0} y1={8 * k} x2={0} y2={-9 * k} />
-    <path class="dot accent" d="M0 {-9 * k} L{9 * k} {-5.5 * k} L0 {-2 * k} Z" />
+    <path class="dot here" d="M0 {-9 * k} L{9 * k} {-5.5 * k} L0 {-2 * k} Z" />
   {:else if type === 't'}
     <line class="glyph" x1={-7 * k} y1={0} x2={7 * k} y2={0} />
     <line class="glyph" x1={0} y1={0} x2={0} y2={9 * k} />
   {:else if type === 'jump'}
     <rect class="ring" x={-5.5 * k} y={-5.5 * k} width={11 * k} height={11 * k} />
   {:else if type === 'restriction'}
-    <line class="glyph warm" x1={-3 * k} y1={-7.5 * k} x2={-3 * k} y2={7.5 * k} />
-    <line class="glyph warm" x1={3 * k} y1={-7.5 * k} x2={3 * k} y2={7.5 * k} />
+    <line class="glyph" x1={-3 * k} y1={-7.5 * k} x2={-3 * k} y2={7.5 * k} />
+    <line class="glyph" x1={3 * k} y1={-7.5 * k} x2={3 * k} y2={7.5 * k} />
   {:else if type === 'end'}
-    <line class="glyph warm" x1={0} y1={-8 * k} x2={0} y2={8 * k} />
-    <circle class="dot warm" r={2.8 * k} />
+    <line class="glyph" x1={0} y1={-8 * k} x2={0} y2={8 * k} />
+    <circle class="dot" r={2.8 * k} />
   {:else if type === 'air'}
     <circle class="ring" r={7.5 * k} />
     <path class="glyph accent" d="M{-5 * k} 0 q{2.5 * k} {-3 * k} {5 * k} 0 t{5 * k} 0" />
@@ -90,8 +90,8 @@
       d="M0 {8 * k} L{-2 * k} {5.5 * k} L{2 * k} {3 * k} L{-2 * k} {0.5 * k} L{2 * k} {-2 *
         k} L0 {-3.5 * k}"
     />
-    <ellipse class="dot warm" cx={0} cy={-6 * k} rx={6 * k} ry={3 * k} />
-    <circle class="dot warm" cx={6.5 * k} cy={-8 * k} r={2.2 * k} />
+    <ellipse class="dot" cx={0} cy={-6 * k} rx={6 * k} ry={3 * k} />
+    <circle class="dot" cx={6.5 * k} cy={-8 * k} r={2.2 * k} />
     <line class="glyph" x1={-6 * k} y1={9 * k} x2={6 * k} y2={9 * k} />
   {:else if type === 'object' && objectKind === 'statue'}
     <rect class="dot" x={-6 * k} y={4 * k} width={12 * k} height={4 * k} />
@@ -240,7 +240,7 @@
     <line class="glyph" x1={0} y1={-5 * k} x2={0} y2={-12 * k} />
     <circle class="dot" r={1.8 * k} />
   {:else if type === 'hazard'}
-    <path class="dot warm" d="M0 {-9 * k} L{9 * k} {7 * k} L{-9 * k} {7 * k} Z" />
+    <path class="dot hazard" d="M0 {-9 * k} L{9 * k} {7 * k} L{-9 * k} {7 * k} Z" />
     <line class="glyph inverse" x1={0} y1={-3 * k} x2={0} y2={2 * k} />
     <circle class="dot inverse" cy={4.5 * k} r={1 * k} />
   {:else if type === 'poi'}
@@ -277,8 +277,12 @@
   .accent {
     color: var(--dl-color-accent);
   }
-  .warm {
-    color: var(--dl-color-warm);
+  /* The way in is where the reader is: the entry point takes the "you are here" ink. */
+  .here {
+    color: var(--dl-color-accent2);
+  }
+  .hazard {
+    color: var(--dl-color-error);
   }
   .inverse {
     color: var(--map-bg, var(--dl-color-bg-elevated));
@@ -286,94 +290,50 @@
   .inverse-fill {
     fill: var(--map-bg, var(--dl-color-bg-elevated));
   }
-  .object.house {
-    color: #f4a261;
-  }
-  .object.wreck {
-    color: #f2567a;
-  }
-  .object.boat {
-    color: #30c573;
-  }
-  .object.platform {
-    color: #7c9cff;
-  }
-  .object.container {
-    color: #4cc9f0;
-  }
-  .object.pipe {
-    color: #b48cff;
-  }
-  .object.bus {
-    color: #ffd166;
-  }
-  .object.car {
-    color: #ff9f43;
-  }
-  .object.plane {
-    color: #93c5fd;
-  }
-  .object.statue {
-    color: #e6d8b5;
-  }
-  .object.tree {
-    color: #6fcf97;
-  }
-  .object.wipkip {
-    color: #ff7ab6;
-  }
-  .object.ladder {
-    color: #cbd5e1;
-  }
-  .object.cage {
-    color: #a3b18a;
-  }
-  .object.net {
-    color: #9ad0ec;
-  }
-  .object.anchor {
-    color: #d4a373;
-  }
-  .object.pinnacle {
-    color: #c9a26b;
-  }
+  /*
+   * Sunken objects read at a glance in five families, drawn from the categorical tag palette
+   * (each >= 4.5:1 on the map ground); the symbol tells the kind apart within a family.
+   */
+  .object.wreck,
+  .object.boat,
+  .object.bus,
+  .object.car,
+  .object.truck,
+  .object.plane,
   .object.caravan {
-    color: #c8b6ff;
+    color: var(--dl-tag-wreck);
   }
-  .object.lighthouse {
-    color: #ff8fa3;
-  }
+  .object.platform,
+  .object.container,
+  .object.house,
+  .object.ruin,
+  .object.gate,
+  .object.bridge,
+  .object.lighthouse,
+  .object.postbox,
+  .object.hopper,
   .object.machine {
-    color: #b8c0cc;
+    color: var(--dl-tag-night);
   }
-  .object.ruin {
-    color: #a68a64;
-  }
-  .object.gate {
-    color: #ff5c8a;
-  }
-  .object.reel {
-    color: #8ecae6;
-  }
-  .object.postbox {
-    color: #ffd60a;
-  }
-  .object.bridge {
-    color: #9bb1ff;
-  }
+  .object.tree,
+  .object.pinnacle,
+  .object.turtle,
   .object.shark {
-    color: #e2e8f0;
+    color: var(--dl-tag-drift);
   }
-  .object.hopper {
-    color: #d3a7b1;
+  .object.statue,
+  .object.wipkip {
+    color: var(--dl-tag-dpv);
   }
-  .object.truck {
-    color: #f4d35e;
-  }
-  .object.turtle {
-    color: #4ade80;
+  .object.pipe,
+  .object.ladder,
+  .object.cage,
+  .object.net,
+  .object.anchor,
+  .object.reel {
+    color: var(--dl-tag-boat);
   }
   .object.other {
-    color: #94a3b8;
+    color: var(--dl-color-text-muted);
   }
 </style>

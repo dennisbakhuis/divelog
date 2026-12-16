@@ -5,10 +5,12 @@ import {
   MIN_ZOOM,
   angleOf,
   apply,
+  fitView,
   invert,
   isIdentity,
   pan,
   pinch,
+  sameTransform,
   rotateAt,
   visibleBox,
   zoomAt,
@@ -66,5 +68,26 @@ describe('viewport', () => {
     expect(zoomOf(v)).toBeCloseTo(2);
     expect(angleOf(v)).toBeCloseTo(90);
     close(apply(v, { x: 5, y: 0 }), 20, 30);
+  });
+});
+
+describe('fitView', () => {
+  const frame = { minX: 0, minY: 0, maxX: 200, maxY: 100 };
+
+  it('centres and enlarges a small target', () => {
+    const v = fitView(frame, { minX: 40, minY: 40, maxX: 60, maxY: 50 });
+    expect(zoomOf(v)).toBeCloseTo(10);
+    close(apply(v, { x: 50, y: 45 }), 100, 50);
+  });
+
+  it('never zooms out past the whole frame, nor in past the cap', () => {
+    expect(isIdentity(fitView(frame, frame))).toBe(true);
+    expect(zoomOf(fitView(frame, { minX: 0, minY: 0, maxX: 400, maxY: 400 }))).toBeCloseTo(1);
+    expect(zoomOf(fitView(frame, { minX: 1, minY: 1, maxX: 1.1, maxY: 1.1 }, 6))).toBeCloseTo(6);
+  });
+
+  it('compares views within rounding', () => {
+    expect(sameTransform(IDENTITY, { ...IDENTITY, e: 1e-9 })).toBe(true);
+    expect(sameTransform(IDENTITY, pan(IDENTITY, 1, 0))).toBe(false);
   });
 });

@@ -19,29 +19,11 @@
   max-width: var(--dl-container-detail);
 }
 
-:where(.divelog) .dl-kicker {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 14px;
-  font-family: var(--dl-font-mono);
-  font-size: var(--dl-text-sm);
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--dl-color-accent);
-}
-:where(.divelog) .dl-kicker::before {
-  content: '';
-  width: 22px;
-  height: 1px;
-  background: currentColor;
-  opacity: 0.7;
-}
-
 :where(.divelog) .dl-num {
-  font-family: var(--dl-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--dl-font-display);
+  font-style: italic;
+  font-stretch: var(--dl-sounding-wdth);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 :where(.divelog) .dl-btn {
@@ -50,8 +32,8 @@
   justify-content: center;
   gap: 0.5rem;
   padding: 0.75rem 1.35rem;
-  border-radius: 999px;
-  border: 1px solid transparent;
+  border-radius: var(--dl-radius);
+  border: var(--dl-rule-ink) solid transparent;
   font-family: var(--dl-font-display);
   font-weight: 600;
   font-size: 0.95rem;
@@ -62,9 +44,6 @@
     color 0.15s ease,
     border-color 0.15s ease,
     transform 0.15s ease;
-}
-:where(.divelog) .dl-btn:hover {
-  transform: translateY(-1px);
 }
 :where(.divelog) .dl-btn-solid {
   background: var(--dl-color-button-bg);
@@ -77,11 +56,11 @@
 :where(.divelog) .dl-btn-ghost {
   background: transparent;
   color: var(--dl-color-text);
-  border-color: var(--dl-color-border-strong);
+  border-color: var(--dl-color-border-control);
 }
 :where(.divelog) .dl-btn-ghost:hover {
-  border-color: var(--dl-color-accent);
-  color: var(--dl-color-accent);
+  border-color: var(--dl-color-link);
+  color: var(--dl-color-link);
 }
 :where(.divelog) .dl-btn-danger {
   background: var(--dl-color-danger);
@@ -105,13 +84,13 @@
 
 :where(.divelog) .dl-card {
   background: var(--dl-color-surface);
-  border: 1px solid var(--dl-color-border);
+  border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
   border-radius: var(--dl-radius);
 }
 
 :where(.divelog) .dl-attribution {
   margin: 8px 0 0;
-  font-size: var(--dl-text-sm);
+  font-size: var(--dl-text-label);
   line-height: 1.5;
   color: var(--dl-color-text-faint);
 }
@@ -119,15 +98,16 @@
   color: var(--dl-color-text-muted);
 }
 :where(.divelog) .dl-attribution-ref {
-  font-family: var(--dl-font-mono);
-  font-size: var(--dl-text-xs);
+  font-family: var(--dl-font-display);
+  font-style: italic;
+  font-size: var(--dl-text-micro);
 }
 
 :where(.divelog) .dl-tag[data-origin='commons'] {
   --dl-tag-color: var(--dl-color-accent);
 }
 :where(.divelog) .dl-tag[data-origin='fork'] {
-  --dl-tag-color: var(--dl-color-warm);
+  --dl-tag-color: var(--dl-color-text-muted);
 }
 :where(.divelog) .dl-tag[data-origin='log'] {
   --dl-tag-color: var(--dl-color-text-faint);
@@ -137,15 +117,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-family: var(--dl-font-mono);
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dl-color-text);
-  background: var(--dl-color-surface-2);
-  border: 1px solid var(--dl-color-border);
+  padding: 0;
+  font-family: var(--dl-font-display);
+  font-style: italic;
+  font-stretch: var(--dl-sounding-wdth);
+  font-size: var(--dl-text-label);
+  color: var(--dl-color-text-muted);
   white-space: nowrap;
 }
 :where(.divelog) a.dl-tag,
@@ -155,8 +132,8 @@
 }
 :where(.divelog) .dl-tag::before {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--dl-tag-color, var(--dl-color-text-muted));
 }
@@ -195,6 +172,7 @@
 }
 
 :where(.divelog) .dl-prose {
+  overflow-wrap: break-word;
   font-size: 1.06rem;
   line-height: 1.75;
 }
@@ -210,6 +188,11 @@
 :where(.divelog) .dl-prose ul,
 :where(.divelog) .dl-prose ol {
   margin: 0 0 1.2em;
+  max-inline-size: var(--dl-measure);
+}
+:where(.divelog) .dl-prose p,
+:where(.divelog) .dl-prose li {
+  text-wrap: pretty;
 }
 :where(.divelog) .dl-prose li {
   margin-bottom: 0.35em;
@@ -217,7 +200,7 @@
 :where(.divelog) .dl-prose blockquote {
   margin: 1.5em 0;
   padding: 0.2em 0 0.2em 1.2em;
-  border-left: 3px solid var(--dl-color-accent);
+  border-left: var(--dl-rule-mark) solid var(--dl-color-border-strong);
   color: var(--dl-color-text-muted);
 }
 :where(.divelog) .dl-prose pre {
@@ -228,12 +211,15 @@
   overflow-x: auto;
   font-size: 0.9rem;
   line-height: 1.6;
-  background: var(--dl-c-abyss) !important;
+  background: var(--dl-color-code-bg) !important;
+  color: var(--dl-color-code-text);
 }
 :where(.divelog) .dl-prose :not(pre) > code {
   padding: 0.1em 0.4em;
-  border-radius: 4px;
-  background: var(--dl-color-surface-2);
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-color-code-bg);
+  color: var(--dl-color-code-text);
+  font-family: var(--dl-font-mono);
   font-size: 0.9em;
 }
 :where(.divelog) .dl-prose img {
@@ -263,7 +249,10 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
+  max-width: 1px;
+  max-height: 1px;
   clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -273,20 +262,32 @@
  */
 
 .divelog .dl-admin-body h1 {
-  font-size: var(--dl-text-3xl);
+  font-size: var(--dl-text-h3);
   margin-bottom: 18px;
 }
 .divelog .dl-admin-body input,
 .divelog .dl-admin-body select,
 .divelog .dl-admin-body textarea {
   font: inherit;
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
   color: var(--dl-color-text);
-  background: var(--dl-color-surface);
+  background: var(--dl-color-bg-elevated);
   border: 1px solid var(--dl-color-border-control);
   border-radius: var(--dl-radius-sm);
   padding: var(--dl-space-2) 10px;
   width: 100%;
+}
+.divelog
+  .dl-admin-body
+  input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file']),
+.divelog .dl-admin-body select {
+  min-height: var(--dl-tap-min);
+}
+.divelog .dl-admin-body input:focus-visible,
+.divelog .dl-admin-body select:focus-visible,
+.divelog .dl-admin-body textarea:focus-visible {
+  outline: 2px solid var(--dl-color-focus-ring);
+  outline-offset: 2px;
 }
 .divelog .dl-admin-body input[type='checkbox'],
 .divelog .dl-admin-body input[type='radio'],
@@ -297,13 +298,13 @@
 .divelog .dl-admin-body input[aria-invalid='true'],
 .divelog .dl-admin-body select[aria-invalid='true'],
 .divelog .dl-admin-body textarea[aria-invalid='true'] {
-  border-color: var(--dl-color-danger);
+  border-color: var(--dl-color-error);
 }
 .divelog .dl-admin-body label {
   display: flex;
   flex-direction: column;
   gap: var(--dl-space-1);
-  font-size: var(--dl-text-md);
+  font-size: var(--dl-text-label);
   color: var(--dl-color-text-muted);
 }
 .divelog .dl-admin-body .field-row {
@@ -313,12 +314,12 @@
 }
 .divelog .dl-admin-body .error {
   color: var(--dl-color-error);
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
 }
 .divelog .dl-admin-body table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
 }
 .divelog .dl-admin-body th,
 .divelog .dl-admin-body td {
@@ -328,12 +329,9 @@
   vertical-align: top;
 }
 .divelog .dl-admin-body th {
-  font-family: var(--dl-font-mono);
-  font-size: var(--dl-text-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: var(--dl-text-label);
   color: var(--dl-color-text-muted);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /*
@@ -351,9 +349,9 @@
 :where(.divelog) .dl-select,
 :where(.divelog) .dl-textarea {
   font: inherit;
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
   color: var(--dl-color-text);
-  background: var(--dl-color-surface);
+  background: var(--dl-color-bg-elevated);
   border: 1px solid var(--dl-color-border-control);
   border-radius: var(--dl-radius-sm);
   padding: var(--dl-space-2) 10px;
@@ -387,6 +385,13 @@
   cursor: not-allowed;
 }
 
+:where(.divelog) :is(p, li, dd) {
+  text-wrap: pretty;
+}
+:where(.divelog) .nowrap {
+  white-space: nowrap;
+}
+
 :where(.divelog) .dl-skip-link {
   position: absolute;
   left: var(--dl-space-3);
@@ -397,7 +402,7 @@
   background: var(--dl-color-button-bg);
   color: var(--dl-color-button-text);
   font-family: var(--dl-font-display);
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
   font-weight: 600;
   text-decoration: none;
   transform: translateY(-200%);
@@ -447,8 +452,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-  :where(.divelog) .dl-btn:hover {
-    transform: none;
   }
 }

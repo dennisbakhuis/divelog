@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tagLabel } from './tag-label';
+  import { glossaryEntry } from './glossary';
+  import { getDivelog } from '$lib/core/dive/context';
   import type { DiveListItem } from '$lib/core/dive/types';
   import { toggleTag, type DiveFilter } from '$lib/core/dive/filter';
   import {
@@ -13,7 +16,6 @@
     linePath,
     rhythmTiles,
     tagRows,
-    tempColour,
     toggleDepthBand,
     toggleDurationBand,
     toggleOne,
@@ -27,6 +29,7 @@
   import { counter } from '$lib/components/anim/counter';
   import { inView } from '$lib/components/anim/inview';
 
+  const { urls } = getDivelog();
   let {
     dives,
     selected,
@@ -47,6 +50,7 @@
     return Math.round((value / Math.max(max, 1)) * 100);
   }
 
+  const currentYear = new Date().getFullYear();
   const years = $derived(yearBars(dives, selected));
   const yearMax = $derived(Math.max(...years.map((y) => y.total), 1));
 
@@ -129,6 +133,7 @@
           class="bar-col"
           class:active={yearActive(filter, year.year)}
           class:empty={narrowed && !year.selected}
+          class:current={year.year === currentYear}
           style="--i: {i}"
           aria-pressed={yearActive(filter, year.year)}
           onclick={() => onChange(toggleYear(filter, year.year))}
@@ -340,10 +345,7 @@
                     1.5,
                   )}%"
                 ></span>
-                <span
-                  class="median"
-                  style="left: {tempX(row.median)}%; background: {tempColour(row.median)}"
-                ></span>
+                <span class="median" style="left: {tempX(row.median)}%"></span>
               </span>
               <span class="hbar-value dl-num" aria-hidden="true">{Math.round(row.median)} °C</span>
             </button>
@@ -369,14 +371,12 @@
               onclick={() => onChange(toggleTag(filter, tag.tag))}
             >
               <span class="dl-visually-hidden"
-                >{tag.tag}: {tag.total} dives{narrowed ? `, ${tag.selected} selected` : ''}</span
+                >{tagLabel(tag.tag)}: {tag.total} dives{narrowed
+                  ? `, ${tag.selected} selected`
+                  : ''}</span
               >
-              <span class="dl-tag" data-tag={tag.tag} aria-hidden="true">{tag.tag}</span>
-              <span
-                aria-hidden="true"
-                class="hbar-track"
-                style="--bar: var(--dl-tag-{tag.tag}, var(--dl-color-accent))"
-              >
+              <span class="dl-tag" data-tag={tag.tag} aria-hidden="true">{tagLabel(tag.tag)}</span>
+              <span aria-hidden="true" class="hbar-track">
                 {#if narrowed}<span class="hbar ghost" style="width: {pct(tag.total, tagMax)}%"
                   ></span>{/if}
                 <span class="hbar" style="width: {pct(tag.selected, tagMax)}%"></span>
@@ -386,6 +386,9 @@
           </li>
         {/each}
       </ul>
+      {#if tags.some((t) => glossaryEntry(t.tag))}
+        <p class="words"><a href="{urls.log()}#glossary">What these words mean</a></p>
+      {/if}
     </div>
   {/if}
 
@@ -397,7 +400,7 @@
           <li>
             <button
               type="button"
-              class="hbar-row wide"
+              class="hbar-row wide neutral"
               class:active={filter.site === site.slug}
               class:empty={narrowed && !site.selected}
               style="--i: {i}"
@@ -431,10 +434,10 @@
           <li>
             <button
               type="button"
-              class="hbar-row wide"
+              class="hbar-row wide neutral"
               class:active={filter.person === person.slug}
               class:empty={narrowed && !person.selected}
-              style="--i: {i}; --bar: var(--dl-color-warm)"
+              style="--i: {i}"
               aria-pressed={filter.person === person.slug}
               onclick={() => onChange(toggleOne(filter, 'person', person.slug))}
             >
@@ -466,6 +469,7 @@
   .charts {
     display: grid;
     gap: 16px;
+    align-items: start;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .chart {
@@ -502,12 +506,8 @@
     }
   }
   h3 {
-    font-size: 14px;
-    font-family: var(--dl-font-mono);
-    font-weight: 500;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-body);
+    color: var(--dl-color-text);
     margin-bottom: 18px;
   }
 
@@ -519,13 +519,9 @@
     margin: 0;
   }
   .tile dt {
-    font-family: var(--dl-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
     margin-bottom: 4px;
-    white-space: nowrap;
   }
   .tile dd {
     margin: 0;
@@ -535,14 +531,14 @@
   }
   .tile .dl-num {
     font-family: var(--dl-font-display);
-    font-size: 20px;
+    font-size: var(--dl-text-h3);
     font-weight: 600;
     line-height: 1.1;
     color: var(--dl-color-text);
     white-space: nowrap;
   }
   .tile small {
-    font-size: 11.5px;
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
 
@@ -568,11 +564,11 @@
     color: inherit;
     font: inherit;
     cursor: pointer;
-    border-radius: 4px;
+    border-radius: var(--dl-radius);
   }
   .bar-col:focus-visible {
-    outline: 2px solid var(--dl-color-focus-ring);
-    outline-offset: 2px;
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
   }
   .bar-stack {
     position: relative;
@@ -589,7 +585,7 @@
     width: 100%;
     max-width: 36px;
     min-height: 2px;
-    border-radius: 4px 4px 2px 2px;
+    border-radius: var(--dl-radius) var(--dl-radius) 0 0;
     background: var(--dl-color-accent);
     transform-origin: bottom;
     transition:
@@ -597,12 +593,6 @@
       transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
       filter 0.15s ease;
     transition-delay: 0s, calc(var(--i, 0) * 30ms), 0s;
-  }
-  .bar.depth {
-    background: var(--dl-tag-deep);
-  }
-  .bar.time {
-    background: var(--dl-color-warm);
   }
   .bar.ghost {
     opacity: 0.16;
@@ -614,15 +604,21 @@
     filter: brightness(1.2);
   }
   .bar-col.active .bar:not(.ghost) {
-    outline: 2px solid var(--dl-color-warm);
-    outline-offset: 2px;
+    background: var(--dl-color-accent2);
+  }
+  .bar-col.current .bar:not(.ghost) {
+    box-shadow: inset 0 2px 0 var(--dl-color-accent2);
+  }
+  .bar-col.current .bar-label {
+    box-shadow: 0 2px 0 var(--dl-color-accent2);
   }
   .bar-col.active .bar-label,
   .bar-col:hover .bar-label {
     color: var(--dl-color-text);
   }
-  .bar-col.active .bar-label {
-    color: var(--dl-color-warm);
+  .bar-col.active .bar-label,
+  .bar-col.active .bar-value {
+    color: var(--dl-color-accent2-ink);
   }
   .bar-col.empty .bar-label {
     opacity: 0.5;
@@ -633,14 +629,14 @@
     right: 0;
     text-align: center;
     margin-bottom: 3px;
-    font-size: 11px;
+    font-size: var(--dl-text-micro);
     line-height: 1;
     color: var(--dl-color-text-muted);
     transition: bottom 0.45s ease;
   }
   .bar-label {
-    font-size: 10.5px;
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
     white-space: nowrap;
     transition: color 0.15s ease;
   }
@@ -700,12 +696,12 @@
     stroke-width: 2;
   }
   .axis {
-    fill: var(--dl-color-text-faint);
-    font-size: 9.5px;
+    fill: var(--dl-color-text-muted);
+    font-size: var(--dl-text-micro);
   }
   .end {
     fill: var(--dl-color-text);
-    font-size: 10.5px;
+    font-size: var(--dl-text-micro);
     font-weight: 600;
   }
   .readout {
@@ -713,7 +709,7 @@
     flex-wrap: wrap;
     gap: 4px 12px;
     margin: 10px 0 0;
-    font-size: 12px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .readout .year {
@@ -721,7 +717,7 @@
     font-weight: 600;
   }
   .readout .faint {
-    color: var(--dl-color-text-faint);
+    color: var(--dl-color-text-muted);
   }
 
   /* Horizontal bars: rows are buttons that narrow the log to that value. */
@@ -736,7 +732,7 @@
   .hbar-row {
     width: 100%;
     display: grid;
-    grid-template-columns: 96px 1fr 32px;
+    grid-template-columns: 96px 1fr 36px;
     gap: 10px;
     align-items: center;
     background: none;
@@ -746,30 +742,33 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    border-radius: 4px;
+    border-radius: var(--dl-radius);
   }
   .hbar-row:focus-visible {
-    outline: 2px solid var(--dl-color-focus-ring);
+    outline: var(--dl-focus-ring);
     outline-offset: 2px;
   }
   .hbar-row.wide {
-    grid-template-columns: 128px 1fr 32px;
+    grid-template-columns: 128px 1fr 36px;
   }
   .hbar-row.temp {
-    grid-template-columns: 128px 1fr 44px;
+    grid-template-columns: 128px 1fr 52px;
   }
   .hbar-row:hover .name,
   .hbar-row:hover .dl-tag {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .hbar-row.active .name,
   .hbar-row.active .dl-tag {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-accent2-ink);
   }
-  .hbar-row.active .hbar-track,
-  .hbar-row.active .range-track {
-    outline: 1.5px solid var(--dl-color-warm);
-    outline-offset: 2px;
+  .hbar-row.active .hbar {
+    background: var(--dl-color-accent2);
+  }
+  .hbar-row.active .range {
+    background: var(--dl-color-accent2);
   }
   .hbar-row.empty .name,
   .hbar-row.empty .dl-tag,
@@ -777,21 +776,21 @@
     opacity: 0.5;
   }
   .name {
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     transition: color 0.15s ease;
   }
   .flag {
-    font-size: 12px;
+    font-size: var(--dl-text-micro);
   }
   .hbar-track,
   .range-track {
     position: relative;
     height: 8px;
-    border-radius: 4px;
-    background: var(--dl-color-surface-2);
+    border-radius: var(--dl-radius-sm);
+    background: var(--dl-color-surface);
   }
   .hbar-track {
     overflow: hidden;
@@ -799,13 +798,16 @@
   .hbar {
     position: absolute;
     inset: 0 auto 0 0;
-    border-radius: 4px;
+    border-radius: var(--dl-radius-sm);
     background: var(--bar, var(--dl-color-accent));
     transform-origin: left;
     transition:
       width 0.45s ease,
       transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
     transition-delay: 0s, calc(var(--i, 0) * 45ms);
+  }
+  .neutral .hbar {
+    background: var(--dl-color-border-control);
   }
   .hbar.ghost {
     opacity: 0.2;
@@ -814,7 +816,7 @@
     transform: scaleX(0);
   }
   .hbar-value {
-    font-size: 12px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     text-align: right;
   }
@@ -824,8 +826,8 @@
     position: absolute;
     top: 0;
     height: 100%;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--dl-color-accent) 30%, transparent);
+    border-radius: var(--dl-radius-sm);
+    background: color-mix(in srgb, var(--dl-color-accent) 55%, transparent);
     transform-origin: center;
     transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 45ms);
   }
@@ -837,6 +839,7 @@
     border-radius: 50%;
     translate: -50% -50%;
     border: 2px solid var(--dl-color-bg-elevated);
+    background: var(--dl-color-text);
     transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 45ms + 0.2s);
   }
   .chart:global([data-anim]:not([data-inview])) .range {
@@ -844,5 +847,12 @@
   }
   .chart:global([data-anim]:not([data-inview])) .median {
     transform: scale(0);
+  }
+  .words {
+    margin: 14px 0 0;
+    font-size: var(--dl-text-label);
+  }
+  .words a {
+    color: var(--dl-color-text-muted);
   }
 </style>

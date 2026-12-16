@@ -243,7 +243,7 @@
   }
   .muted {
     color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     margin: 0;
   }
   .rows {
@@ -275,14 +275,14 @@
     font-weight: 600;
   }
   .state {
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   [data-state='signed'] .state {
     color: var(--dl-color-accent);
   }
   .add {
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
   }
   .note {
     display: flex;
@@ -311,7 +311,7 @@
     min-height: 32px;
   }
   .danger:hover {
-    color: var(--dl-color-danger);
+    color: var(--dl-color-error);
   }
   @media (pointer: coarse) {
     .check,

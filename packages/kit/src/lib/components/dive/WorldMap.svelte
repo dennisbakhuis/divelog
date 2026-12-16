@@ -179,13 +179,14 @@
     height: auto;
     display: block;
   }
+  /* Chart: the sea in the zone's ground, land one tint up, a hairline coast. */
   .sphere {
-    fill: color-mix(in srgb, var(--dl-color-accent) 4%, transparent);
-    stroke: var(--dl-color-border);
+    fill: var(--dl-color-bg);
+    stroke: var(--dl-color-border-strong);
   }
   .land {
-    fill: var(--dl-color-surface-2);
-    stroke: color-mix(in srgb, var(--dl-color-text) 14%, transparent);
+    fill: var(--dl-color-surface);
+    stroke: var(--dl-color-border-strong);
     stroke-width: 0.5;
   }
   .site {
@@ -228,7 +229,7 @@
     opacity: 0.25;
   }
   .site.active .dot {
-    stroke: var(--dl-color-warm);
+    stroke: var(--dl-color-accent2);
     stroke-width: 2;
   }
   .tooltip {
@@ -240,7 +241,7 @@
     background: var(--dl-color-surface);
     border: 1px solid var(--dl-color-border-strong);
     box-shadow: var(--dl-shadow-sm);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -253,10 +254,7 @@
   }
   .tooltip .dl-num {
     color: var(--dl-color-text-muted);
-    font-size: 12px;
-  }
-  .tooltip .faint {
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
   }
   .compact {
     padding: 8px;

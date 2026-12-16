@@ -414,13 +414,15 @@ to the default dark palette, so either of these works:
 ```
 
 The tokens: `--dl-color-{bg,bg-elevated,surface,surface-2,text,text-muted,text-faint,border,
-border-strong,border-control,accent,accent-strong,accent-soft,warm,warm-soft,success,success-fg,
+border-strong,border-control,accent,accent-strong,accent-soft,accent2,accent2-ink,accent2-soft,
+warm,warm-soft,code-bg,code-text,success,success-fg,
 error,danger,danger-fg,danger-soft,info,info-fg,focus-ring,link,link-hover,button-bg,button-text,
 button-hover}`, `--dl-focus-ring` / `--dl-focus-offset`, `--dl-c-abyss`, `--dl-tag-<tag>` for
 the dive tags, `--dl-font-{display,body,sans,mono}`, `--dl-radius{-sm,,-md,-lg}`,
 `--dl-shadow-{sm,md}`, `--dl-container-{max,narrow,detail}`, `--dl-space-{page-x,section}` and
-`--dl-header-h`. The type scale `--dl-text-{xs,sm,md,base,lg,xl,2xl,3xl}` (11, 12, 13, 14, 16,
-18, 22, 28 px, in rem) and the spacing scale `--dl-space-1…8` (4, 8, 12, 16, 20, 24, 32, 48 px)
+`--dl-header-h`. The named type scale `--dl-text-{micro,label,small,body,lede,h3,h2,h1,display}`
+(12, 13, 15, 17 px, then fluid; each falls back to the host's `--text-*`), the deprecated aliases
+`--dl-text-{xs,sm,md,base,lg,xl,2xl,3xl}` (removed in 1.0) and the spacing scale `--dl-space-1…8` (4, 8, 12, 16, 20, 24, 32, 48 px)
 belong to the kit and have no host fallback.
 
 The default palette meets WCAG 2.2 AA on every background (`styles/tokens.test.ts` checks it):
@@ -428,8 +430,15 @@ text ≥ 4.5:1 (`text-faint` `#8a9bb3` is 4.7:1 on `surface-2`), `border-control
 and the focus ring ≥ 3:1. `border` and `border-strong` stay decorative (card outlines, rules);
 controls use `border-control`. A host that sets `--color-text-faint` or `--color-border-control`
 must keep those ratios.
+
+The defaults are dark, so a light host must also set these, or the kit shows dark-palette
+values on a light page: `--color-accent2` (graphic, ≥ 3:1 on bg, bg-elevated and surface),
+`--color-accent2-ink` (text, ≥ 4.5:1 on `--color-accent2-soft`), `--color-accent2-soft`,
+`--color-border-control` (≥ 3:1 on bg, bg-elevated and surface) and `--color-code-bg` /
+`--color-code-text`. `accent2` means "you are here" only (current item, entry point, selected
+location).
 `apps/reference/src/lib/theme.css` sets the fallback names for a dark and a light scheme.
-`styles/divelog.css` holds the `.dl-*` utility classes (`dl-container`, `dl-kicker`, `dl-num`,
+`styles/divelog.css` holds the `.dl-*` utility classes (`dl-container`, `dl-num`,
 `dl-btn`, `dl-btn-danger`, `dl-card`, `dl-tag`, `dl-input`, `dl-select`, `dl-textarea`,
 `dl-visually-hidden`, `dl-skip-link`, …) scoped to `.divelog`, a visible `:focus-visible` ring
 for everything inside `.divelog`, and `prefers-reduced-motion` rules that stop the kit's own

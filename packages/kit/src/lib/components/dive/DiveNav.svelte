@@ -37,7 +37,7 @@
 <style>
   .dive-nav {
     display: flex;
-    gap: 4px;
+    gap: 20px;
     padding-top: 20px;
     padding-bottom: 4px;
     margin-bottom: -32px;
@@ -55,28 +55,26 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    border: 1px solid var(--dl-color-border);
-    text-decoration: none;
-    font-size: 14px;
+    min-height: 36px;
+    font-family: var(--dl-font-body);
+    font-size: var(--dl-text-small);
     font-weight: 500;
+    text-decoration: none;
     color: var(--dl-color-text-muted);
-    background: var(--dl-color-bg-elevated);
   }
   .dive-nav a:hover {
     color: var(--dl-color-text);
-    border-color: var(--dl-color-border-strong);
-  }
-  @media (max-width: 380px) {
-    .dive-nav a {
-      padding: 6px 11px;
-    }
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
   .dive-nav a.active {
-    background: var(--dl-color-text);
-    border-color: var(--dl-color-text);
-    color: var(--dl-color-bg);
+    color: var(--dl-color-text);
+    text-decoration: none;
+    box-shadow: inset 0 calc(-1 * var(--dl-rule-mark)) 0 var(--dl-color-accent2);
+  }
+  @media (pointer: coarse) {
+    .dive-nav a {
+      min-height: var(--dl-tap-min);
+    }
   }
 </style>

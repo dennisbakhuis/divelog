@@ -142,11 +142,11 @@
     max-height: 60vh;
     overflow: auto;
     padding: 10px var(--dl-space-3);
-    border: 1px solid var(--dl-color-border);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
     box-shadow: var(--dl-shadow-md);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .dl-popover:focus {
     outline: none;

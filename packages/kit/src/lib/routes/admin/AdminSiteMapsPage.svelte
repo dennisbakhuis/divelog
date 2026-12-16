@@ -463,7 +463,7 @@
     margin-bottom: 12px;
   }
   h2 {
-    font-size: var(--dl-text-lg);
+    font-size: var(--dl-text-body);
     margin: 0;
   }
   .actions {
@@ -485,12 +485,12 @@
     gap: 10px;
     flex-wrap: wrap;
     padding: 8px 10px;
-    border: 1px solid var(--dl-color-border);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-surface);
   }
   .map-row.open {
-    border-color: var(--dl-color-accent);
+    border-color: var(--dl-color-accent2);
   }
   .map-title {
     font-weight: 500;
@@ -501,30 +501,27 @@
     gap: 4px;
   }
   .badge {
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-xs);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dl-color-accent-soft);
-    color: var(--dl-color-accent);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    color: var(--dl-color-text-muted);
   }
   .first {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--dl-text-sm);
+    min-height: 32px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     cursor: pointer;
   }
   .unsaved {
-    color: var(--dl-color-warm);
-    font-size: var(--dl-text-sm);
+    color: var(--dl-color-text);
+    font-style: italic;
+    font-size: var(--dl-text-label);
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
   }
   .editor {
     padding: 14px;
@@ -539,8 +536,9 @@
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    border-top: 1px solid var(--dl-color-border);
+    border-top: 1px solid var(--dl-color-border-strong);
     padding-top: 10px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .save-controls {
     display: flex;
@@ -561,7 +559,7 @@
   }
   .history p {
     margin: 0;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .danger:hover {
     border-color: var(--dl-color-error);

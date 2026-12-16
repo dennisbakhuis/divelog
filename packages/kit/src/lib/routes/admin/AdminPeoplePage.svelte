@@ -81,6 +81,7 @@
     </tbody>
   </table>
 </div>
+}
 
 <style>
   .table-wrap {
@@ -95,13 +96,13 @@
     flex-wrap: wrap;
   }
   .count {
-    font-size: 16px;
+    font-size: var(--dl-text-body);
     color: var(--dl-color-text-faint);
     font-weight: 400;
   }
   .muted {
     color: var(--dl-color-text-muted);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
   }
   .avatar {
     width: 56px;
@@ -120,7 +121,7 @@
   .avatar.small {
     width: 32px;
     height: 32px;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
   }
   .avatar img {
     width: 100%;
@@ -135,5 +136,53 @@
   }
   .row-actions {
     text-align: right;
+  }
+  @media (max-width: 700px) {
+    .table-wrap {
+      overflow-x: visible;
+    }
+    .table-wrap :global(thead) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .table-wrap :global(table),
+    .table-wrap :global(tbody) {
+      display: block;
+    }
+    .table-wrap :global(tbody tr) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px var(--dl-space-3);
+      padding: var(--dl-space-3) 0;
+      border-bottom: 1px solid var(--dl-color-border-strong);
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td) {
+      display: block;
+      padding: 0;
+      border: none;
+      min-width: 0;
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td:nth-child(2)) {
+      flex: 1 1 calc(100% - 56px);
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td:nth-child(3)) {
+      margin-left: 44px;
+    }
+    :global(.divelog .dl-admin-body) .table-wrap :global(tbody td:nth-child(4))::before {
+      content: 'Dives ';
+    }
+    .row-actions {
+      margin-left: auto;
+    }
+  }
+  @media (pointer: coarse) {
+    .row-actions a {
+      min-height: var(--dl-tap-min, 44px);
+    }
   }
 </style>

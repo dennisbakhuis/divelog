@@ -88,7 +88,7 @@ describe('og card', () => {
     const svg = diveCardSvg(dive, 'log.example');
     expect(svg).toContain('>log.example</text>');
     expect(svg).toContain('width="1200" height="630"');
-    expect(svg).toContain('DIVE #409');
+    expect(svg).toContain('Dive #409');
     expect(svg).toContain('Cenote Mayan Blue');
     expect(svg).toContain('10 Feb 2024 · Tulum, Quintana Roo, Mexico');
     expect(svg).toContain('18.2 m');
@@ -115,7 +115,7 @@ describe('og card', () => {
     const dives = [item('2026-02-22', 12), item('2022-02-08', 23.8)];
     const svg = siteCardSvg(site, dives, 'log.example');
     expect(svg).toContain('>log.example</text>');
-    expect(svg).toContain('DIVE SITE · CAVE');
+    expect(svg).toContain('Dive site · cave');
     expect(svg).toContain('The Quintana Roo cenotes, Mexico');
     expect(svg).toContain('2022–2026');
     expect(svg.match(/<rect x=/g)).toHaveLength(2);

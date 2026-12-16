@@ -275,17 +275,18 @@
     align-items: center;
     gap: 8px 20px;
     padding: 10px var(--dl-space-page-x);
-    border-bottom: 1px solid var(--dl-color-border);
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    border-bottom: 1px solid var(--dl-color-border-strong);
     background: var(--dl-color-bg);
     flex-wrap: wrap;
   }
   .brand {
-    font-family: var(--dl-font-mono);
-    font-size: 13px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-family: var(--dl-font-display);
+    font-size: var(--dl-text-body);
+    font-weight: 700;
+    font-stretch: 112%;
     text-decoration: none;
-    color: var(--dl-color-accent);
+    color: var(--dl-color-text);
     white-space: nowrap;
   }
   .sections {
@@ -307,13 +308,19 @@
     text-decoration: none;
     color: var(--dl-color-text-muted);
     padding: 6px 10px;
-    border-radius: 6px;
-    font-size: 14px;
+    border-radius: var(--dl-radius-sm);
+    font-family: var(--dl-font-display);
+    font-stretch: var(--dl-ui-wdth);
+    font-weight: 600;
+    font-size: var(--dl-text-small);
   }
-  .sections a:hover,
-  .sections a[aria-current='page'] {
+  .sections a:hover {
     color: var(--dl-color-text);
     background: var(--dl-color-surface);
+  }
+  .sections a[aria-current='page'] {
+    color: var(--dl-color-text);
+    box-shadow: inset 0 calc(-1 * var(--dl-rule-mark)) 0 var(--dl-color-accent2);
   }
   .right {
     margin-left: auto;
@@ -347,7 +354,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--dl-color-warm);
+    background: var(--dl-color-accent);
   }
   .menu-dot.repo-conflict,
   .menu-dot.repo-error {
@@ -368,18 +375,15 @@
     display: inline-flex;
     align-items: center;
     color: var(--dl-color-text-muted);
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     text-decoration: none;
   }
   .repo {
     font: inherit;
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    min-height: 24px;
-    padding: 3px 9px;
-    border-radius: 999px;
+    font-size: var(--dl-text-label);
+    min-height: 32px;
+    padding: 3px var(--dl-space-3);
+    border-radius: var(--dl-radius-sm);
     border: 1px solid var(--dl-color-border-control);
     background: none;
     color: var(--dl-color-text-muted);
@@ -391,7 +395,7 @@
   }
   .repo-unpushed,
   .repo-pushing {
-    color: var(--dl-color-warm);
+    color: var(--dl-color-text);
   }
   .repo-conflict,
   .repo-error {
@@ -426,7 +430,7 @@
     display: grid;
     gap: 4px;
     margin: 0 0 8px;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
   }
   .repo-facts div {
     display: flex;
@@ -442,12 +446,12 @@
   .repo-errors {
     margin: 0 0 8px;
     padding-left: 18px;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .admin-body {
     flex: 1;
-    padding: 24px var(--dl-space-page-x) 80px;
+    padding: 24px var(--dl-space-page-x) calc(80px + env(safe-area-inset-bottom, 0px));
     max-width: 1100px;
     width: 100%;
     margin: 0 auto;
@@ -478,6 +482,12 @@
   @media (pointer: coarse) {
     .sections a,
     .muted,
+    .repo {
+      min-height: var(--dl-tap-min, 44px);
+    }
+  }
+  @media (pointer: coarse) {
+    .sections a,
     .repo {
       min-height: var(--dl-tap-min, 44px);
     }

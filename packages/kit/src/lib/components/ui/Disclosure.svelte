@@ -77,7 +77,7 @@
 
 <style>
   .dl-disclosure {
-    border: 1px solid var(--dl-color-border);
+    border: 1px solid var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     background: var(--dl-color-surface);
   }
@@ -91,7 +91,8 @@
     list-style: none;
     font-family: var(--dl-font-display);
     font-weight: 600;
-    font-size: var(--dl-text-lg);
+    font-stretch: var(--dl-ui-wdth);
+    font-size: var(--dl-text-body);
     color: var(--dl-color-text);
     border-radius: var(--dl-radius);
   }
@@ -106,7 +107,7 @@
     border-right: 2px solid currentColor;
     border-bottom: 2px solid currentColor;
     transform: rotate(-45deg);
-    transition: transform 0.15s ease;
+    transition: transform 0.15s ease-out;
     color: var(--dl-color-text-muted);
   }
   .dl-disclosure[open] > .dl-disclosure-summary::before {
@@ -115,14 +116,11 @@
   .dl-disclosure-count {
     margin-left: auto;
     min-width: 1.6em;
-    padding: 1px var(--dl-space-2);
-    border-radius: 999px;
-    background: var(--dl-color-surface-2);
-    border: 1px solid var(--dl-color-border-strong);
-    font-family: var(--dl-font-mono);
-    font-size: var(--dl-text-sm);
-    font-weight: 500;
-    text-align: center;
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
     color: var(--dl-color-text-muted);
   }
   .dl-disclosure-body {
