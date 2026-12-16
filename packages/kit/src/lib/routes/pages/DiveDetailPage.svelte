@@ -302,6 +302,7 @@
       {#if tagNotes.length}
         <ul class="tag-notes">
           {#each tagNotes as note (note.id)}<li>{note.short}</li>{/each}
+          <li><a href="{urls.log()}#glossary">More dive words</a></li>
         </ul>
       {/if}
     {/if}
@@ -491,7 +492,9 @@
         <h2>Profile</h2>
         {#if dive.profile_meta}
           <p class="map-summary dl-num">
-            {#if dive.profile_meta.deco_model}{dive.profile_meta.deco_model}{/if}
+            {#if dive.profile_meta.deco_model}{dive.profile_meta.gf
+                ? dive.profile_meta.deco_model.replace(/\s*GF$/i, '')
+                : dive.profile_meta.deco_model}{/if}
             {#if dive.profile_meta.gf}· <Term id="gf">GF</Term> {dive.profile_meta.gf}{/if}
             {#if dive.profile_meta.deco}· <Term id="deco">deco</Term>{/if}
             {#if dive.computer.length}· Perdix #{dive.computer.join(', #')}{/if}
@@ -726,7 +729,7 @@
     color: var(--dl-color-text-muted);
   }
   .status {
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
   }
   .location {
     color: var(--dl-color-text-muted);
@@ -898,8 +901,7 @@
   }
   .where-body h2 {
     font-family: var(--dl-font-display);
-    font-style: italic;
-    font-stretch: var(--dl-sounding-wdth);
+    font-stretch: var(--dl-h3-wdth);
   }
   .stretched {
     color: var(--dl-color-text);
@@ -1017,7 +1019,7 @@
     font-stretch: var(--dl-sounding-wdth);
     font-size: var(--dl-text-label);
     font-weight: 500;
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
   }
   .buddy-meta {
     font-size: var(--dl-text-label);
@@ -1062,11 +1064,11 @@
     margin-bottom: 14px;
   }
   .block.private {
-    border-top: var(--dl-rule-hair) dashed var(--dl-color-accent2);
+    border-top: var(--dl-rule-hair) dashed var(--dl-color-border-strong);
     padding-top: 20px;
   }
   .block.private h2 {
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
     font-size: var(--dl-text-body);
   }
   .original {

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tagLabel } from './tag-label';
+  import { glossaryEntry } from './glossary';
+  import { getDivelog } from '$lib/core/dive/context';
   import type { DiveListItem } from '$lib/core/dive/types';
   import { toggleTag, type DiveFilter } from '$lib/core/dive/filter';
   import {
@@ -27,6 +29,7 @@
   import { counter } from '$lib/components/anim/counter';
   import { inView } from '$lib/components/anim/inview';
 
+  const { urls } = getDivelog();
   let {
     dives,
     selected,
@@ -383,6 +386,9 @@
           </li>
         {/each}
       </ul>
+      {#if tags.some((t) => glossaryEntry(t.tag))}
+        <p class="words"><a href="{urls.log()}#glossary">What these words mean</a></p>
+      {/if}
     </div>
   {/if}
 
@@ -463,6 +469,7 @@
   .charts {
     display: grid;
     gap: 16px;
+    align-items: start;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .chart {
@@ -840,5 +847,12 @@
   }
   .chart:global([data-anim]:not([data-inview])) .median {
     transform: scale(0);
+  }
+  .words {
+    margin: 14px 0 0;
+    font-size: var(--dl-text-label);
+  }
+  .words a {
+    color: var(--dl-color-text-muted);
   }
 </style>

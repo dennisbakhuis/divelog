@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { Snippet } from 'svelte';
   import { tick, untrack } from 'svelte';
   import type { HTMLInputAttributes } from 'svelte/elements';
@@ -416,7 +417,7 @@
               aria-label="Remove {labelOf(v)}"
               {disabled}
               onmousedown={(e) => e.preventDefault()}
-              onclick={() => removeValue(v)}><span aria-hidden="true">×</span></button
+              onclick={() => removeValue(v)}><Icon name="close" /></button
             >
           </li>
         {/each}
@@ -454,7 +455,7 @@
         class="dl-combobox-clear"
         aria-label={label ? `Clear ${label}` : 'Clear'}
         onmousedown={(e) => e.preventDefault()}
-        onclick={clear}><span aria-hidden="true">×</span></button
+        onclick={clear}><Icon name="close" /></button
       >
     {/if}
     <button
@@ -470,7 +471,7 @@
         if (expanded) closeList();
         else openList();
         input?.focus();
-      }}><span aria-hidden="true">▾</span></button
+      }}><Icon name="chevron-down" /></button
     >
   </div>
 

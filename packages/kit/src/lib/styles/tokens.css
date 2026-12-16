@@ -127,6 +127,16 @@
   --dl-text-h1: var(--text-h1, clamp(2.25rem, 4.6vw, 3.5rem));
   --dl-text-display: var(--text-display, clamp(3.125rem, 8.6vw, 7.75rem));
 
+  /* Deprecated, removed in 1.0: the legacy step scale, aliased onto the named scale. */
+  --dl-text-xs: var(--dl-text-micro);
+  --dl-text-sm: var(--dl-text-micro);
+  --dl-text-md: var(--dl-text-label);
+  --dl-text-base: var(--dl-text-label);
+  --dl-text-lg: var(--dl-text-body);
+  --dl-text-xl: var(--dl-text-lede);
+  --dl-text-2xl: var(--dl-text-h3);
+  --dl-text-3xl: var(--dl-text-h3);
+
   /* Reading measure: 62ch of a proportional face is about 75 characters a line. */
   --dl-measure: 62ch;
 

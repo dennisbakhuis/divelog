@@ -50,6 +50,12 @@
     shown.reduce((n, c) => n + c.regions.reduce((m, r) => m + r.sites.length, 0), 0),
   );
 
+  const countryCounts = $derived(
+    Object.fromEntries(
+      shown.map((c) => [c.code, c.regions.reduce((n, r) => n + r.sites.length, 0)]),
+    ),
+  );
+
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
   let lastCount: number | null = null;
 
@@ -114,8 +120,20 @@
     <span class="count dl-num">{count} sites</span>
   </div>
 
+  {#if shown.length > 1}
+    <nav class="jump" aria-label="Jump to a country">
+      {#each shown as group (group.code)}
+        <a href="#country-{group.code}">
+          <span aria-hidden="true">{flagEmoji(group.code)}</span>
+          {group.name}
+          <span class="dl-num jump-count">{countryCounts[group.code]}</span>
+        </a>
+      {/each}
+    </nav>
+  {/if}
+
   {#each shown as group (group.code)}
-    <section class="country" use:reveal={{ stagger: 30 }}>
+    <section class="country" id="country-{group.code}" use:reveal={{ stagger: 30 }}>
       <h2 data-reveal>
         {flagEmoji(group.code)}
         {group.name} <span class="dl-num muted">{pluralize(group.dives, 'dive')}</span>
@@ -240,8 +258,36 @@
     font-stretch: var(--dl-sounding-wdth);
     font-variant-numeric: tabular-nums lining-nums;
   }
+  .jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin: -12px 0 36px;
+  }
+  .jump a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: var(--dl-text-small);
+    color: var(--dl-color-text);
+    text-decoration: none;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
+    background: var(--dl-color-bg-elevated);
+  }
+  .jump a:hover {
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-link-hover);
+  }
+  .jump-count {
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
+  }
   .country {
     margin-bottom: 40px;
+    scroll-margin-top: calc(var(--dl-header-h) + 16px);
   }
   .country h2 {
     font-size: var(--dl-text-h3);
@@ -363,6 +409,27 @@
   }
   .site-foot > .drawn-note::before {
     content: none;
+  }
+  @media (max-width: 699px) {
+    .site {
+      flex-direction: row;
+    }
+    .thumb {
+      flex: none;
+      width: 96px;
+      height: auto;
+      min-height: 96px;
+      padding: 6px;
+      border-bottom: 0;
+      border-right: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    }
+    .body {
+      padding: 10px 12px;
+    }
+    .site-meta,
+    .site-foot {
+      row-gap: 0;
+    }
   }
   .page > :global(.owner-bar) {
     margin: 0 0 28px;

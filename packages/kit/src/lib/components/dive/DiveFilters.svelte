@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import { tagLabel } from './tag-label';
   import type { DiveEnvelope } from '$lib/core/dive/types';
   import { announce } from '$lib/core/ui/announce';
@@ -115,7 +116,7 @@
     </label>
     {#if active}
       <button type="button" class="clear" onclick={() => onChange(clearFilter(filter))}
-        >Clear all <span aria-hidden="true">×</span></button
+        >Clear all <Icon name="close" /></button
       >
     {/if}
   </div>
@@ -303,9 +304,8 @@
     >
     {#if filter.site}
       <button type="button" class="dl-tag pinned" onclick={() => onChange({ ...filter, site: '' })}
-        >site: {siteName} <span aria-hidden="true">×</span><span class="dl-visually-hidden"
-          >, remove filter</span
-        ></button
+        >site: {siteName}
+        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span></button
       >
     {/if}
     {#if filter.section}
@@ -313,9 +313,8 @@
         type="button"
         class="dl-tag pinned"
         onclick={() => onChange({ ...filter, section: '' })}
-        >line: {filter.section} <span aria-hidden="true">×</span><span class="dl-visually-hidden"
-          >, remove filter</span
-        ></button
+        >line: {filter.section}
+        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span></button
       >
     {/if}
     {#if filter.dateFrom !== null || filter.dateTo !== null}
@@ -325,9 +324,8 @@
         onclick={() => onChange({ ...filter, dateFrom: null, dateTo: null })}
         >{filter.dateFrom ? formatDate(filter.dateFrom) : 'start'} – {filter.dateTo
           ? formatDate(filter.dateTo)
-          : 'today'} <span aria-hidden="true">×</span><span class="dl-visually-hidden"
-          >, remove filter</span
-        ></button
+          : 'today'}
+        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span></button
       >
     {/if}
   </div>

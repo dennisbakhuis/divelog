@@ -305,13 +305,13 @@
   }
   .temp {
     fill: none;
-    stroke: var(--dl-color-accent2);
+    stroke: var(--dl-color-text-muted);
     stroke-width: 1.4;
     stroke-dasharray: 4 3;
     opacity: 0.85;
   }
   .temp-label {
-    fill: var(--dl-color-accent2-ink);
+    fill: var(--dl-color-text-muted);
   }
   .switch {
     stroke: var(--dl-color-success);
@@ -393,7 +393,7 @@
     background: var(--dl-color-accent);
   }
   .sw.temp {
-    background: var(--dl-color-accent2);
+    background: var(--dl-color-text-muted);
   }
   .sw.deco {
     background: var(--dl-color-error);

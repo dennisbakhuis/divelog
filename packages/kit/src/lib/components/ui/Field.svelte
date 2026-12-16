@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import Icon from './Icon.svelte';
   /** Attributes for the wrapped control; spread them on the input, select or `Combobox`. */
   export interface FieldControlProps {
     id: string;
@@ -76,7 +77,7 @@
   <div class="dl-field-control">
     {@render children(control)}
     {#if error}<p class="dl-field-error" id={errorId}>
-        <span aria-hidden="true">⚠</span>
+        <Icon name="warning" />
         {error}
       </p>{/if}
     {#if hint}<p class="dl-field-hint" id={hintId}>{hint}</p>{/if}

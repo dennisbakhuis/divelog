@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import SiteMapView from '$lib/components/dive/SiteMapView.svelte';
   import Dialog from '$lib/components/ui/Dialog.svelte';
   import Toolbar, { type ToolItem } from '$lib/components/ui/Toolbar.svelte';
@@ -362,7 +363,7 @@
         class="dl-btn dl-btn-sm expand {narrow ? 'dl-btn-solid' : 'dl-btn-ghost'}"
         aria-haspopup="dialog"
         onclick={() => (expanded = true)}
-        ><span aria-hidden="true">⛶</span> {narrow ? 'Draw on the map' : 'Expand'}</button
+        ><Icon name="expand" /> {narrow ? 'Draw on the map' : 'Expand'}</button
       >
       <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => choose('')}
         >Remove</button

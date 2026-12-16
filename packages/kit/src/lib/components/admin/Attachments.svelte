@@ -373,7 +373,7 @@
     background: var(--dl-color-surface);
   }
   .row.cover {
-    border-color: var(--dl-color-accent2);
+    border-color: var(--dl-color-accent);
   }
   .row.private {
     border-style: dashed;

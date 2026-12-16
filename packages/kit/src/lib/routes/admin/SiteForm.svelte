@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import { onMount, tick } from 'svelte';
   import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
   import { countryOptions, fetchCountries, fetchSiteFields } from '$lib/core/admin/lookups';
@@ -419,7 +420,8 @@
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
             aria-label="Remove price {i + 1}"
-            onclick={() => (f.prices = f.prices.filter((_, j) => j !== i))}>×</button
+            onclick={() => (f.prices = f.prices.filter((_, j) => j !== i))}
+            ><Icon name="close" /></button
           >
         </div>
       {/each}
@@ -492,7 +494,7 @@
           class="dl-btn dl-btn-ghost dl-btn-sm osm"
           href="https://www.openstreetmap.org/?mlat={point.lat}&mlon={point.lon}#map=15/{point.lat}/{point.lon}"
           target="_blank"
-          rel="noopener">Check on OpenStreetMap ↗</a
+          rel="noopener">Check on OpenStreetMap <Icon name="external" /></a
         >
       {/if}
     </section>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import { untrack } from 'svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, invalidateAll } from '$app/navigation';
@@ -302,7 +303,8 @@
             <td><span class="status status-{dive.visibility}">{dive.visibility}</span></td>
             <td
               ><a class="view" href={urls.dive(dive.number)} target="_blank" rel="noopener"
-                >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span> ↗</a
+                >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span>
+                <Icon name="external" /></a
               ></td
             >
           </tr>

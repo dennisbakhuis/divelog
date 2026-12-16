@@ -354,7 +354,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--dl-color-accent2);
+    background: var(--dl-color-accent);
   }
   .menu-dot.repo-conflict,
   .menu-dot.repo-error {
@@ -482,6 +482,12 @@
   @media (pointer: coarse) {
     .sections a,
     .muted,
+    .repo {
+      min-height: var(--dl-tap-min, 44px);
+    }
+  }
+  @media (pointer: coarse) {
+    .sections a,
     .repo {
       min-height: var(--dl-tap-min, 44px);
     }

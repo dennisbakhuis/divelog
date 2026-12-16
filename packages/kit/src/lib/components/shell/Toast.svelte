@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import { toast } from '$lib/components/stores/toast.svelte';
   import LiveRegion from '$lib/components/ui/LiveRegion.svelte';
 </script>
@@ -31,7 +32,7 @@
         aria-label="Dismiss: {item.message}"
         onclick={() => toast.dismiss(item.id)}
       >
-        <span aria-hidden="true">×</span>
+        <Icon name="close" />
       </button>
     </div>
   {/each}

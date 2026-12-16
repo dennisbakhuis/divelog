@@ -349,23 +349,26 @@
               {/each}
             </div>
             <p class="temp-legend">Mean water temperature in °C; an empty month had no dives.</p>
-            <table class="dl-visually-hidden">
-              <caption>Mean water temperature per month at {site.name}</caption>
-              <thead>
-                <tr
-                  ><th scope="col">Month</th><th scope="col">Mean</th><th scope="col">Dives</th></tr
-                >
-              </thead>
-              <tbody>
-                {#each temps as month (month.month)}
-                  <tr>
-                    <th scope="row">{monthName(month.month)}</th>
-                    <td>{month.temp !== null ? `${month.temp.toFixed(1)} °C` : 'no dives'}</td>
-                    <td>{month.dives}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+            <div class="dl-visually-hidden">
+              <table>
+                <caption>Mean water temperature per month at {site.name}</caption>
+                <thead>
+                  <tr
+                    ><th scope="col">Month</th><th scope="col">Mean</th><th scope="col">Dives</th
+                    ></tr
+                  >
+                </thead>
+                <tbody>
+                  {#each temps as month (month.month)}
+                    <tr>
+                      <th scope="row">{monthName(month.month)}</th>
+                      <td>{month.temp !== null ? `${month.temp.toFixed(1)} °C` : 'no dives'}</td>
+                      <td>{month.dives}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
           </div>
         {/if}
       </div>
@@ -651,6 +654,7 @@
     margin-bottom: 8px;
   }
   .years {
+    position: relative;
     display: flex;
     gap: 6px;
     align-items: flex-end;
@@ -692,6 +696,7 @@
     color: var(--dl-color-text-muted);
   }
   .year {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -731,11 +736,11 @@
     text-wrap: pretty;
   }
   .private {
-    border-top: var(--dl-rule-hair) dashed var(--dl-color-accent2);
+    border-top: var(--dl-rule-hair) dashed var(--dl-color-border-strong);
     padding-top: 16px;
   }
   .private h2 {
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
   }
   h2.minor {
     font-size: var(--dl-text-body);

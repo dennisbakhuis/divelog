@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import { onMount, tick, type Snippet } from 'svelte';
   import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
   import type { CountryStat, DiveListItem, MapSite } from '$lib/core/dive/types';
@@ -341,7 +342,7 @@
         style: {
           version: 8,
           projection: { type: 'globe' },
-          sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] },
+          sky: { 'atmosphere-blend': 0 },
           glyphs: `${base}/assets/fonts/{fontstack}/{range}.pbf`,
           sprite: `${base}/assets/sprites/v4/dark`,
           sources: {
@@ -405,17 +406,6 @@
           ['*', 13, ['sqrt', ['/', clusterCount, Math.max(totalDives, 1)]]],
         ];
         instance.addLayer({
-          id: 'cluster-halo',
-          type: 'circle',
-          source: 'sites',
-          filter: ['has', 'point_count'],
-          paint: {
-            'circle-color': accent,
-            'circle-opacity': ['case', clusterFaded, 0.04, 0.18] as never,
-            'circle-radius': ['*', clusterRadius, 1.8] as never,
-          },
-        });
-        instance.addLayer({
           id: 'cluster-circle',
           type: 'circle',
           source: 'sites',
@@ -441,17 +431,6 @@
             'text-allow-overlap': true,
           },
           paint: { 'text-color': bg, 'text-opacity': ['case', clusterFaded, 0.5, 1] as never },
-        });
-        instance.addLayer({
-          id: 'site-halo',
-          type: 'circle',
-          source: 'sites',
-          filter: ['!', ['has', 'point_count']],
-          paint: {
-            'circle-color': ['get', 'fill'],
-            'circle-opacity': ['case', ['==', ['get', 'dim'], 1], 0.04, 0.18],
-            'circle-radius': ['*', ['get', 'r'], 2.2],
-          },
         });
         instance.addLayer({
           id: 'site-dot',
@@ -632,7 +611,7 @@
       {@const site = selected.properties}
       <div class="popup" role="dialog" aria-label={site.name} tabindex="-1" bind:this={popupEl}>
         <button type="button" class="close" aria-label="Close" onclick={() => closePopup(true)}
-          ><span aria-hidden="true">×</span></button
+          ><Icon name="close" /></button
         >
         <header>
           <strong
@@ -679,11 +658,11 @@
               onclick={() => select(site.slug)}
             >
               {#if activeSite === site.slug}
-                Unpin the log ×
+                Unpin the log <Icon name="close" />
               {:else if selectedDives.length > POPUP_DIVES}
-                All {selectedDives.length} in the log ↓
+                All {selectedDives.length} in the log <Icon name="arrow-down" />
               {:else}
-                Pin the log to this site ↓
+                Pin the log to this site <Icon name="arrow-down" />
               {/if}
             </button>
           {/if}

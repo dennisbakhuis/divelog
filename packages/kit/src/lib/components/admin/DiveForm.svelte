@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
@@ -1153,7 +1154,8 @@
                 href={urls.site(site.slug)}
                 target="_blank"
                 rel="noopener"
-                >View {site.name}<span class="dl-visually-hidden"> (new tab)</span> ↗</a
+                >View {site.name}<span class="dl-visually-hidden"> (new tab)</span>
+                <Icon name="external" /></a
               >
             {/if}
           </div>
@@ -1411,7 +1413,7 @@
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm remove-tank"
               onclick={() => (form.tanks = form.tanks.filter((_, j) => j !== i))}
-              ><span aria-hidden="true">×</span><span class="label">Remove tank</span><span
+              ><Icon name="close" /><span class="label">Remove tank</span><span
                 class="dl-visually-hidden"
               >
                 {i + 1}</span
@@ -1647,7 +1649,9 @@
               class="dl-btn dl-btn-ghost dl-btn-sm"
               href={urls.admin.siteMaps(site.id)}
               target="_blank"
-              rel="noopener">Draw a map<span class="dl-visually-hidden"> (new tab)</span> ↗</a
+              rel="noopener"
+              >Draw a map<span class="dl-visually-hidden"> (new tab)</span>
+              <Icon name="external" /></a
             >
           {/if}
           <button
@@ -1971,7 +1975,8 @@
         href={urls.dive(dive.number)}
         target="_blank"
         rel="noopener"
-        >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span> ↗</a
+        >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span>
+        <Icon name="external" /></a
       >
       <button
         type="button"

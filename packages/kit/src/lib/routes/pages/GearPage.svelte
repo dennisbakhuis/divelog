@@ -59,7 +59,7 @@
             {#each setup.items as item (item.id)}
               <li>
                 <a href="#item-{item.id}">{item.name}</a><span class="muted"
-                  >&nbsp;·&nbsp;{item.brand} {item.model}</span
+                  >&nbsp;·&nbsp;{[item.brand, item.model].filter(Boolean).join(' ')}</span
                 >
               </li>
             {/each}

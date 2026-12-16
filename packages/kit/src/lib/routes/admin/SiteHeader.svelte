@@ -160,7 +160,7 @@
     color: var(--dl-color-text-muted);
   }
   .chip.stale {
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
     font-weight: 600;
   }
   .view {
@@ -168,7 +168,7 @@
   }
   .warn {
     margin-left: 6px;
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
   }
   .revision {
     display: flex;
@@ -184,7 +184,7 @@
     color: var(--dl-color-text-muted);
   }
   .pin-row.stale {
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
   }
   .hint {
     margin: 0;

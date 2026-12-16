@@ -24,6 +24,12 @@
   --color-accent-soft: rgba(76, 201, 240, 0.14);
   --color-warm: #f4a261;
   --color-warm-soft: rgba(244, 162, 97, 0.16);
+  --color-border-control: #7d90a8;
+  --color-accent2: #ff8ccb;
+  --color-accent2-ink: #ffeaf5;
+  --color-accent2-soft: #4f2d57;
+  --color-code-bg: #030912;
+  --color-code-text: #e8eef6;
   --color-success: #4ade80;
   --color-error: #f87171;
   --color-focus-ring: var(--color-warm);
@@ -75,6 +81,12 @@
     --color-accent-soft: rgba(10, 127, 168, 0.12);
     --color-warm: #c2410c;
     --color-warm-soft: rgba(194, 65, 12, 0.12);
+    --color-border-control: #64748b;
+    --color-accent2: #b4146e;
+    --color-accent2-ink: #8a1055;
+    --color-accent2-soft: #fbe3f0;
+    --color-code-bg: #0b1b2e;
+    --color-code-text: #e8eef6;
     --color-success: #15803d;
     --color-error: #b91c1c;
 

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import Icon from './Icon.svelte';
   /** Elements a dialog may move focus to, in DOM order. */
   export const FOCUSABLE =
     'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -166,7 +167,7 @@
               type="button"
               class="dl-dialog-close"
               aria-label={closeLabel}
-              onclick={() => (open = false)}><span aria-hidden="true">×</span></button
+              onclick={() => (open = false)}><Icon name="close" /></button
             >
           {/if}
         </div>

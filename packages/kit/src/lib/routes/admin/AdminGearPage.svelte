@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { invalidateAll } from '$app/navigation';
   import { adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
@@ -166,7 +167,7 @@
 <div class="head">
   <h1>Gear</h1>
   <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.gear()} target="_blank" rel="noopener"
-    >View ↗</a
+    >View <Icon name="external" /></a
   >
 </div>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -236,7 +237,7 @@
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm"
               onclick={() => (setup.tanks = setup.tanks.filter((_, j) => j !== i))}
-              ><span aria-hidden="true">×</span> Remove tank<span class="dl-visually-hidden">
+              ><Icon name="close" /> Remove tank<span class="dl-visually-hidden">
                 {i + 1}</span
               ></button
             >

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto } from '$app/navigation';
   import { formatDate } from '$lib/core/dive/format';
@@ -54,7 +55,9 @@
               class="dl-btn dl-btn-ghost dl-btn-sm"
               href={urls.trip(t.slug)}
               target="_blank"
-              rel="noopener">view<span class="dl-visually-hidden"> {t.name} (new tab)</span> ↗</a
+              rel="noopener"
+              >view<span class="dl-visually-hidden"> {t.name} (new tab)</span>
+              <Icon name="external" /></a
             >
           </td>
         </tr>

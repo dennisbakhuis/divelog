@@ -39,16 +39,18 @@
   .cells {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cell-min)), 1fr));
-    margin: -1px 0 0 -1px;
+    margin: 0 -1px -1px 0;
   }
   .cells > :global(div) {
     min-width: 0;
     padding: 14px 18px 16px;
-    border-top: var(--dl-rule-hair) solid var(--dl-color-border-strong);
-    border-left: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    border-right: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    border-bottom: var(--dl-rule-hair) solid var(--dl-color-border-strong);
   }
   .cells > :global(.wide) {
     grid-column: 1 / -1;
+    margin-top: -1px;
+    border-top: var(--dl-rule-hair) solid var(--dl-color-border-strong);
   }
   .cells :global(dt) {
     margin: 0;

@@ -19,14 +19,6 @@
   max-width: var(--dl-container-detail);
 }
 
-:where(.divelog) .dl-kicker {
-  margin: 0 0 var(--dl-space-2);
-  font-family: var(--dl-font-body);
-  font-size: var(--dl-text-label);
-  font-style: italic;
-  color: var(--dl-color-text-muted);
-}
-
 :where(.divelog) .dl-num {
   font-family: var(--dl-font-display);
   font-style: italic;
@@ -115,7 +107,7 @@
   --dl-tag-color: var(--dl-color-accent);
 }
 :where(.divelog) .dl-tag[data-origin='fork'] {
-  --dl-tag-color: var(--dl-color-accent2-ink);
+  --dl-tag-color: var(--dl-color-text-muted);
 }
 :where(.divelog) .dl-tag[data-origin='log'] {
   --dl-tag-color: var(--dl-color-text-faint);
@@ -180,6 +172,7 @@
 }
 
 :where(.divelog) .dl-prose {
+  overflow-wrap: break-word;
   font-size: 1.06rem;
   line-height: 1.75;
 }
@@ -256,7 +249,10 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
+  max-width: 1px;
+  max-height: 1px;
   clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, invalidateAll } from '$app/navigation';
   import { adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
@@ -94,7 +95,7 @@
     class="dl-btn dl-btn-ghost dl-btn-sm"
     href={urls.person(data.person.slug)}
     target="_blank"
-    rel="noopener">View ↗</a
+    rel="noopener">View <Icon name="external" /></a
   >
 </div>
 

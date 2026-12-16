@@ -299,13 +299,13 @@
     margin-bottom: 36px;
   }
   .private {
-    border: var(--dl-rule-hair) dashed var(--dl-color-accent2);
+    border: var(--dl-rule-hair) dashed var(--dl-color-border-strong);
     border-radius: var(--dl-radius);
     padding: 16px;
     margin-bottom: 36px;
   }
   .private h2 {
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text);
     font-size: var(--dl-text-body);
     margin-bottom: 12px;
   }

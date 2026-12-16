@@ -115,7 +115,7 @@
     font-style: italic;
     font-stretch: var(--dl-sounding-wdth);
     font-size: var(--dl-text-label);
-    color: var(--dl-color-accent2-ink);
+    color: var(--dl-color-text-muted);
   }
   .muted {
     margin: 0;

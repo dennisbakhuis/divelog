@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../ui/Icon.svelte';
   import type { DiveFilter, SortKey } from '$lib/core/dive/filter';
 
   let {
@@ -41,7 +42,7 @@
     onclick={() => onChange({ ...filter, desc: !filter.desc })}
     aria-label={filter.desc ? 'Sort descending' : 'Sort ascending'}
   >
-    <span aria-hidden="true">{filter.desc ? '↓' : '↑'}</span>
+    <Icon name={filter.desc ? 'arrow-down' : 'arrow-up'} />
   </button>
   {#if onJump && years.length > 1}
     <label class="sort">

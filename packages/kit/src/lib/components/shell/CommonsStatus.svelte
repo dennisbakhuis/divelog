@@ -250,4 +250,9 @@
   .error {
     color: var(--dl-color-error);
   }
+  @media (pointer: coarse) {
+    .badge {
+      min-height: var(--dl-tap-min, 44px);
+    }
+  }
 </style>
