@@ -83,7 +83,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px 14px;
+    gap: 6px 20px;
     min-width: 0;
   }
   .right {
@@ -95,10 +95,5 @@
   }
   .back:hover {
     color: var(--dl-color-link-hover);
-  }
-  .left :global(.owner-bar)::before {
-    content: '·';
-    margin-right: 8px;
-    color: var(--dl-color-text-faint);
   }
 </style>
