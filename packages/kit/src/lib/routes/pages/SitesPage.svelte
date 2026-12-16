@@ -387,9 +387,10 @@
   .site-foot > * {
     white-space: nowrap;
   }
-  .site-meta > * + *::before,
-  .site-foot > * + *::before {
-    content: '·';
+  /* The separator ends the item before it, so a wrapped line never starts with one. */
+  .site-meta > *:not(:last-child)::after,
+  .site-foot > *:has(+ :not(.drawn-note))::after {
+    content: '·' / '';
     margin: 0 0.5em;
     font-style: normal;
   }
@@ -406,9 +407,6 @@
   .drawn-note {
     font-style: italic;
     margin-left: auto;
-  }
-  .site-foot > .drawn-note::before {
-    content: none;
   }
   @media (max-width: 699px) {
     .site {
