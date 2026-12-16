@@ -11,54 +11,20 @@ export type StatTile = {
   group?: boolean;
 };
 
-const NOTABLE: { tag: string; label: string }[] = [
-  { tag: 'cave', label: 'Cave dives' },
-  { tag: 'dpv', label: 'Scooter dives' },
-  { tag: 'stage', label: 'Stage dives' },
-  { tag: 'wreck', label: 'Wreck dives' },
-  { tag: 'deco', label: 'Deco dives' },
-  { tag: 'night', label: 'Night dives' },
-  { tag: 'drift', label: 'Drift dives' },
-];
-
 /** Depth is a field, not a tag: the "deep" tile counts dives at or past this many metres. */
 export const DEEP_DIVE_M = 30;
 
 export function headlineTiles(stats: DiveStats): StatTile[] {
-  const tiles: StatTile[] = [
+  return [
     {
       label: 'Dives',
       value: String(stats.total_dives),
       note: stats.private_dives ? `${stats.private_dives} private` : undefined,
     },
     { label: 'Time underwater', value: formatHours(stats.total_minutes) },
-    { label: 'Max depth', value: `${stats.max_depth_m} m` },
     { label: 'Countries', value: String(stats.countries) },
     { label: 'Sites', value: String(stats.sites) },
-    {
-      label: 'Diving since',
-      value: stats.first_dive ? stats.first_dive.slice(0, 4) : '—',
-      group: false,
-    },
   ];
-  return tiles;
-}
-
-export function notableTiles(stats: DiveStats, urls: DivelogUrls): StatTile[] {
-  const counts = new Map(stats.tags.map((t) => [t.tag, t.count]));
-  const tiles: StatTile[] = NOTABLE.filter((n) => counts.has(n.tag)).map((n) => ({
-    label: n.label,
-    value: String(counts.get(n.tag)),
-    href: urls.filter({ tag: n.tag }),
-  }));
-  if (stats.deep_dives)
-    tiles.push({
-      label: `Deep dives`,
-      value: String(stats.deep_dives),
-      note: `${DEEP_DIVE_M} m or more`,
-      href: urls.filter({ min: DEEP_DIVE_M }),
-    });
-  return tiles;
 }
 
 export function recordTiles(stats: DiveStats, urls: DivelogUrls): StatTile[] {
@@ -171,6 +137,35 @@ export function colourScale(sites: MapSite[], mode: ColourMode): ColourScale {
 /** The muted colour of a site nobody logged a dive at, in every colour mode. */
 export const UNDIVED_COLOUR = 'var(--dl-color-text-faint)';
 
+export type RampStop = { h: number; s: number; l: number };
+export type Ramp = readonly [RampStop, RampStop];
+
+/** Last visit: weathered steel for the oldest, chart-white for the most recent, on the depth ground. */
+export const YEAR_RAMP: Ramp = [
+  { h: 204, s: 28, l: 58 },
+  { h: 192, s: 85, l: 85 },
+];
+
+/** Max depth: shallow chart blue deepening toward abyss violet-blue, never amber. */
+export const DEPTH_RAMP: Ramp = [
+  { h: 192, s: 85, l: 85 },
+  { h: 226, s: 72, l: 62 },
+];
+
+const hsl = ({ h, s, l }: RampStop) => `hsl(${h} ${s}% ${l}%)`;
+
+/** The colour a ramp gives at `t` in 0..1; the key and the dots both use this. */
+export function rampColour(ramp: Ramp, t: number): string {
+  const [from, to] = ramp;
+  const at = (a: number, b: number) => Math.round((a + (b - a) * t) * 10) / 10;
+  return hsl({ h: at(from.h, to.h), s: at(from.s, to.s), l: at(from.l, to.l) });
+}
+
+/** A CSS gradient through the ramp's stops, for the map key. */
+export function rampGradient(ramp: Ramp): string {
+  return `linear-gradient(90deg, ${hsl(ramp[0])}, ${hsl(ramp[1])})`;
+}
+
 /**
  * A colour for one dot: a hue ramp for the continuous modes, a token per family otherwise, and
  * the muted `UNDIVED_COLOUR` for a site without dives.
@@ -181,8 +176,7 @@ export function dotColour(site: MapSite, mode: ColourMode, scale: ColourScale): 
   const value = (mode === 'year' ? site.last_year : site.max_depth_m) ?? scale.min;
   const span = scale.max - scale.min || 1;
   const t = Math.min(1, Math.max(0, (value - scale.min) / span));
-  if (mode === 'year') return `hsl(${200 + 0 * t} ${25 + 60 * t}% ${40 + 25 * t}%)`;
-  return `hsl(${196 - 60 * t} 78% ${68 - 36 * t}%)`;
+  return rampColour(mode === 'year' ? YEAR_RAMP : DEPTH_RAMP, t);
 }
 
 export function barHeights<T>(items: T[], value: (item: T) => number, max = 100): number[] {

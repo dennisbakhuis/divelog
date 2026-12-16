@@ -233,6 +233,8 @@
   .muted {
     color: var(--dl-color-text-muted);
     font-size: var(--dl-text-small);
+    max-inline-size: var(--dl-measure);
+    text-wrap: pretty;
   }
   .facts {
     font-size: var(--dl-text-label);

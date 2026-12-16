@@ -195,6 +195,11 @@
 :where(.divelog) .dl-prose ul,
 :where(.divelog) .dl-prose ol {
   margin: 0 0 1.2em;
+  max-inline-size: var(--dl-measure);
+}
+:where(.divelog) .dl-prose p,
+:where(.divelog) .dl-prose li {
+  text-wrap: pretty;
 }
 :where(.divelog) .dl-prose li {
   margin-bottom: 0.35em;
@@ -261,20 +266,32 @@
  */
 
 .divelog .dl-admin-body h1 {
-  font-size: var(--dl-text-3xl);
+  font-size: var(--dl-text-h3);
   margin-bottom: 18px;
 }
 .divelog .dl-admin-body input,
 .divelog .dl-admin-body select,
 .divelog .dl-admin-body textarea {
   font: inherit;
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
   color: var(--dl-color-text);
-  background: var(--dl-color-surface);
+  background: var(--dl-color-bg-elevated);
   border: 1px solid var(--dl-color-border-control);
   border-radius: var(--dl-radius-sm);
   padding: var(--dl-space-2) 10px;
   width: 100%;
+}
+.divelog
+  .dl-admin-body
+  input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file']),
+.divelog .dl-admin-body select {
+  min-height: var(--dl-tap-min);
+}
+.divelog .dl-admin-body input:focus-visible,
+.divelog .dl-admin-body select:focus-visible,
+.divelog .dl-admin-body textarea:focus-visible {
+  outline: 2px solid var(--dl-color-focus-ring);
+  outline-offset: 2px;
 }
 .divelog .dl-admin-body input[type='checkbox'],
 .divelog .dl-admin-body input[type='radio'],
@@ -285,13 +302,13 @@
 .divelog .dl-admin-body input[aria-invalid='true'],
 .divelog .dl-admin-body select[aria-invalid='true'],
 .divelog .dl-admin-body textarea[aria-invalid='true'] {
-  border-color: var(--dl-color-danger);
+  border-color: var(--dl-color-error);
 }
 .divelog .dl-admin-body label {
   display: flex;
   flex-direction: column;
   gap: var(--dl-space-1);
-  font-size: var(--dl-text-md);
+  font-size: var(--dl-text-label);
   color: var(--dl-color-text-muted);
 }
 .divelog .dl-admin-body .field-row {
@@ -301,12 +318,12 @@
 }
 .divelog .dl-admin-body .error {
   color: var(--dl-color-error);
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
 }
 .divelog .dl-admin-body table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
 }
 .divelog .dl-admin-body th,
 .divelog .dl-admin-body td {
@@ -336,9 +353,9 @@
 :where(.divelog) .dl-select,
 :where(.divelog) .dl-textarea {
   font: inherit;
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
   color: var(--dl-color-text);
-  background: var(--dl-color-surface);
+  background: var(--dl-color-bg-elevated);
   border: 1px solid var(--dl-color-border-control);
   border-radius: var(--dl-radius-sm);
   padding: var(--dl-space-2) 10px;
@@ -372,6 +389,13 @@
   cursor: not-allowed;
 }
 
+:where(.divelog) :is(p, li, dd) {
+  text-wrap: pretty;
+}
+:where(.divelog) .nowrap {
+  white-space: nowrap;
+}
+
 :where(.divelog) .dl-skip-link {
   position: absolute;
   left: var(--dl-space-3);
@@ -382,7 +406,7 @@
   background: var(--dl-color-button-bg);
   color: var(--dl-color-button-text);
   font-family: var(--dl-font-display);
-  font-size: var(--dl-text-base);
+  font-size: var(--dl-text-small);
   font-weight: 600;
   text-decoration: none;
   transform: translateY(-200%);

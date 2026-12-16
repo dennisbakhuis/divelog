@@ -113,7 +113,8 @@
               <a
                 href="https://www.openstreetmap.org/?mlat={site.lat}&mlon={site.lon}#map=15/{site.lat}/{site.lon}"
                 target="_blank"
-                rel="noopener">{site.lat.toFixed(4)}, {site.lon.toFixed(4)}</a
+                rel="noopener"
+                class="nowrap">{site.lat.toFixed(4)}, {site.lon.toFixed(4)}</a
               >
             </dd>
           </div>
@@ -129,7 +130,7 @@
             <dd class="small">
               {site.access.note ?? ''}
               {#if site.access.lat !== null && site.access.lon !== null}
-                <span class="faint"
+                <span class="faint nowrap"
                   >({site.access.lat.toFixed(4)}, {site.access.lon.toFixed(4)})</span
                 >
               {/if}
@@ -726,6 +727,8 @@
   .muted {
     color: var(--dl-color-text-muted);
     font-size: var(--dl-text-small);
+    max-inline-size: var(--dl-measure);
+    text-wrap: pretty;
   }
   .private {
     border-top: var(--dl-rule-hair) dashed var(--dl-color-accent2);

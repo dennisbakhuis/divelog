@@ -190,7 +190,13 @@
 </script>
 
 {#snippet lockChip(key: keyof SiteFormState)}
-  {#if isLocked(key)}<span class="chip lock"><span aria-hidden="true">🔒</span> commons</span>
+  {#if isLocked(key)}<span class="chip lock"
+      ><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
+        ><rect x="2.5" y="5.5" width="7" height="5" /><path
+          d="M4 5.5 V4 a2 2 0 0 1 4 0 V5.5"
+        /></svg
+      > commons</span
+    >
   {:else if yours.has(key)}<span class="chip yours">yours</span>{/if}
 {/snippet}
 
@@ -220,10 +226,15 @@
   {#if site.origin === 'commons' && locked.size}
     <div class="notice" id={lockNote}>
       <p>
-        <span aria-hidden="true">🔒</span> This site comes from the shared commons. The fields
-        marked <strong>commons</strong> belong to the shared record; what you change here (notes, prices,
-        aliases, summary, maps and photos) is kept as your own overlay. To change the record itself, fork
-        it: you get a full personal copy that shadows the commons record.
+        <svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
+          ><rect x="2.5" y="5.5" width="7" height="5" /><path
+            d="M4 5.5 V4 a2 2 0 0 1 4 0 V5.5"
+          /></svg
+        >
+        This site comes from the shared commons. The fields marked <strong>commons</strong> belong to
+        the shared record; what you change here (notes, prices, aliases, summary, maps and photos) is
+        kept as your own overlay. To change the record itself, fork it: you get a full personal copy that
+        shadows the commons record.
       </p>
       <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={startFork}
         >Fork to edit</button
@@ -611,6 +622,16 @@
     font-style: italic;
     font-weight: 400;
     color: var(--dl-color-text-muted);
+  }
+  .icon {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    vertical-align: -1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
   }
   .chip.yours {
     color: var(--dl-color-text);

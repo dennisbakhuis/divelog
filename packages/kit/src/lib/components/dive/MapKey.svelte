@@ -1,6 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { TYPE_LEGEND, type ColourMode, type ColourScale } from '$lib/core/dive/stats-view';
+  import {
+    DEPTH_RAMP,
+    TYPE_LEGEND,
+    YEAR_RAMP,
+    rampGradient,
+    type ColourMode,
+    type ColourScale,
+  } from '$lib/core/dive/stats-view';
   import { NOT_DIVED } from '$lib/core/dive/sites-filter';
 
   let {
@@ -24,9 +31,9 @@
       <span><i style="background: {entry.colour}"></i> {entry.label}</span>
     {/each}
   {:else}
-    <span class="ramp" class:depth={colour === 'depth'}>
+    <span class="ramp">
       <em class="dl-num">{colour === 'year' ? scale.min : '0 m'}</em>
-      <i></i>
+      <i style:background={rampGradient(colour === 'depth' ? DEPTH_RAMP : YEAR_RAMP)}></i>
       <em class="dl-num">{colour === 'year' ? scale.max : `${Math.round(scale.max)} m`}</em>
     </span>
   {/if}
@@ -69,10 +76,6 @@
     height: 8px;
     border-radius: var(--dl-radius-sm);
     margin: 0;
-    background: linear-gradient(90deg, hsl(200 25% 40%), hsl(200 85% 65%));
-  }
-  .ramp.depth i {
-    background: linear-gradient(90deg, hsl(196 78% 68%), hsl(136 78% 32%));
   }
   .hint {
     margin-left: auto;

@@ -30,7 +30,10 @@
     class={compact ? 'owner-link' : 'dl-btn dl-btn-ghost dl-btn-sm'}
     href={edit.href}
     target={edit.external ? '_blank' : undefined}
-    rel={edit.external ? 'noopener' : undefined}>✎ {edit.label}</a
+    rel={edit.external ? 'noopener' : undefined}
+    ><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
+      ><path d="M2 10 L2.5 7.5 L8 2 L10 4 L4.5 9.5 Z M7 3 L9 5" /></svg
+    >{edit.label}</a
   >
   {#each actions as action (action.href)}
     <a
@@ -70,6 +73,17 @@
     padding: 0;
     border: none;
     border-radius: 0;
+  }
+  .icon {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
   }
   .owner-link {
     display: inline-flex;

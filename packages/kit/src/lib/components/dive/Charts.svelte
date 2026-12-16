@@ -47,6 +47,7 @@
     return Math.round((value / Math.max(max, 1)) * 100);
   }
 
+  const currentYear = new Date().getFullYear();
   const years = $derived(yearBars(dives, selected));
   const yearMax = $derived(Math.max(...years.map((y) => y.total), 1));
 
@@ -129,6 +130,7 @@
           class="bar-col"
           class:active={yearActive(filter, year.year)}
           class:empty={narrowed && !year.selected}
+          class:current={year.year === currentYear}
           style="--i: {i}"
           aria-pressed={yearActive(filter, year.year)}
           onclick={() => onChange(toggleYear(filter, year.year))}
@@ -596,6 +598,12 @@
   }
   .bar-col.active .bar:not(.ghost) {
     background: var(--dl-color-accent2);
+  }
+  .bar-col.current .bar:not(.ghost) {
+    box-shadow: inset 0 2px 0 var(--dl-color-accent2);
+  }
+  .bar-col.current .bar-label {
+    box-shadow: 0 2px 0 var(--dl-color-accent2);
   }
   .bar-col.active .bar-label,
   .bar-col:hover .bar-label {

@@ -61,7 +61,11 @@
 <div class="tile">
   <div class="tile-head">
     <span class="tile-title">{title}</span>
-    <a class="tile-link" href={urls.log()}>Open the log →</a>
+    <a class="tile-link" href={urls.log()}
+      >Open the log<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"
+        ><path d="M2 6 H10 M7 3 L10 6 L7 9" /></svg
+      ></a
+    >
   </div>
   {#if blurb}
     <p class="tile-blurb">{blurb}</p>
@@ -156,6 +160,19 @@
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
     text-decoration: none;
+  }
+  .tile-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .arrow {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
   }
   .tile-link::after {
     content: '';

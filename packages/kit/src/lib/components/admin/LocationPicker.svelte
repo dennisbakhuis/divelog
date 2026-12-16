@@ -13,6 +13,7 @@
   import {
     absoluteTilesBase,
     archiveForTile,
+    chartPalette,
     PICKER_DETAIL_PROTOCOL,
     pickerStyle,
     startZoom,
@@ -297,12 +298,6 @@
     }
   }
 
-  function cssColour(name: string, fallback: string): string {
-    if (!container) return fallback;
-    const v = getComputedStyle(container).getPropertyValue(name).trim();
-    return v || fallback;
-  }
-
   onMount(() => {
     if (!webglAvailable()) {
       mapState = 'off';
@@ -341,16 +336,15 @@
           );
         });
       }
+      const computed = getComputedStyle(container);
+      const palette = chartPalette((token) => computed.getPropertyValue(token).trim());
       const style = pickerStyle({
         base,
         index,
         layers: basemaps?.layers ?? null,
         outline: { type: 'FeatureCollection', features: countries.map((c) => c.feature) },
-        colours: {
-          water: cssColour('--dl-color-bg', '#13415e'),
-          land: cssColour('--dl-color-surface-2', '#1c6089'),
-          border: cssColour('--dl-color-border-strong', '#5590b6'),
-        },
+        palette,
+        colours: { water: palette.water, land: palette.land, border: palette.rule },
       });
       const start = value ?? near;
       const instance = new maplibre.Map({

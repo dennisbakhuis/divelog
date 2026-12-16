@@ -56,7 +56,7 @@ test('an unknown sign token on a public dive is still the dive page', async ({ p
 
 test('the home page shows the dive tile', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Open the log →')).toBeVisible();
+  await expect(page.getByText('Open the log')).toBeVisible();
   const dives = page.locator('.tile dd').first();
   await expect(dives.locator('.dl-visually-hidden')).toHaveText(String(DIVE_NUMBERS.length));
   await expect(dives.locator('[aria-hidden="true"]')).toHaveText(String(DIVE_NUMBERS.length));

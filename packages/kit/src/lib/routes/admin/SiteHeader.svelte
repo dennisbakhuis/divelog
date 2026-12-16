@@ -180,7 +180,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--dl-space-2) var(--dl-space-3);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
   .pin-row.stale {
@@ -188,7 +188,7 @@
   }
   .hint {
     margin: 0;
-    font-size: var(--dl-text-sm);
+    font-size: var(--dl-text-micro);
     color: var(--dl-color-text-faint);
   }
   @media (max-width: 560px) {

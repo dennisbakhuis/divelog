@@ -276,13 +276,13 @@
     font-size: var(--dl-text-label);
     margin: 0;
   }
-  /* Notes and provenance read as prose: a measure, not the full map width. */
   .panel :global(.dl-attribution),
   .prose {
-    max-width: 70ch;
+    max-width: var(--dl-measure);
   }
   .prose {
     font-size: var(--dl-text-small);
     line-height: 1.55;
+    text-wrap: pretty;
   }
 </style>

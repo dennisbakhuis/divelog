@@ -85,6 +85,7 @@
 
   const title = $derived(dive.title || dive.site?.name || `Dive #${dive.number}`);
   const titleIsSite = $derived(!!dive.site && title === dive.site.name);
+  const tagNotes = $derived(dive.tags.flatMap((tag) => glossaryEntry(tag) ?? []));
   const showTypesRaw = $derived(!typesRawAddsNothing(dive.types_raw, dive.tags));
 
   const photoSrc = (a: Attachment, ...names: string[]) =>
@@ -267,9 +268,10 @@
     {/if}
     <h1>{title}</h1>
     <p class="meta">
-      Dive #{dive.number} · {formatLongDate(dive.date)}{dive.time_in
-        ? ` · ${formatTime(dive.time_in)}${dive.time_out ? `–${formatTime(dive.time_out)}` : ''}`
-        : ''}
+      Dive #{dive.number} · {formatLongDate(dive.date)}{#if dive.time_in}
+        · <span class="nowrap"
+          >{formatTime(dive.time_in)}{dive.time_out ? `–${formatTime(dive.time_out)}` : ''}</span
+        >{/if}
       {#if dive.visibility !== 'public'}<span class="status">· {dive.visibility}</span>{/if}
     </p>
     {#if dive.site}
@@ -289,17 +291,19 @@
     {/if}
     {#if dive.tags.length || showTypesRaw}
       <p class="tags">
-        {#each dive.tags as tag (tag)}<a
-            class="dl-tag"
-            data-tag={tag}
-            title={glossaryEntry(tag)?.short}
-            href={urls.filter({ tag })}>{tag}</a
+        {#each dive.tags as tag (tag)}<a class="dl-tag" data-tag={tag} href={urls.filter({ tag })}
+            >{tag}</a
           >{/each}
         {#if showTypesRaw}<span class="raw" title="As ticked in the paper log"
             ><span class="dl-visually-hidden">As ticked in the paper log:</span>
             {dive.types_raw}</span
           >{/if}
       </p>
+      {#if tagNotes.length}
+        <ul class="tag-notes">
+          {#each tagNotes as note (note.id)}<li>{note.short}</li>{/each}
+        </ul>
+      {/if}
     {/if}
   </header>
 
@@ -623,6 +627,8 @@
   }
   .map-note {
     margin: 10px 0 0;
+    max-inline-size: var(--dl-measure);
+    text-wrap: pretty;
   }
   .way-key {
     display: flex;
@@ -638,20 +644,24 @@
     height: 0;
     margin-right: 6px;
     vertical-align: middle;
-    border-top: 3px solid #ef4444;
+    border-top: 3px solid var(--dl-color-accent2);
   }
   .way-key .out::before {
-    border-top-color: #22c55e;
+    border-top-color: var(--dl-color-accent);
   }
   .way-key .both::before {
     border-top-style: dashed;
-    border-top-color: #22c55e;
-    background: #ef4444;
+    border-top-color: var(--dl-color-accent);
+    background: var(--dl-color-accent2);
     height: 3px;
     box-sizing: border-box;
   }
+  .pin-list li {
+    text-wrap: pretty;
+  }
   .pin-list {
     margin: 8px 0 0;
+    max-inline-size: var(--dl-measure);
     padding-left: 22px;
     color: var(--dl-color-text-muted);
     font-size: var(--dl-text-small);
@@ -751,6 +761,13 @@
   }
   .tags .dl-tag {
     text-decoration: none;
+  }
+  .tag-notes {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
   }
   .raw {
     font-size: var(--dl-text-label);

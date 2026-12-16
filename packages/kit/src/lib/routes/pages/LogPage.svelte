@@ -23,6 +23,7 @@
   import type { Snapshot } from '@sveltejs/kit';
   import { getDivelog } from '$lib/core/dive/context';
   import { copyFor } from '$lib/core/dive/config';
+  import Glossary from '$lib/components/dive/Glossary.svelte';
   import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
 
   const { urls, config } = getDivelog();
@@ -76,6 +77,7 @@
 <section class="intro dl-container">
   <h1>Every dive, on the record</h1>
   <p class="lede">{copy.logLede}</p>
+  <p class="words"><a href="#glossary">Dive words</a></p>
   {#if data.owner}
     <OwnerBar
       edit={{ label: 'Edit dives', href: data.editHref }}
@@ -175,6 +177,10 @@
   />
 </section>
 
+<div class="dl-container glossary-end">
+  <Glossary />
+</div>
+
 <style>
   .intro {
     padding-top: 56px;
@@ -188,6 +194,13 @@
     color: var(--dl-color-text-muted);
     font-size: var(--dl-text-lede);
     max-width: 56ch;
+  }
+  .glossary-end {
+    padding-bottom: var(--dl-space-section);
+  }
+  .words {
+    margin: var(--dl-space-3) 0 0;
+    font-size: var(--dl-text-label);
   }
   .explore-section,
   .charts-section,

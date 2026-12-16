@@ -16,9 +16,6 @@
   import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
   import NotDivedBadge from '$lib/components/dive/NotDivedBadge.svelte';
   import SiteMapThumb from '$lib/components/dive/SiteMapThumb.svelte';
-  import type { SiteMapOut } from '$lib/core/dive/sitemap';
-
-  type CardSite = { map?: SiteMapOut | null };
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
@@ -132,7 +129,7 @@
         {/if}
         <ul class="sites">
           {#each region.sites as site (site.slug)}
-            {@const map = (site as CardSite).map ?? null}
+            {@const map = site.map}
             <li data-reveal>
               <a class="site dl-card" class:undived={notDived(site)} href={urls.site(site.slug)}>
                 <span class="thumb">

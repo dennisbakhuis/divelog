@@ -7,10 +7,8 @@
 
   let { stats }: { stats: DiveStats } = $props();
 
-  const HEADLINE = ['Dives', 'Time underwater', 'Countries', 'Sites'];
-
   const { urls } = getDivelog();
-  const headline = $derived(headlineTiles(stats).filter((t) => HEADLINE.includes(t.label)));
+  const headline = $derived(headlineTiles(stats));
   const records = $derived(recordTiles(stats, urls));
   const since = $derived(stats.first_dive ? stats.first_dive.slice(0, 4) : null);
 
