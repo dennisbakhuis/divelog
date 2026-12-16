@@ -76,8 +76,10 @@
   const rhythm = $derived(rhythmTiles(selected, today()));
 
   // The cumulative curve: the whole log as a faint ghost, the selection solid.
-  const W = 340;
-  const H = 150;
+  let plotWidth = $state(340);
+  let plotHeight = $state(150);
+  const W = $derived(Math.max(plotWidth, 200));
+  const H = $derived(Math.max(plotHeight, 150));
   const PAD = { l: 36, r: 40, t: 14, b: 20 };
   const cumulative = $derived(cumulativeHours(years));
   const cumMax = $derived(Math.max(cumulative[cumulative.length - 1]?.hours ?? 0, 1));
@@ -151,7 +153,11 @@
               ></span>{/if}
             <span class="bar" style="height: {pct(year.selected, yearMax)}%"></span>
           </span>
-          <span class="bar-label dl-num" aria-hidden="true">{String(year.year).slice(2)}</span>
+          <span
+            class="bar-label dl-num"
+            class:minor={(years.length - 1 - i) % 2 === 1}
+            aria-hidden="true">{String(year.year).slice(2)}</span
+          >
         </button>
       {/each}
     </div>
@@ -160,44 +166,49 @@
   <div class="chart dl-card" use:inView>
     <h3>Hours underwater, cumulative</h3>
     {#if cumulative.length > 1}
-      <svg
-        viewBox="0 0 {W} {H}"
-        class="area-chart"
-        role="img"
-        aria-label="Cumulative bottom time, {Math.round(cumMax)} hours by {endPoint?.year}"
-        onpointermove={probe}
-        onpointerdown={probe}
-        onpointerleave={() => (hovered = null)}
-      >
-        {#each grid as hours (hours)}
-          <line x1={PAD.l} x2={W - PAD.r} y1={cy(hours)} y2={cy(hours)} class="grid" />
-          <text x={PAD.l - 6} y={cy(hours) + 3} text-anchor="end" class="axis dl-num"
-            >{hours} h</text
-          >
-        {/each}
-        <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} class="grid base" />
-        {#if narrowed}
-          <path d={ghostPath.area} class="cum-area ghost" />
-          <path d={ghostPath.line} class="cum-line ghost" />
-        {/if}
-        <path d={solidPath.area} class="cum-area" />
-        <path d={solidPath.line} class="cum-line" pathLength="1" />
-        {#each axis as year (year)}
-          <text x={cx(year - cumulative[0].year)} y={H - 6} text-anchor="middle" class="axis dl-num"
-            >{year}</text
-          >
-        {/each}
-        {#if readout}
-          {@const i = cumulative.indexOf(readout)}
-          <line x1={cx(i)} x2={cx(i)} y1={PAD.t} y2={H - PAD.b} class="cursor" />
-          <circle cx={cx(i)} cy={cy(readout.selectedHours)} r="3.5" class="dot" />
-        {/if}
-        {#if endPoint}
-          <text x={W - PAD.r + 6} y={cy(endPoint.selectedHours) + 3} class="end dl-num"
-            >{Math.round(endPoint.selectedHours)} h</text
-          >
-        {/if}
-      </svg>
+      <div class="plot" bind:clientWidth={plotWidth} bind:clientHeight={plotHeight}>
+        <svg
+          viewBox="0 0 {W} {H}"
+          class="area-chart"
+          role="img"
+          aria-label="Cumulative bottom time, {Math.round(cumMax)} hours by {endPoint?.year}"
+          onpointermove={probe}
+          onpointerdown={probe}
+          onpointerleave={() => (hovered = null)}
+        >
+          {#each grid as hours (hours)}
+            <line x1={PAD.l} x2={W - PAD.r} y1={cy(hours)} y2={cy(hours)} class="grid" />
+            <text x={PAD.l - 6} y={cy(hours) + 3} text-anchor="end" class="axis dl-num"
+              >{hours} h</text
+            >
+          {/each}
+          <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} class="grid base" />
+          {#if narrowed}
+            <path d={ghostPath.area} class="cum-area ghost" />
+            <path d={ghostPath.line} class="cum-line ghost" />
+          {/if}
+          <path d={solidPath.area} class="cum-area" />
+          <path d={solidPath.line} class="cum-line" pathLength="1" />
+          {#each axis as year (year)}
+            <text
+              x={cx(year - cumulative[0].year)}
+              y={H - 6}
+              text-anchor="middle"
+              class="axis dl-num">{year}</text
+            >
+          {/each}
+          {#if readout}
+            {@const i = cumulative.indexOf(readout)}
+            <line x1={cx(i)} x2={cx(i)} y1={PAD.t} y2={H - PAD.b} class="cursor" />
+            <circle cx={cx(i)} cy={cy(readout.selectedHours)} r="3.5" class="dot" />
+          {/if}
+          {#if endPoint}
+            <text x={W - PAD.r + 6} y={cy(endPoint.selectedHours) + 3} class="end dl-num"
+              >{Math.round(endPoint.selectedHours)} h</text
+            >
+          {/if}
+        </svg>
+      </div>
       {#if readout}
         <p class="readout dl-num">
           <span class="year">{readout.year}</span>
@@ -469,7 +480,7 @@
   .charts {
     display: grid;
     gap: 16px;
-    align-items: start;
+    align-items: stretch;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .chart {
@@ -477,6 +488,8 @@
     min-width: 0;
     padding: 20px;
     background: var(--dl-color-bg-elevated);
+    display: flex;
+    flex-direction: column;
   }
   .chart:last-child:nth-child(3n + 1) {
     grid-column: span 6;
@@ -547,7 +560,8 @@
     display: grid;
     grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     gap: 6px;
-    height: 160px;
+    flex: 1;
+    min-height: 160px;
     align-items: end;
   }
   .bar-col {
@@ -640,11 +654,31 @@
     white-space: nowrap;
     transition: color 0.15s ease;
   }
+  /* Two-digit years need ~18px a column; below that, label every second year counted back
+     from the latest, keeping the label of a picked year. */
+  .charts > .chart:first-child .bars {
+    container-type: inline-size;
+  }
+  @container (max-width: 560px) {
+    .bar-label.minor {
+      visibility: hidden;
+    }
+    .bar-col.active .bar-label.minor {
+      visibility: visible;
+    }
+  }
 
   /* The cumulative curve */
+  .plot {
+    position: relative;
+    flex: 1;
+    min-height: 150px;
+  }
   .area-chart {
+    position: absolute;
+    inset: 0;
     width: 100%;
-    height: auto;
+    height: 100%;
     display: block;
     touch-action: pan-y;
   }
@@ -708,7 +742,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    margin: 10px 0 0;
+    margin: auto 0 0;
+    padding-top: 10px;
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
   }
@@ -849,7 +884,8 @@
     transform: scale(0);
   }
   .words {
-    margin: 14px 0 0;
+    margin: auto 0 0;
+    padding-top: 14px;
     font-size: var(--dl-text-label);
   }
   .words a {

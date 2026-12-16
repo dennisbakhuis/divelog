@@ -9,7 +9,7 @@
   border-top-color: var(--dl-color-border);
 }
 .ml .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
-  filter: invert(0.85);
+  filter: brightness(0) invert(1);
 }
 .ml .maplibregl-ctrl-scale {
   background: transparent;
@@ -28,7 +28,7 @@
   color: var(--dl-color-text-muted);
 }
 .ml .maplibregl-ctrl-attrib-button {
-  filter: invert(0.85);
+  filter: brightness(0) invert(1);
 }
 .ml .maplibregl-cooperative-gesture-screen {
   background: color-mix(in srgb, var(--dl-color-bg) 80%, transparent);

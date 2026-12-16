@@ -686,6 +686,7 @@
       <button type="button" class="chip" onclick={flyHome}
         >{fit ? 'Whole trip' : 'Whole world'}</button
       >
+      {#if targets.length}<span class="chips-divider" aria-hidden="true"></span>{/if}
       {#each targets as target (target.code)}
         <button type="button" class="chip" onclick={() => flyTo(target.bounds)}>
           {target.label} <span class="dl-num">{target.dives}</span>
@@ -736,7 +737,13 @@
     overflow: hidden;
     border-radius: var(--dl-radius);
     border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
-    background: var(--dl-color-bg);
+    background:
+      radial-gradient(
+        ellipse 55% 75% at 50% 50%,
+        color-mix(in srgb, var(--dl-color-abyss) 82%, var(--dl-color-bg)),
+        var(--dl-color-abyss)
+      ),
+      var(--dl-color-abyss);
   }
   @media (max-width: 640px) {
     .stage {
@@ -758,6 +765,12 @@
   }
   .ready .canvas {
     opacity: 1;
+  }
+  .canvas:fullscreen {
+    background: var(--dl-color-abyss);
+  }
+  .canvas:-webkit-full-screen {
+    background: var(--dl-color-abyss);
   }
   .canvas :global(.maplibregl-canvas) {
     outline: none;
@@ -820,7 +833,19 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 14px 8px 2px;
+    padding: 14px 0 2px;
+    align-items: center;
+  }
+  .chips-divider {
+    align-self: stretch;
+    width: var(--dl-rule-hair);
+    margin: 2px 4px;
+    background: var(--dl-color-border-strong);
+  }
+  @media (max-width: 640px) {
+    .chips-divider {
+      display: none;
+    }
   }
   .chip {
     display: inline-flex;

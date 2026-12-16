@@ -240,13 +240,11 @@
   {/each}
   {#if shown < dives.length}
     <div class="more">
-      <button type="button" class="dl-btn dl-btn-ghost" onclick={() => (shown += pageSize * 2)}
+      <button type="button" class="dl-btn dl-btn-solid" onclick={() => (shown += pageSize * 2)}
         >Show more <span class="dl-num">({dives.length - shown} left)</span></button
       >
-      <button
-        type="button"
-        class="dl-btn dl-btn-ghost dl-btn-sm"
-        onclick={() => (shown = dives.length)}>Show all</button
+      <button type="button" class="dl-btn dl-btn-ghost" onclick={() => (shown = dives.length)}
+        >Show all</button
       >
     </div>
   {/if}
@@ -433,7 +431,7 @@
   }
   .numbers {
     display: grid;
-    grid-template-columns: auto 64px 64px auto 14px;
+    grid-template-columns: 92px 64px 64px 52px 14px;
     gap: 18px;
     font-size: var(--dl-text-small);
     text-align: right;

@@ -47,7 +47,6 @@
         </div>
       {/each}
     </dl>
-    {#if since}<p class="since">Diving since <span class="dl-num">{since}</span></p>{/if}
     <ul class="records">
       {#each records as tile (tile.label)}
         <li data-reveal>
@@ -58,6 +57,12 @@
           </a>
         </li>
       {/each}
+      {#if since}
+        <li class="since" data-reveal>
+          <span class="k">Diving since</span>
+          <span class="v dl-num">{since}</span>
+        </li>
+      {/if}
     </ul>
   </div>
 </section>
@@ -115,18 +120,37 @@
     color: var(--dl-color-text-muted);
     margin-top: 2px;
   }
-  .since {
-    margin: 12px 0 0;
-    font-size: var(--dl-text-label);
-    color: var(--dl-color-text-muted);
-  }
   .records {
     list-style: none;
-    margin: 28px 0 0;
-    padding: 0;
+    margin: 24px 0 0;
+    padding: 0 var(--dl-rule-ink);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 20px;
+  }
+  .records li {
+    min-width: 0;
+    padding: 0 18px;
+  }
+  .since {
     display: flex;
-    flex-wrap: wrap;
-    gap: 12px 40px;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--dl-color-text-muted);
+  }
+  .since .k {
+    font-size: var(--dl-text-label);
+  }
+  .since .v {
+    font-size: var(--dl-text-h3);
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--dl-color-text);
+  }
+  @media (max-width: 640px) {
+    .records {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .record {
     display: flex;
