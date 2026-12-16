@@ -9,6 +9,7 @@ import {
   absoluteTilesBase,
   archiveFor,
   siteFlavor,
+  type ChartPalette,
   type TileIndex,
 } from '$lib/core/map/locator.js';
 import { mapWorkerUrl } from '$lib/components/map-worker.js';
@@ -27,6 +28,7 @@ export async function renderLocatorImage(
   frame: LocatorFrame,
   tiles: TileSource,
   timeoutMs = 20000,
+  palette?: ChartPalette,
 ): Promise<LocatorImage> {
   const response = await fetch(tiles.indexUrl, { cache: 'no-cache' }).catch(() => null);
   const index = response?.ok ? ((await response.json()) as TileIndex) : null;
@@ -66,7 +68,9 @@ export async function renderLocatorImage(
       sources: {
         protomaps: { type: 'vector', url: `pmtiles://${base}/${archive.file}` },
       },
-      layers: layers('protomaps', siteFlavor(), { lang: 'en' }).filter((l) => l.type !== 'symbol'),
+      layers: layers('protomaps', siteFlavor(palette), { lang: 'en' }).filter(
+        (l) => l.type !== 'symbol',
+      ),
     },
     center: [frame.center.lon, frame.center.lat],
     // MapLibre's zoom 0 is a 512 px world, one level deeper than the 256 px tiles the frame's

@@ -7,23 +7,63 @@
     type DiveMapAnnotation,
     type MapNode,
     type MapPoint,
-    type SiteMapOut,
+    type SiteMap,
   } from '$lib/core/dive/sitemap';
+  import type { MapThumb } from '$lib/core/map/thumb';
 
   let {
-    map,
+    map: source,
     annotation = null,
   }: {
-    /** The drawn map to render as a static thumbnail. */
-    map: SiteMapOut;
-    /** A dive's route to highlight, if any. */
+    /** The drawn map to render as a static thumbnail, or its light outline from `mapThumb`. */
+    map: SiteMap | MapThumb;
+    /** A dive's route to highlight, if any; needs the full map. */
     annotation?: DiveMapAnnotation | null;
   } = $props();
+
+  const EMPTY: SiteMap = {
+    version: 3,
+    kind: 'sitemap',
+    title: '',
+    north: 0,
+    nodes: [],
+    edges: [],
+    areas: [],
+    lines: [],
+    notes: '',
+    origin: null,
+    underlay: null,
+    to_scale: false,
+  };
+  const outline = $derived('nodes' in source ? null : source);
+  const LAYERS = [
+    ['water', 'area water'],
+    ['green', 'area green'],
+    ['ground', 'area'],
+    ['shore', 'shape'],
+    ['contour', 'shape depth'],
+    ['dashed', 'shape path'],
+    ['edges', 'edge'],
+    ['jumps', 'edge jump'],
+    ['objects', 'dots object'],
+    ['entries', 'dots entrance'],
+  ] as const;
+  // The outline's layers in paint order, one path each.
+  const layers = $derived(
+    outline
+      ? LAYERS.flatMap(([key, cls]) => (outline[key] ? [[cls, outline[key]] as const] : []))
+      : [],
+  );
+  const map = $derived('nodes' in source ? source : EMPTY);
 
   const extent = $derived(mapBounds(map, 0));
   const size = $derived(Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY, 1));
   const box = $derived(mapBounds(map, Math.max(4, size * 0.08)));
-  const viewBox = $derived(`${box.minX} ${box.minY} ${box.maxX - box.minX} ${box.maxY - box.minY}`);
+  const viewBox = $derived(
+    outline
+      ? `0 0 ${outline.w} ${outline.h}`
+      : `${box.minX} ${box.minY} ${box.maxX - box.minX} ${box.maxY - box.minY}`,
+  );
 
   const edges = $derived(
     map.edges.flatMap((edge) => {
@@ -60,6 +100,7 @@
 </script>
 
 <svg class="thumb" {viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  {#each layers as [cls, d] (cls)}<path class={cls} {d} />{/each}
   <g class="areas">
     {#each map.areas as area (area.id)}
       <polygon class="area {area.kind}" points={points(area.points)} />
@@ -98,8 +139,8 @@
 </svg>
 
 <style>
+  /* Chart colours: survey lines in the action blue, the way in and the dive in the "you are here" ink. */
   .thumb {
-    --way-in: #ef4444;
     width: 100%;
     height: 100%;
     display: block;
@@ -111,32 +152,37 @@
     stroke: none;
   }
   .area.depth,
-  .area.shallows {
-    fill: color-mix(in srgb, var(--dl-color-accent) 12%, transparent);
+  .area.shallows,
+  .area.water {
+    fill: color-mix(in srgb, var(--dl-color-accent) 14%, transparent);
   }
   .area.coral,
-  .area.reeds {
-    fill: color-mix(in srgb, var(--dl-color-success) 16%, transparent);
+  .area.reeds,
+  .area.green {
+    fill: color-mix(in srgb, var(--dl-color-success) 18%, transparent);
   }
   .shape {
     fill: none;
-    stroke: color-mix(in srgb, currentColor 55%, transparent);
+    stroke: color-mix(in srgb, currentColor 70%, transparent);
     stroke-width: 1px;
     stroke-linejoin: round;
+    stroke-linecap: round;
     vector-effect: non-scaling-stroke;
   }
   .shape.depth {
-    stroke: color-mix(in srgb, var(--dl-color-accent) 45%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-accent) 50%, transparent);
   }
   .shape.path,
   .shape.wall {
-    stroke: color-mix(in srgb, var(--dl-color-warm) 60%, transparent);
-    stroke-dasharray: 4 3;
+    stroke: currentColor;
+    stroke-dasharray: 3 3;
   }
   .edge {
-    stroke: currentColor;
+    fill: none;
+    stroke: var(--dl-color-accent);
     stroke-width: 1.25px;
     stroke-linecap: round;
+    stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .edge.jump,
@@ -147,12 +193,25 @@
     stroke-dasharray: 1 3;
     opacity: 0.6;
   }
+  .dots {
+    fill: none;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .dots.object {
+    stroke: var(--dl-color-text);
+    stroke-width: 3px;
+  }
+  .dots.entrance {
+    stroke: var(--dl-color-accent2);
+    stroke-width: 6px;
+  }
   .entrance {
-    fill: var(--dl-color-accent);
+    fill: var(--dl-color-accent2);
   }
   .dive-route {
     fill: none;
-    stroke: var(--way-in);
+    stroke: var(--dl-color-accent2);
     stroke-width: 2.5px;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -160,7 +219,7 @@
   }
   .turn {
     fill: none;
-    stroke: var(--dl-color-warm);
+    stroke: var(--dl-color-accent2);
     stroke-width: 1.5px;
     vector-effect: non-scaling-stroke;
   }

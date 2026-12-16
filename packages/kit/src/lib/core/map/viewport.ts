@@ -125,3 +125,34 @@ export function pinch(m: View, from: [Point, Point], to: [Point, Point]): View {
   if (d0 > 0) next = zoomAt(next, c1, d1 / d0);
   return rotateAt(next, c1, ((a1 - a0) * 180) / Math.PI);
 }
+
+type Box = { minX: number; minY: number; maxX: number; maxY: number };
+
+/**
+ * The view that frames `target` inside `frame` (both in the same units), centred and as large as
+ * fits, but never smaller than the identity and never past `maxZoom`.
+ */
+export function fitView(frame: Box, target: Box, maxZoom = MAX_ZOOM): View {
+  const tw = Math.max(target.maxX - target.minX, 1e-9);
+  const th = Math.max(target.maxY - target.minY, 1e-9);
+  const fw = frame.maxX - frame.minX;
+  const fh = frame.maxY - frame.minY;
+  const s = Math.min(maxZoom, Math.max(1, Math.min(fw / tw, fh / th)));
+  const cx = (target.minX + target.maxX) / 2;
+  const cy = (target.minY + target.maxY) / 2;
+  const fx = (frame.minX + frame.maxX) / 2;
+  const fy = (frame.minY + frame.maxY) / 2;
+  return { a: s, b: 0, c: 0, d: s, e: fx - s * cx, f: fy - s * cy };
+}
+
+/** Two views equal to within rounding. */
+export function sameTransform(m: View, n: View): boolean {
+  return (
+    Math.abs(m.a - n.a) < 1e-9 &&
+    Math.abs(m.b - n.b) < 1e-9 &&
+    Math.abs(m.c - n.c) < 1e-9 &&
+    Math.abs(m.d - n.d) < 1e-9 &&
+    Math.abs(m.e - n.e) < 1e-6 &&
+    Math.abs(m.f - n.f) < 1e-6
+  );
+}

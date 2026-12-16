@@ -5,6 +5,7 @@
   import {
     absoluteTilesBase,
     archiveForTile,
+    chartPalette,
     DETAIL_MIN_ZOOM,
     detailMaxZoom,
     siteFlavor,
@@ -317,7 +318,11 @@
         );
       });
       const detailZoom = detailMaxZoom(index);
-      const flavor = siteFlavor();
+      const flavor = siteFlavor(
+        chartPalette((token) =>
+          container ? getComputedStyle(container).getPropertyValue(token).trim() : '',
+        ),
+      );
       const detailLayers =
         detailZoom >= DETAIL_MIN_ZOOM
           ? layers('detail', flavor, { lang: 'en' }).map((layer) => ({
@@ -328,7 +333,7 @@
           : [];
       const bg = resolve('var(--dl-color-bg)');
       const accent = resolve('var(--dl-color-accent)');
-      const warm = resolve('var(--dl-color-warm)');
+      const here = resolve('var(--dl-color-accent2)');
       const text = resolve('var(--dl-color-text)');
 
       const instance = new maplibre.Map({
@@ -457,7 +462,7 @@
             'circle-color': ['get', 'fill'],
             'circle-opacity': ['case', ['==', ['get', 'dim'], 1], 0.3, 1],
             'circle-radius': ['get', 'r'],
-            'circle-stroke-color': ['case', ['==', ['get', 'active'], 1], warm, bg],
+            'circle-stroke-color': ['case', ['==', ['get', 'active'], 1], here, bg],
             'circle-stroke-width': ['case', ['==', ['get', 'active'], 1], 2.5, 1.2],
             'circle-stroke-opacity': ['case', ['==', ['get', 'dim'], 1], 0.3, 1],
           },
@@ -471,17 +476,17 @@
             visibility: labels ? 'visible' : 'none',
             'text-field': ['get', 'name'],
             'text-font': ['Noto Sans Regular'],
-            'text-size': 11.5,
+            'text-size': 12,
             'text-max-width': 9,
             'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
-            'text-radial-offset': ['/', ['+', ['get', 'r'], 4], 11.5],
+            'text-radial-offset': ['/', ['+', ['get', 'r'], 4], 12],
             'text-justify': 'auto',
             'text-optional': true,
           },
           paint: {
             'text-color': text,
             'text-halo-color': bg,
-            'text-halo-width': 1.4,
+            'text-halo-width': 1.5,
             'text-opacity': ['case', ['==', ['get', 'dim'], 1], 0.35, 1],
           },
         });
@@ -699,7 +704,9 @@
           onclick={toggleSpin}>Pause rotation</button
         >
       {/if}
-      <button type="button" class="chip" onclick={flyHome}>{fit ? '↺ Trip' : '🌍 World'}</button>
+      <button type="button" class="chip" onclick={flyHome}
+        >{fit ? 'Whole trip' : 'Whole world'}</button
+      >
       {#each targets as target (target.code)}
         <button type="button" class="chip" onclick={() => flyTo(target.bounds)}>
           {target.label} <span class="dl-num">{target.dives}</span>
@@ -749,19 +756,15 @@
     min-height: 420px;
     overflow: hidden;
     border-radius: var(--dl-radius);
-    background:
-      radial-gradient(
-        ellipse 60% 70% at 50% 50%,
-        color-mix(in srgb, var(--dl-color-accent) 12%, transparent),
-        transparent 70%
-      ),
-      var(--dl-color-bg);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    background: var(--dl-color-bg);
   }
   @media (max-width: 640px) {
     .stage {
       aspect-ratio: auto;
       height: 72vh;
       border-radius: 0;
+      border-width: var(--dl-rule-hair) 0;
       margin: 0 calc(-1 * var(--dl-space-page-x, 16px));
     }
   }
@@ -800,9 +803,10 @@
     left: 12px;
     bottom: 28px;
     margin: 0;
-    font-family: var(--dl-font-mono);
-    font-size: 11px;
-    color: var(--dl-color-text-faint);
+    padding: 2px 6px;
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
+    background: color-mix(in srgb, var(--dl-color-bg) 80%, transparent);
     pointer-events: none;
   }
   .tooltip {
@@ -813,7 +817,7 @@
     background: var(--dl-color-surface);
     border: 1px solid var(--dl-color-border-strong);
     box-shadow: var(--dl-shadow-sm);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -831,10 +835,7 @@
   }
   .tooltip .dl-num {
     color: var(--dl-color-text-muted);
-    font-size: 12px;
-  }
-  .tooltip .faint {
-    color: var(--dl-color-text-faint);
+    font-size: var(--dl-text-micro);
   }
   .chips {
     display: flex;
@@ -843,27 +844,38 @@
     padding: 14px 8px 2px;
   }
   .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-strong);
-    border-radius: 999px;
-    padding: 5px 12px;
+    background: none;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
+    padding: 4px 12px;
     cursor: pointer;
     transition:
       border-color 0.15s ease,
       background 0.15s ease;
   }
-  .chip:hover,
+  .chip:hover {
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-link);
+  }
   .chip:focus-visible {
-    border-color: var(--dl-color-accent);
-    background: var(--dl-color-bg-elevated);
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
   }
   .chip .dl-num {
     color: var(--dl-color-text-muted);
-    font-size: 12px;
-    margin-left: 4px;
+    font-size: var(--dl-text-micro);
+    margin-left: 6px;
+  }
+  @media (pointer: coarse) {
+    .chip {
+      min-height: var(--dl-tap-min);
+    }
   }
   .chip.active {
     border-color: var(--dl-color-accent);
@@ -882,11 +894,10 @@
     gap: 10px;
     padding: 14px 16px 12px;
     border-radius: var(--dl-radius);
-    background: color-mix(in srgb, var(--dl-color-bg-elevated) 94%, transparent);
-    border: 1px solid var(--dl-color-border-strong);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
     box-shadow: var(--dl-shadow-md);
-    backdrop-filter: blur(6px);
-    font-size: 13.5px;
+    font-size: var(--dl-text-label);
   }
   .popup:focus {
     outline: none;
@@ -899,8 +910,8 @@
     margin-top: 12px;
   }
   .globe :global(.in-view .dl-disclosure-summary) {
-    font-size: var(--dl-text-md);
-    min-height: 40px;
+    font-size: var(--dl-text-label);
+    min-height: var(--dl-tap-min);
   }
   .in-view-list {
     list-style: none;
@@ -917,10 +928,10 @@
     gap: 6px;
     align-items: baseline;
     width: 100%;
-    min-height: 32px;
+    min-height: 36px;
     padding: 4px 8px;
     font: inherit;
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
     text-align: left;
     color: var(--dl-color-text);
     background: none;
@@ -934,13 +945,13 @@
   }
   .in-view-site .faint {
     margin-left: auto;
-    color: var(--dl-color-text-faint);
-    font-size: var(--dl-text-sm);
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-micro);
   }
   .in-view-none {
     margin: 0;
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-md);
+    font-size: var(--dl-text-label);
   }
   .popup header {
     display: flex;
@@ -949,32 +960,32 @@
     padding-right: 24px;
   }
   .popup header strong {
-    font-size: 15px;
+    font-size: var(--dl-text-small);
   }
   .popup header a {
     color: var(--dl-color-text);
     text-decoration: none;
   }
   .popup header a:hover {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link);
   }
   .popup .faint {
-    color: var(--dl-color-text-faint);
-    font-size: 12px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-micro);
   }
   .popup .stats {
     margin: 0;
     color: var(--dl-color-text-muted);
-    font-size: 12.5px;
+    font-size: var(--dl-text-label);
   }
   .popup .close {
     position: absolute;
-    top: 6px;
-    right: 8px;
-    width: 28px;
-    height: 28px;
+    top: 4px;
+    right: 4px;
+    width: 36px;
+    height: 36px;
     border: 0;
-    border-radius: 50%;
+    border-radius: var(--dl-radius-sm);
     background: transparent;
     color: var(--dl-color-text-muted);
     font-size: 20px;
@@ -1003,11 +1014,11 @@
     color: var(--dl-color-text);
   }
   .dives a:hover .title {
-    color: var(--dl-color-accent);
+    color: var(--dl-color-link);
   }
   .dives .no {
     color: var(--dl-color-text-muted);
-    font-size: 12px;
+    font-size: var(--dl-text-micro);
     grid-row: 1 / -1;
     padding-top: 2px;
   }

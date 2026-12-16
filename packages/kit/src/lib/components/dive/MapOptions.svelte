@@ -73,18 +73,27 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
-    font-family: var(--dl-font-mono);
   }
   .options select {
     font: inherit;
-    font-size: 12.5px;
+    min-height: 36px;
     color: var(--dl-color-text);
-    background: var(--dl-color-surface);
-    border: 1px solid var(--dl-color-border-strong);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius-sm);
     padding: 4px 8px;
+  }
+  .options select:focus-visible {
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
+  }
+  @media (pointer: coarse) {
+    .options select,
+    .switch {
+      min-height: var(--dl-tap-min);
+    }
   }
   .switch {
     cursor: pointer;
@@ -99,9 +108,9 @@
   .knob {
     width: 30px;
     height: 16px;
-    border-radius: 999px;
-    background: var(--dl-color-surface-2);
-    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius-sm);
+    background: var(--dl-color-bg-elevated);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     position: relative;
     transition: background 0.15s ease;
   }
@@ -112,7 +121,7 @@
     left: 2px;
     width: 10px;
     height: 10px;
-    border-radius: 50%;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-text-muted);
     transition:
       transform 0.15s ease,
@@ -127,7 +136,7 @@
     background: var(--dl-color-accent);
   }
   .switch input:focus-visible + .knob {
-    outline: 2px solid var(--dl-color-focus-ring);
-    outline-offset: 2px;
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
   }
 </style>

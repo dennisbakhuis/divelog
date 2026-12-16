@@ -5,6 +5,7 @@
   import {
     absoluteTilesBase,
     archiveFor,
+    chartPalette,
     minZoomFor,
     siteFlavor,
     startZoom,
@@ -79,6 +80,10 @@
       if (workerUrl) maplibre.setWorkerUrl(workerUrl);
       maplibre.addProtocol('pmtiles', new Protocol().tile);
       const base = absoluteTilesBase(urls.tilesBase, location.origin);
+      // Paint cannot read CSS variables: resolve the zone's tokens on the map element.
+      const style = getComputedStyle(container);
+      const read = (token: string) => style.getPropertyValue(token).trim();
+      const palette = chartPalette(read);
       const instance = new maplibre.Map({
         container,
         style: {
@@ -92,7 +97,7 @@
               attribution: index.attribution,
             },
           },
-          layers: layers('protomaps', siteFlavor(), { lang: 'en' }),
+          layers: layers('protomaps', siteFlavor(palette), { lang: 'en' }),
         },
         center: [lon, lat],
         zoom: startZoom(siteType),
@@ -141,7 +146,11 @@
             id: 'access-line',
             type: 'line',
             source: 'access',
-            paint: { 'line-color': '#4cc9f0', 'line-width': 2, 'line-dasharray': [2, 2] },
+            paint: {
+              'line-color': read('--dl-color-accent') || palette.waterInk,
+              'line-width': 2,
+              'line-dasharray': [2, 2],
+            },
           });
         }
         ready = true;
@@ -209,13 +218,14 @@
     max-height: 100%;
   }
 
+  /* The site is where the reader is: the "you are here" mark, ringed in the ground colour. */
   .locator :global(.site-pin) {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--dl-color-warm);
+    background: var(--dl-color-accent2);
     border: 2px solid var(--dl-color-bg);
-    box-shadow: 0 0 0 6px var(--dl-color-warm-soft);
+    outline: var(--dl-rule-ink) solid var(--dl-color-accent2);
   }
   .locator :global(.entry-pin) {
     width: 11px;
@@ -230,7 +240,7 @@
     gap: 5px;
     text-decoration: none;
     color: var(--dl-color-text-muted);
-    font-size: 11px;
+    font-size: var(--dl-text-micro);
     white-space: nowrap;
     transform: translateX(3px);
   }
@@ -245,9 +255,9 @@
   .locator :global(.nearby-pin span) {
     display: none;
     padding: 2px 7px;
-    border-radius: 999px;
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-bg-elevated);
-    border: 1px solid var(--dl-color-border-strong);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
   }
   .locator :global(.nearby-pin:hover),
   .locator :global(.nearby-pin:focus-visible) {

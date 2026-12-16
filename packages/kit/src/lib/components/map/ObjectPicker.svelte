@@ -41,19 +41,21 @@
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    width: 64px;
+    width: 68px;
+    min-height: var(--dl-tap-min);
     padding: 5px 2px;
-    border: 1px solid var(--dl-color-border-control);
-    border-radius: 8px;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius-sm);
     background: var(--dl-color-bg-elevated);
     color: var(--dl-color-text-muted);
-    font-size: var(--dl-text-xs);
-    line-height: 1.1;
+    font-size: var(--dl-text-micro);
+    line-height: 1.15;
     cursor: pointer;
   }
   :global(.dl-object-picker.compact .dl-object-kind) {
-    width: 36px;
+    width: var(--dl-tap-min);
     padding: 4px;
+    justify-content: center;
   }
   :global(.dl-object-picker .dl-object-kind:hover) {
     border-color: var(--dl-color-border-strong);
@@ -62,7 +64,11 @@
   :global(.dl-object-picker .dl-object-kind.selected) {
     border-color: var(--dl-color-accent);
     color: var(--dl-color-text);
-    box-shadow: 0 0 0 1px var(--dl-color-accent);
+    background: var(--dl-color-accent-soft);
+  }
+  :global(.dl-object-picker .dl-object-kind:focus-visible) {
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
   }
   svg {
     width: 28px;

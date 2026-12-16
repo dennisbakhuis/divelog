@@ -5,7 +5,6 @@
     edgeEndpoints,
     edgeKey,
     edgeLength,
-    depthFill,
     mapBounds,
     maxDepth,
     orderedAreas,
@@ -24,7 +23,10 @@
   import {
     IDENTITY,
     angleOf,
+    fitView,
+    invert,
     isIdentity,
+    multiply,
     pan,
     pinch,
     rotateAt,
@@ -36,6 +38,18 @@
     type View,
   } from '$lib/core/map/viewport';
   import { screenAngle, underlayCentre, underlayPoint } from '$lib/core/map/trace';
+  import {
+    PRIORITY,
+    around,
+    centred,
+    placeLabels,
+    rotatedBounds,
+    textWidth,
+    under,
+    type LabelCandidate,
+    type Obstacle,
+    type PlacedLabel,
+  } from '$lib/core/map/labels';
 
   type Selection = {
     node?: string;
@@ -163,20 +177,69 @@
   );
   const width = $derived(box.maxX - box.minX);
   const height = $derived(box.maxY - box.minY);
-  // The view the reader has panned, zoomed and rotated to, on top of the home frame.
-  let view = $state<View>(IDENTITY);
+  /**
+   * Where the dive happened, in map units: the route and track of one dive, or else the drawn
+   * features without the long shoreline and the depth bands, so a lake opens on its objects
+   * rather than on the whole shore. Null frames the whole drawing (the editor, a bare outline).
+   */
+  const zone = $derived.by(() => {
+    if (editable) return null;
+    const single = legs.length > 0 || path.length > 1;
+    const points: MapPoint[] = single
+      ? [
+          ...legs.flatMap((l) => map.nodes.filter((n) => n.id === l.from || n.id === l.to)),
+          ...path,
+          ...pins,
+        ]
+      : [
+          ...map.nodes,
+          ...pins,
+          ...tracks.flatMap((t) => t.path),
+          ...map.lines
+            .filter((l) => l.kind !== 'shoreline' && l.kind !== 'depth')
+            .flatMap((l) => l.points),
+          ...map.areas
+            .filter((a) => a.kind === 'wreck' || a.kind === 'other' || a.kind === 'wall')
+            .flatMap((a) => a.points),
+        ];
+    if (!points.length) return null;
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const span = Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY);
+    // Never closer than a fifth of the site (or 25 m), so one object still shows its setting.
+    const least = Math.max(25, span * 0.2);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const half = (v: number[]) =>
+      Math.max(least, Math.max(...v) - Math.min(...v)) / 2 + least * 0.3;
+    return { minX: cx - half(xs), minY: cy - half(ys), maxX: cx + half(xs), maxY: cy + half(ys) };
+  });
+  // The opening view, framing the dive zone; reset returns here.
+  const home = $derived(zone ? fitView(box, zone, 8) : IDENTITY);
+  // The reader's own pan, zoom and rotation on top of the opening view.
+  let user = $state<View>(IDENTITY);
+  const view = $derived(multiply(user, home));
+  function setView(next: View) {
+    user = multiply(next, invert(home));
+  }
+  // Another map, or another dive on it, starts again from its own opening view.
+  let homeKey = '';
+  $effect(() => {
+    const key = `${home.a}|${home.e}|${home.f}`;
+    if (key !== homeKey) {
+      if (homeKey) user = IDENTITY;
+      homeKey = key;
+    }
+  });
   const zoom = $derived(zoomOf(view));
   const rotation = $derived(angleOf(view));
-  const moved = $derived(!isIdentity(view));
+  const moved = $derived(!isIdentity(user));
   // One CSS pixel in map units, so glyphs and text keep a fixed on-screen size
-  // however large the site is and however far in the reader zooms.
-  // Full screen letterboxes the drawing, so the tighter of the two axes sets the scale.
+  // however large the site is and however far in the reader zooms. The drawing is
+  // letterboxed into the frame, so the tighter of the two axes sets the scale.
   const k = $derived(
     (clientWidth > 0
-      ? Math.max(
-          width / clientWidth,
-          (fullscreen || fill) && clientHeight > 0 ? height / clientHeight : 0,
-        )
+      ? Math.max(width / clientWidth, clientHeight > 0 ? height / clientHeight : 0)
       : width / 800) / zoom,
   );
   const aspect = $derived(Math.min(2.2, Math.max(1.1, width / height)));
@@ -235,16 +298,16 @@
   }
 
   export function zoomIn(factor = 1.5) {
-    view = zoomAt(view, centre(), factor);
+    setView(zoomAt(view, centre(), factor));
   }
   export function zoomOut(factor = 1.5) {
-    view = zoomAt(view, centre(), 1 / factor);
+    setView(zoomAt(view, centre(), 1 / factor));
   }
   export function rotate(degrees: number) {
-    view = rotateAt(view, centre(), degrees);
+    setView(rotateAt(view, centre(), degrees));
   }
   export function resetView() {
-    view = IDENTITY;
+    user = IDENTITY;
   }
 
   $effect(() => {
@@ -281,7 +344,7 @@
     e.preventDefault();
     const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     const factor = Math.exp(-delta * (pinching ? 0.01 : 0.002));
-    view = zoomAt(view, toView(e.clientX, e.clientY), factor);
+    setView(zoomAt(view, toView(e.clientX, e.clientY), factor));
   }
 
   /** Screen pixels a press may wander and still be a tap; a finger needs more than a mouse. */
@@ -362,7 +425,7 @@
       const before: [Point, Point] = [pointers[idA], pointers[idB]];
       pointers[e.pointerId] = next;
       const after: [Point, Point] = [pointers[idA], pointers[idB]];
-      view = pinch(view, before, after);
+      setView(pinch(view, before, after));
       panned = true;
       return;
     }
@@ -376,11 +439,11 @@
       panning.moved = true;
       nodeTap = null;
       panned = true;
-      view = pan(view, next.x - panning.from.x, next.y - panning.from.y);
+      setView(pan(view, next.x - panning.from.x, next.y - panning.from.y));
       return;
     }
     panned = true;
-    view = pan(view, next.x - previous.x, next.y - previous.y);
+    setView(pan(view, next.x - previous.x, next.y - previous.y));
   }
 
   function viewUp(e: PointerEvent) {
@@ -414,7 +477,7 @@
   function viewDoubleClick(e: MouseEvent) {
     if (editable) return;
     e.preventDefault();
-    view = zoomAt(view, toView(e.clientX, e.clientY), 2);
+    setView(zoomAt(view, toView(e.clientX, e.clientY), 2));
   }
 
   function viewKey(e: KeyboardEvent) {
@@ -428,10 +491,10 @@
       ']': () => rotate(15),
       '0': () => resetView(),
       Home: () => resetView(),
-      ArrowLeft: () => (view = pan(view, step, 0)),
-      ArrowRight: () => (view = pan(view, -step, 0)),
-      ArrowUp: () => (view = pan(view, 0, step)),
-      ArrowDown: () => (view = pan(view, 0, -step)),
+      ArrowLeft: () => setView(pan(view, step, 0)),
+      ArrowRight: () => setView(pan(view, -step, 0)),
+      ArrowUp: () => setView(pan(view, 0, step)),
+      ArrowDown: () => setView(pan(view, 0, -step)),
     };
     const action = handled[e.key];
     if (!action) return;
@@ -466,7 +529,7 @@
       // A touch pinch in Safari also arrives as two pointers, which already zoom.
       if (Object.keys(pointers).length < 2) {
         const at = toView(g.clientX, g.clientY);
-        view = rotateAt(zoomAt(view, at, g.scale / last.scale), at, g.rotation - last.rotation);
+        setView(rotateAt(zoomAt(view, at, g.scale / last.scale), at, g.rotation - last.rotation));
       }
       last = { scale: g.scale, rotation: g.rotation };
     };
@@ -789,8 +852,15 @@
   const deepest = $derived(maxDepth(map) ?? 0);
   const underlay = $derived(showUnderlay && underlayHref && map.underlay ? map.underlay : null);
 
+  /**
+   * Depth bands in the chart's bathymetric steps: the shallowest in the light band
+   * (`surface-2`), the deepest in the abyss, mixed from the zone's own tokens.
+   */
   function areaFill(area: MapArea): string | undefined {
-    return area.kind === 'depth' ? depthFill(area.depth, deepest) : undefined;
+    if (area.kind !== 'depth') return undefined;
+    const t = deepest > 0 ? Math.min(1, Math.max(0, (area.depth ?? 0) / deepest)) : 0;
+    const share = Math.round(t * 100);
+    return `color-mix(in oklab, var(--dl-c-abyss) ${share}%, var(--dl-color-surface-2))`;
   }
 
   // A depth band is drawn contour first, so its opening corner sits on the
@@ -808,7 +878,186 @@
     for (const key of route) if (key.split('|').includes(id)) return true;
     return false;
   }
+
+  // Label sizes in screen pixels; the SVG text is set at size × k, so it never drops below them.
+  const NAME = 13;
+  const SOUNDING = 12;
+  const NOTE = 12;
+  const LEADING = 1.3;
+  // Depths under the names appear once the reader has zoomed in this far past the opening view.
+  const SOUNDING_ZOOM = 1.4;
+  const soundings = $derived(editable || zoom / zoomOf(home) >= SOUNDING_ZOOM - 1e-6);
+
+  const LAND_TYPES = new Set(['poi', 'entry']);
+  const isObject = (node: MapNode) =>
+    node.type === 'object' || node.type === 'platform' || node.type === 'wreck';
+
+  /** Half the on-screen size of a node's symbol, in pixels. */
+  function glyphRadius(node: MapNode): number {
+    return isObject(node) ? 16 : 9;
+  }
+
+  // The scale and turn of the view, in a key that ignores the pan: panning moves every label alike.
+  const shape = $derived(`${view.a}|${view.b}|${view.c}|${view.d}|${k * zoom}`);
+
+  /** Keep a label along a line readable: never upside down on screen. */
+  function upright(angle: number): number {
+    let a = angle + rotation;
+    while (a > 90) a -= 180;
+    while (a < -90) a += 180;
+    return a - rotation;
+  }
+
+  /** Where each label goes, or no entry for a label that would collide with a more important one. */
+  const layout = $derived.by((): Map<string, PlacedLabel> => {
+    const [a, b, c, d, unit] = shape.split('|').map(Number);
+    const screen = (p: MapPoint) => ({
+      x: (a * p.x + c * p.y) / unit,
+      y: (b * p.x + d * p.y) / unit,
+    });
+    const turn = (Math.atan2(b, a) * 180) / Math.PI;
+    const candidates: LabelCandidate[] = [];
+    const obstacles: Obstacle[] = [];
+    const lineH = (size: number) => size * LEADING;
+
+    map.nodes.forEach((node) => {
+      const at = screen(node);
+      const r = glyphRadius(node);
+      const id = `n:${node.id}`;
+      obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
+      const off = routed && !nodeOnRoute(node.id) ? 0.5 : 0;
+      const depth = depthLabel(node.depth);
+      if (node.label) {
+        const priority =
+          (node.type === 'entry' || node.type === 'entrance'
+            ? PRIORITY.entry
+            : isObject(node)
+              ? PRIORITY.object
+              : PRIORITY.feature) + off;
+        const w = textWidth(node.label, NAME);
+        candidates.push({ id, priority, options: around(at, w, lineH(NAME), r + 3) });
+        if (depth && soundings) {
+          const dw = textWidth(depth, SOUNDING);
+          candidates.push({
+            id: `d:${node.id}`,
+            priority: PRIORITY.sublabel + off,
+            parent: id,
+            options: [],
+            follow: (box) => {
+              const slot = layoutSlot(box, at);
+              return [{ slot, box: under(box, slot, dw, lineH(SOUNDING)) }];
+            },
+          });
+        }
+      } else if (depth) {
+        const w = textWidth(depth, SOUNDING);
+        candidates.push({
+          id,
+          priority: PRIORITY.measure + off,
+          options: around(at, w, lineH(SOUNDING), r + 3),
+        });
+      }
+    });
+
+    pins.forEach((pin, i) => {
+      const at = screen(pin);
+      const id = `p:${pin.id}`;
+      obstacles.push({ x: at.x - 9, y: at.y - 24, w: 18, h: 24, owner: id });
+      if (!pin.note) return;
+      const head = { x: at.x, y: at.y - 15 };
+      const w = textWidth(pin.note, NOTE);
+      candidates.push({
+        id,
+        priority: PRIORITY.feature - 0.5 + i * 1e-3,
+        options: around(head, w, lineH(NOTE), 12),
+      });
+    });
+
+    for (const area of areas) {
+      const text = area.label || depthLabel(area.depth);
+      if (!text) continue;
+      const size = area.label ? NAME : SOUNDING;
+      const at = screen(area.kind === 'depth' ? bandLabelAt(area) : centroid(area.points));
+      const w = textWidth(text, size);
+      const anchor = area.kind === 'depth' ? { x: at.x, y: at.y - lineH(size) / 2 } : at;
+      candidates.push({
+        id: `a:${area.id}`,
+        priority: area.label ? PRIORITY.feature + 0.2 : PRIORITY.measure,
+        options: centred(anchor, w, lineH(size)),
+      });
+    }
+
+    for (const line of map.lines) {
+      const text = lineText(line);
+      if (!text) continue;
+      const size = line.label ? NAME - 1 : SOUNDING;
+      const mid = lineLabelAt(line);
+      const angle = upright(mid.angle) + turn;
+      const box = rotatedBounds(screen(mid), textWidth(text, size), lineH(size), angle);
+      candidates.push({
+        id: `l:${line.id}`,
+        priority: line.label ? PRIORITY.feature + 0.2 : PRIORITY.measure,
+        options: [{ slot: 'centre', box }],
+      });
+    }
+
+    if (map.to_scale) {
+      for (const edge of map.edges) {
+        if (!(showDistances || (focused && onRoute(edge))) || !showDistance(edge)) continue;
+        const mid = midpoint(edge);
+        if (!mid) continue;
+        const text = distanceText(edge);
+        const angle = upright(mid.angle) + turn;
+        const box = rotatedBounds(screen(mid), textWidth(text, SOUNDING), lineH(SOUNDING), angle);
+        candidates.push({
+          id: `e:${edge.from}|${edge.to}`,
+          priority: PRIORITY.measure + (onRoute(edge) ? -0.5 : 0.25),
+          options: [{ slot: 'centre', box }],
+        });
+      }
+    }
+    return placeLabels(candidates, obstacles);
+  });
+
+  /** Which side of its anchor a placed box ended up on. */
+  function layoutSlot(box: { x: number; y: number; w: number; h: number }, at: Point) {
+    if (box.x >= at.x) return 'right' as const;
+    if (box.x + box.w <= at.x) return 'left' as const;
+    return box.y + box.h <= at.y ? ('above' as const) : ('below' as const);
+  }
+
+  function lineText(line: MapLine): string {
+    const base = line.label || depthLabel(line.depth);
+    if (!base) return '';
+    return line.kind === 'path' && line.label
+      ? `${base} · ${Math.round(lineLength(line))} m`
+      : base;
+  }
+
+  function distanceText(edge: MapEdge): string {
+    return `${edgeLength(map, edge)} m${edge.note ? ` · ${edge.note}` : ''}`;
+  }
+
+  /**
+   * A node label in its node's upright frame: offsets in map units from the anchor, and how
+   * the text hangs off that point. Null when the label lost its place.
+   */
+  function nodeText(key: string, p: MapPoint, size: number) {
+    const placed = layout.get(key);
+    if (!placed) return null;
+    const unit = k * zoom;
+    const at = { x: (view.a * p.x + view.c * p.y) / unit, y: (view.b * p.x + view.d * p.y) / unit };
+    const { box, slot } = placed;
+    const anchor = slot === 'left' ? 'end' : slot === 'right' ? 'start' : 'middle';
+    const x = slot === 'left' ? box.x + box.w : slot === 'right' ? box.x : box.x + box.w / 2;
+    const y = box.y + (box.h - size * LEADING) / 2 + size * 0.95;
+    return { x: (x - at.x) * k, y: (y - at.y) * k, anchor };
+  }
 </script>
+
+{#snippet icon(d: string)}
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path {d} /></svg>
+{/snippet}
 
 <div
   class="frame"
@@ -914,15 +1163,20 @@
             }}
           >
             <polygon points={polygon(area.points)} style:fill={areaFill(area)} />
-            {#if area.label || area.depth !== null}
+            {#if layout.has(`a:${area.id}`)}
+              {@const size = area.label ? NAME : SOUNDING}
               <text
                 class="area-label"
                 class:band={area.kind === 'depth'}
+                class:land={area.kind === 'outline'}
                 x={c.x}
                 y={c.y}
-                dy={area.kind === 'depth' ? -4 * k : 0}
-                font-size={10.5 * k}
-                text-anchor="middle">{area.label || depthLabel(area.depth)}</text
+                dy={area.kind === 'depth' ? ((-size * LEADING) / 2) * k : 0}
+                font-size={size * k}
+                dominant-baseline="central"
+                text-anchor="middle"
+                transform="rotate({-rotation} {c.x} {c.y})"
+                >{area.label || depthLabel(area.depth)}</text
               >
             {/if}
             {#if editable && selection?.area === area.id}
@@ -992,18 +1246,16 @@
                   : undefined}
               />
             {/if}
-            {#if line.label || line.depth !== null}
+            {#if layout.has(`l:${line.id}`)}
               <text
                 class="line-label"
+                class:land={line.kind === 'shoreline'}
                 x={at.x}
                 y={at.y}
-                dy={-4 * k}
-                font-size={10 * k}
+                font-size={(line.label ? NAME - 1 : SOUNDING) * k}
+                dominant-baseline="central"
                 text-anchor="middle"
-                transform="rotate({at.angle} {at.x} {at.y})"
-                >{line.label || depthLabel(line.depth)}{line.kind === 'path' && line.label
-                  ? ` · ${Math.round(lineLength(line))} m`
-                  : ''}</text
+                transform="rotate({upright(at.angle)} {at.x} {at.y})">{lineText(line)}</text
               >
             {/if}
             {#if editable && selection?.line === line.id}
@@ -1074,16 +1326,16 @@
                     (arrow.back ? 180 : 0)}) translate(0 {arrow.phase === 'in' ? -6 * k : -11 * k})"
                 />
               {/each}
-              {#if mid && map.to_scale && (showDistances || (focused && onRoute(edge))) && showDistance(edge)}
+              {#if mid && layout.has(`e:${edge.from}|${edge.to}`)}
                 <text
                   class="distance"
                   x={mid.x}
                   y={mid.y}
-                  dy={-5 * k}
-                  font-size={10.5 * k}
+                  font-size={SOUNDING * k}
+                  dominant-baseline="central"
                   text-anchor="middle"
-                  transform="rotate({mid.angle} {mid.x} {mid.y})"
-                  >{edgeLength(map, edge)} m{edge.note ? ` · ${edge.note}` : ''}</text
+                  transform="rotate({upright(mid.angle)} {mid.x} {mid.y})"
+                  >{distanceText(edge)}</text
                 >
               {/if}
             </g>
@@ -1092,7 +1344,8 @@
       </g>
 
       <g class="nodes">
-        {#each map.nodes as node, i (node.id)}
+        {#each map.nodes as node (node.id)}
+          {@const name = nodeText(`n:${node.id}`, node, node.label ? NAME : SOUNDING)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
             class="node {node.type}"
@@ -1104,7 +1357,9 @@
             transform="translate({node.x} {node.y})"
             role={editable ? 'button' : undefined}
             tabindex={editable ? 0 : undefined}
-            aria-label={node.label || node.type}
+            aria-label={[node.label || node.type, depthLabel(node.depth)]
+              .filter(Boolean)
+              .join(', ')}
             onpointerdown={(e) => nodeDown(e, node)}
             onclick={(e) => {
               if (editable && (onNodeClick || onNodeMove)) e.stopPropagation();
@@ -1132,15 +1387,26 @@
             {/if}
             <g class="upright" transform="rotate({-rotation})">
               <MapGlyph type={node.type} objectKind={node.object_kind} color={node.color} {k} />
-              {#if node.label || node.depth !== null}
-                {@const below = i % 2 === 1}
-                {@const dx = node.type === 'object' ? 15 * k : 11 * k}
-                <text class="label" x={dx} y={below ? 14 * k : -6 * k} font-size={11.5 * k}
-                  >{node.label}</text
+              {#if name}
+                {@const sounding = node.label ? nodeText(`d:${node.id}`, node, SOUNDING) : null}
+                <text
+                  class={node.label ? 'label' : 'depth'}
+                  class:land={LAND_TYPES.has(node.type)}
+                  x={name.x}
+                  y={name.y}
+                  text-anchor={name.anchor}
+                  font-size={(node.label ? NAME : SOUNDING) * k}
+                  >{node.label || depthLabel(node.depth)}</text
                 >
-                <text class="depth" x={dx} y={below ? 25 * k : 5 * k} font-size={9.5 * k}
-                  >{depthLabel(node.depth)}</text
-                >
+                {#if sounding}
+                  <text
+                    class="depth"
+                    x={sounding.x}
+                    y={sounding.y}
+                    text-anchor={sounding.anchor}
+                    font-size={SOUNDING * k}>{depthLabel(node.depth)}</text
+                  >
+                {/if}
               {/if}
             </g>
           </g>
@@ -1207,13 +1473,26 @@
             <g class="upright" transform="rotate({-rotation})">
               <path
                 class="pin-shape"
-                d="M0 0 L{-6 * k} {-12 * k} A{7 * k} {7 * k} 0 1 1 {6 * k} {-12 * k} Z"
+                d="M0 0 L{-7.5 * k} {-14 * k} A{9 * k} {9 * k} 0 1 1 {7.5 * k} {-14 * k} Z"
               />
-              <text class="pin-number" y={-11 * k} font-size={8.5 * k} text-anchor="middle"
-                >{i + 1}</text
+              <text
+                class="pin-number"
+                y={-15.5 * k}
+                font-size={11 * k}
+                dominant-baseline="central"
+                text-anchor="middle">{i + 1}</text
               >
               {#if pin.note}
-                <text class="pin-note" x={10 * k} y={-10 * k} font-size={10 * k}>{pin.note}</text>
+                {@const note = nodeText(`p:${pin.id}`, pin, NOTE)}
+                {#if note}
+                  <text
+                    class="pin-note"
+                    x={note.x}
+                    y={note.y}
+                    text-anchor={note.anchor}
+                    font-size={NOTE * k}>{pin.note}</text
+                  >
+                {/if}
               {/if}
             </g>
           </g>
@@ -1244,16 +1523,16 @@
     </g>
     <g
       class="compass"
-      transform="translate({box.maxX - 24 * hk} {box.minY + 30 * hk})"
-      font-size={10 * hk}
+      transform="translate({box.maxX - 24 * hk} {box.minY + 36 * hk})"
+      font-size={12 * hk}
     >
       <g transform="rotate({-map.north + rotation})">
         <line x1="0" y1={12 * hk} x2="0" y2={-12 * hk} />
         <path d="M0 {-16 * hk} L{5 * hk} {-4 * hk} L{-5 * hk} {-4 * hk} Z" />
         <text
-          y={-20 * hk}
+          y={-24 * hk}
           text-anchor="middle"
-          transform="rotate({map.north - rotation} 0 {-20 * hk})"
+          transform="rotate({map.north - rotation} 0 {-24 * hk})"
           dominant-baseline="middle">N</text
         >
       </g>
@@ -1262,7 +1541,7 @@
       <g
         class="scale"
         transform="translate({box.minX + 14 * hk} {box.maxY - 14 * hk})"
-        font-size={9.5 * hk}
+        font-size={12 * hk}
       >
         <line x1="0" y1="0" x2={scaleBar * zoom} y2="0" />
         <line x1="0" y1={-4 * hk} x2="0" y2={4 * hk} />
@@ -1270,7 +1549,7 @@
         <text x={(scaleBar * zoom) / 2} y={-6 * hk} text-anchor="middle">{scaleBar} m</text>
       </g>
     {:else}
-      <text class="not-to-scale" x={box.minX + 14 * hk} y={box.maxY - 14 * hk} font-size={9.5 * hk}
+      <text class="not-to-scale" x={box.minX + 14 * hk} y={box.maxY - 14 * hk} font-size={12 * hk}
         >not to scale</text
       >
     {/if}
@@ -1278,23 +1557,25 @@
   <div class="view-controls" role="group" aria-label="Map view">
     {#if zoomControls}
       <button type="button" onclick={() => zoomIn()} title="Zoom in (+)" aria-label="Zoom in"
-        >+</button
+        >{@render icon('M8 3v10M3 8h10')}</button
       >
       <button type="button" onclick={() => zoomOut()} title="Zoom out (−)" aria-label="Zoom out"
-        >−</button
+        >{@render icon('M3 8h10')}</button
       >
     {/if}
     <button
       type="button"
+      class="turn"
       onclick={() => rotate(-15)}
       title="Rotate left ([)"
-      aria-label="Rotate left">↺</button
+      aria-label="Rotate left">{@render icon('M4.5 4.5A5 5 0 1 1 3 8M4.5 1.5v3h3')}</button
     >
     <button
       type="button"
+      class="turn"
       onclick={() => rotate(15)}
       title="Rotate right (])"
-      aria-label="Rotate right">↻</button
+      aria-label="Rotate right">{@render icon('M11.5 4.5A5 5 0 1 0 13 8M11.5 1.5v3h-3')}</button
     >
     {#if map.to_scale}
       <button
@@ -1304,7 +1585,7 @@
         aria-pressed={showDistances}
         onclick={() => (distanceChoice = !showDistances)}
         title={showDistances ? 'Hide line lengths' : 'Show line lengths'}
-        aria-label="Line lengths">m</button
+        aria-label="Line lengths">{@render icon('M2 10h12M2 7v6M14 7v6M6 10v-2M10 10v-2')}</button
       >
     {/if}
     {#if canFullscreen && !editable}
@@ -1315,7 +1596,12 @@
         aria-pressed={fullscreen}
         onclick={toggleFullscreen}
         title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
-        aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}>⛶</button
+        aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+        >{@render icon(
+          fullscreen
+            ? 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4'
+            : 'M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4',
+        )}</button
       >
     {/if}
     {#if moved}
@@ -1323,8 +1609,11 @@
         type="button"
         class="reset"
         onclick={resetView}
-        title="Reset view (0)"
-        aria-label="Reset view">⟲</button
+        title="Back to the opening view (0)"
+        aria-label="Reset view"
+        >{@render icon(
+          'M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5',
+        )}</button
       >
     {/if}
   </div>
@@ -1334,6 +1623,12 @@
 </div>
 
 <style>
+  /*
+   * A survey chart: survey and drawn lines in the action ink (`accent`), the shore and labels
+   * in the zone's text ink, depth bands in the bathymetric steps, and the "you are here" ink
+   * (`accent2`) for the dive itself: its route, turn, notes and the entry point.
+   * Water features and soundings are set in italic Archivo, land in roman.
+   */
   .frame {
     position: relative;
     width: 100%;
@@ -1354,32 +1649,41 @@
     border: none;
     border-radius: 0;
   }
-  .view-controls .fullscreen.on {
-    color: var(--dl-color-accent);
-    border-color: var(--dl-color-accent);
-  }
   .sitemap {
     --map-bg: var(--dl-color-bg-elevated);
-    --map-coral: #2f8f6f;
-    --map-sand: #d8c9a3;
+    --map-line: var(--dl-color-accent);
+    --map-ink: var(--dl-color-text);
+    --way-in: var(--dl-color-accent2);
+    --way-out: var(--dl-color-accent);
     display: block;
     width: 100%;
     height: 100%;
     background: var(--map-bg);
     border-radius: var(--dl-radius);
-    border: 1px solid var(--dl-color-border);
-    color: var(--dl-color-text);
-    font-family: var(--dl-font-mono);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    color: var(--map-ink);
+    font-family: var(--dl-font-display);
+    font-variant-numeric: tabular-nums lining-nums;
     touch-action: pan-y;
     user-select: none;
     cursor: grab;
     outline: none;
   }
+  .sitemap text {
+    font-style: italic;
+    font-stretch: var(--dl-sounding-wdth);
+    font-weight: 500;
+  }
+  .sitemap text.land {
+    font-style: normal;
+    font-stretch: 100%;
+  }
   .sitemap.active {
     touch-action: none;
   }
   .sitemap:focus-visible {
-    border-color: var(--dl-color-accent);
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
   }
   .sitemap.editable {
     cursor: crosshair;
@@ -1389,55 +1693,63 @@
     cursor: move;
   }
   .align-centre {
-    fill: var(--dl-color-warm);
+    fill: var(--dl-color-accent);
   }
   .align-arm {
-    stroke: var(--dl-color-warm);
+    stroke: var(--dl-color-accent);
     stroke-width: 1.5px;
     stroke-dasharray: 4 3;
     vector-effect: non-scaling-stroke;
   }
   .rotate-handle {
     fill: var(--map-bg);
-    stroke: var(--dl-color-warm);
+    stroke: var(--dl-color-accent);
     stroke-width: 2.5px;
     vector-effect: non-scaling-stroke;
     cursor: grab;
   }
   .view-controls {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    top: 8px;
+    left: 8px;
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
   .view-controls button {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    border: 1px solid var(--dl-color-border-strong);
-    background: color-mix(in srgb, var(--dl-color-bg-elevated) 85%, transparent);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--dl-radius-sm);
+    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
+    background: var(--dl-color-bg-elevated);
     color: var(--dl-color-text);
-    font-size: 16px;
-    line-height: 1;
     cursor: pointer;
     padding: 0;
   }
+  .view-controls svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   .view-controls button:hover {
-    border-color: var(--dl-color-accent);
-    color: var(--dl-color-accent);
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-link);
   }
-  .view-controls .reset {
-    color: var(--dl-color-warm);
+  .view-controls button:focus-visible {
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
   }
-  .view-controls .toggle {
-    font-family: var(--dl-font-mono);
-    font-size: 13px;
+  .view-controls .fullscreen.on,
+  .view-controls .toggle[aria-pressed='true'] {
+    border-color: var(--dl-color-link);
+    color: var(--dl-color-link);
   }
   .view-controls .toggle.off {
-    color: var(--dl-color-text-faint);
-    text-decoration: line-through;
+    color: var(--dl-color-text-muted);
   }
   .hint {
     position: absolute;
@@ -1445,86 +1757,88 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: color-mix(in srgb, var(--dl-color-bg) 70%, transparent);
+    padding: 16px;
+    text-align: center;
+    background: color-mix(in srgb, var(--dl-color-bg) 80%, transparent);
     color: var(--dl-color-text);
-    font-size: 14px;
+    font-size: var(--dl-text-small);
     border-radius: var(--dl-radius);
     pointer-events: none;
   }
   .grid line {
-    stroke: color-mix(in srgb, currentColor 8%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-border) 70%, transparent);
     stroke-width: 1px;
     vector-effect: non-scaling-stroke;
   }
   .area polygon {
-    stroke-width: 2px;
+    stroke-width: 1.5px;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .area.outline polygon {
-    fill: color-mix(in srgb, currentColor 5%, transparent);
-    stroke: currentColor;
-    stroke-width: 2.5px;
+    fill: color-mix(in srgb, var(--map-ink) 8%, transparent);
+    stroke: var(--map-ink);
+    stroke-width: 2px;
   }
   .area.depth polygon {
-    stroke: color-mix(in srgb, var(--dl-color-accent) 30%, transparent);
-    stroke-width: 1.5px;
+    stroke: color-mix(in srgb, var(--map-line) 35%, transparent);
+    stroke-width: 1px;
   }
   .area.coral polygon {
-    fill: color-mix(in srgb, var(--map-coral) 42%, transparent);
-    stroke: color-mix(in srgb, var(--map-coral) 75%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-success) 26%, transparent);
+    stroke: var(--dl-color-success);
+    stroke-dasharray: 2 3;
   }
   .area.sand polygon {
-    fill: color-mix(in srgb, var(--map-sand) 20%, transparent);
-    stroke: color-mix(in srgb, var(--map-sand) 40%, transparent);
+    fill: color-mix(in srgb, var(--map-ink) 10%, transparent);
+    stroke: color-mix(in srgb, var(--map-ink) 35%, transparent);
+    stroke-dasharray: 1 3;
   }
   .area.shallows polygon {
-    fill: color-mix(in srgb, var(--dl-color-accent) 14%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-accent) 50%, transparent);
+    fill: color-mix(in srgb, var(--map-line) 14%, transparent);
+    stroke: color-mix(in srgb, var(--map-line) 50%, transparent);
   }
   .area.wall polygon {
-    fill: color-mix(in srgb, var(--dl-color-warm) 10%, transparent);
-    stroke: var(--dl-color-warm);
+    fill: color-mix(in srgb, var(--map-ink) 8%, transparent);
+    stroke: var(--dl-color-text-muted);
     stroke-dasharray: 8 4;
   }
   .area.wreck polygon {
-    fill: color-mix(in srgb, currentColor 28%, transparent);
-    stroke: currentColor;
+    fill: color-mix(in srgb, var(--map-ink) 24%, transparent);
+    stroke: var(--map-ink);
   }
   .area.reeds polygon {
-    fill: color-mix(in srgb, var(--dl-color-success) 18%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-success) 60%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-success) 16%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-success) 70%, transparent);
+    stroke-dasharray: 6 3;
   }
   .area.other polygon {
-    fill: color-mix(in srgb, currentColor 8%, transparent);
-    stroke: color-mix(in srgb, currentColor 40%, transparent);
+    fill: color-mix(in srgb, var(--map-ink) 8%, transparent);
+    stroke: color-mix(in srgb, var(--map-ink) 40%, transparent);
   }
   .editable .area {
     cursor: pointer;
   }
   .area.selected polygon,
   .editable .area:hover polygon {
-    stroke: var(--dl-color-accent);
+    stroke: var(--dl-color-accent2);
     stroke-width: 3px;
-  }
-  .area-label.band {
-    fill: color-mix(in srgb, var(--dl-color-accent) 70%, var(--dl-color-text));
-    font-family: var(--dl-font-mono);
-    stroke-width: 0.35em;
   }
   .area-label {
     fill: var(--dl-color-text-muted);
-    font-family: var(--dl-font-mono);
     paint-order: stroke;
     stroke: var(--map-bg);
     stroke-width: 0.5em;
     stroke-linejoin: round;
   }
+  .area-label.band {
+    fill: var(--map-line);
+  }
   .underlay image {
     pointer-events: none;
   }
   .arrow {
-    fill: var(--dl-color-warm);
+    fill: var(--map-line);
   }
   .line .hit {
     fill: none;
@@ -1534,40 +1848,37 @@
   }
   .line .stroke {
     fill: none;
-    stroke: currentColor;
+    stroke: var(--map-line);
     stroke-width: 2px;
     stroke-linecap: round;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .line.shoreline .stroke {
-    stroke: var(--map-sand);
-    stroke-width: 3px;
+    stroke: var(--map-ink);
+    stroke-width: 2px;
   }
   .line.shoreline .shore-band {
     fill: none;
-    stroke: color-mix(in srgb, var(--map-sand) 22%, transparent);
+    stroke: color-mix(in srgb, var(--map-ink) 12%, transparent);
     stroke-width: 12px;
     stroke-linecap: round;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
-  .line.shoreline .line-label {
-    fill: var(--map-sand);
-  }
   .line.depth .stroke {
-    stroke: color-mix(in srgb, var(--dl-color-accent) 70%, var(--dl-color-text));
-    stroke-width: 1.5px;
+    stroke: color-mix(in srgb, var(--map-line) 70%, transparent);
+    stroke-width: 1px;
   }
   .line.path .stroke {
-    stroke: var(--dl-color-warm);
     stroke-dasharray: 8 5;
   }
   .line.wall .stroke {
-    stroke: var(--dl-color-warm);
+    stroke: var(--dl-color-text-muted);
     stroke-dasharray: 8 3 1 3;
   }
   .line.pipe .stroke {
+    stroke: var(--map-ink);
     stroke-width: 3.5px;
     opacity: 0.6;
   }
@@ -1576,50 +1887,54 @@
   }
   .line.selected .stroke,
   .editable .line:hover .stroke {
-    stroke: var(--dl-color-accent);
+    stroke: var(--dl-color-accent2);
     stroke-width: 3px;
   }
   .line-label {
     fill: var(--dl-color-text-muted);
     paint-order: stroke;
     stroke: var(--map-bg);
-    stroke-width: 0.6em;
+    stroke-width: 0.5em;
     stroke-linejoin: round;
   }
-  .line.depth .line-label {
-    fill: color-mix(in srgb, var(--dl-color-accent) 70%, var(--dl-color-text));
+  .line.depth .line-label,
+  .line.path .line-label {
+    fill: var(--map-line);
+  }
+  .line.shoreline .line-label {
+    fill: var(--map-ink);
   }
   .vertex {
     fill: var(--map-bg);
-    stroke: var(--dl-color-accent);
+    stroke: var(--dl-color-accent2);
     stroke-width: 2px;
     vector-effect: non-scaling-stroke;
     cursor: grab;
   }
   .passage {
-    stroke: color-mix(in srgb, currentColor 45%, transparent);
+    stroke: color-mix(in srgb, var(--map-line) 50%, transparent);
     stroke-width: 1.5px;
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
   }
   .draft {
     fill: none;
-    stroke: var(--dl-color-accent);
+    stroke: var(--dl-color-accent2);
     stroke-width: 2px;
     stroke-dasharray: 6 4;
     vector-effect: non-scaling-stroke;
   }
   .draft-point {
-    fill: var(--dl-color-accent);
+    fill: var(--dl-color-accent2);
   }
   .draft-point.first {
     fill: var(--map-bg);
-    stroke: var(--dl-color-accent);
+    stroke: var(--dl-color-accent2);
     stroke-width: 2px;
     vector-effect: non-scaling-stroke;
   }
   .edge .line {
-    stroke: currentColor;
+    stroke: var(--map-line);
     stroke-width: 2px;
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
@@ -1632,31 +1947,24 @@
     opacity: 0.6;
   }
   .edge.route .line {
-    stroke: var(--dl-color-accent);
     stroke-dasharray: 10 6;
   }
   .routed .edge:not(.on-route) .line {
-    opacity: 0.14;
+    opacity: 0.3;
   }
   .routed .edge:not(.on-route) .distance {
-    opacity: 0.35;
+    opacity: 0.6;
   }
   .edge.on-route .line {
-    stroke: var(--dl-color-warm);
+    stroke: var(--way-in);
     stroke-width: 4px;
   }
-  .sitemap {
-    --way-in: #ef4444;
-    --way-out: #22c55e;
-  }
-  .edge.on-route .line.way-in {
+  .edge.on-route .line.way-in,
+  .edge.on-route .line.way-both {
     stroke: var(--way-in);
   }
   .edge.on-route .line.way-out {
     stroke: var(--way-out);
-  }
-  .edge.on-route .line.way-both {
-    stroke: var(--way-in);
   }
   .way-dash {
     fill: none;
@@ -1667,13 +1975,10 @@
     pointer-events: none;
   }
   .route-arrow {
-    fill: var(--dl-color-warm);
+    fill: var(--way-in);
     stroke: var(--map-bg);
     stroke-width: 1px;
     stroke-linejoin: round;
-  }
-  .route-arrow.in {
-    fill: var(--way-in);
   }
   .route-arrow.out {
     fill: var(--way-out);
@@ -1685,7 +1990,6 @@
     stroke-width: 4px;
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
-    opacity: 0.9;
   }
   .track-leg.in {
     stroke: var(--way-in);
@@ -1694,7 +1998,7 @@
     stroke: var(--way-out);
   }
   .track-leg.all {
-    stroke: var(--dl-color-warm);
+    stroke: var(--way-in);
     stroke-width: 3px;
     opacity: 0.75;
   }
@@ -1706,40 +2010,41 @@
   }
   .track-point {
     fill: var(--map-bg);
-    stroke: currentColor;
+    stroke: var(--map-ink);
     stroke-width: 1.5px;
     vector-effect: non-scaling-stroke;
   }
   .routed .node.off-route > :not(.upright),
   .routed .node.off-route .upright > :global(g) {
-    opacity: 0.2;
+    opacity: 0.35;
   }
   .routed .node.off-route text {
-    opacity: 0.45;
+    opacity: 0.7;
   }
   .turn-ring {
     fill: none;
-    stroke: var(--dl-color-warm);
-    stroke-width: 3px;
+    stroke: var(--dl-color-accent2);
+    stroke-width: 2px;
     stroke-dasharray: 4 3;
     vector-effect: non-scaling-stroke;
   }
   .pin-shape {
-    fill: var(--dl-color-warm);
+    fill: var(--dl-color-accent2);
     stroke: var(--map-bg);
     stroke-width: 1.5px;
     vector-effect: non-scaling-stroke;
   }
-  .pin-number {
-    fill: #06101f;
+  .sitemap .pin-number {
+    fill: var(--dl-color-bg);
+    font-style: normal;
+    font-stretch: 100%;
     font-weight: 700;
   }
   .pin-note {
-    fill: var(--dl-color-text);
-    font-family: var(--dl-font-mono);
+    fill: var(--dl-color-accent2-ink);
     paint-order: stroke;
     stroke: var(--map-bg);
-    stroke-width: 0.6em;
+    stroke-width: 0.5em;
     stroke-linejoin: round;
   }
   .editable .pin {
@@ -1747,7 +2052,7 @@
   }
   .pin.selected .pin-shape,
   .editable .pin:hover .pin-shape {
-    fill: var(--dl-color-accent);
+    fill: var(--dl-color-accent2-ink);
   }
   .edge .hit {
     stroke: transparent;
@@ -1759,14 +2064,14 @@
   }
   .editable .edge:hover .line,
   .edge.selected .line {
-    stroke: var(--dl-color-accent);
+    stroke: var(--dl-color-accent2);
     stroke-width: 3px;
   }
   .distance {
     fill: var(--dl-color-text-muted);
     paint-order: stroke;
     stroke: var(--map-bg);
-    stroke-width: 0.8em;
+    stroke-width: 0.5em;
     stroke-linejoin: round;
   }
   .node .hit {
@@ -1777,28 +2082,24 @@
   }
   .node.selected,
   .editable .node:hover {
-    color: var(--dl-color-accent);
-    filter: drop-shadow(0 0 3px var(--dl-color-accent));
+    color: var(--dl-color-accent2);
   }
   .node.selected :global(.object),
   .editable .node:hover :global(.object) {
     color: inherit;
   }
   .label {
-    fill: currentColor;
-    font-family: var(--dl-font-mono);
-    font-weight: 600;
+    fill: var(--map-ink);
     paint-order: stroke;
     stroke: var(--map-bg);
-    stroke-width: 0.6em;
+    stroke-width: 0.5em;
     stroke-linejoin: round;
   }
   .depth {
-    fill: var(--dl-color-accent);
-    font-family: var(--dl-font-mono);
+    fill: var(--map-line);
     paint-order: stroke;
     stroke: var(--map-bg);
-    stroke-width: 0.6em;
+    stroke-width: 0.5em;
     stroke-linejoin: round;
   }
   .compass line,
@@ -1810,26 +2111,34 @@
   .compass path {
     fill: var(--dl-color-text-muted);
   }
-  .compass text,
-  .not-to-scale {
-    fill: var(--dl-color-text-faint);
-    font-family: var(--dl-font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  .sitemap .compass text {
+    fill: var(--dl-color-text-muted);
+    font-style: normal;
+    font-stretch: 100%;
+    font-weight: 700;
   }
+  .not-to-scale,
   .scale text {
     fill: var(--dl-color-text-muted);
+    paint-order: stroke;
+    stroke: var(--map-bg);
+    stroke-width: 0.4em;
   }
+  /* Fingers turn the map with two of them, so a phone keeps zoom, lengths and full screen. */
   @media (pointer: coarse) {
     .view-controls {
-      bottom: 10px;
-      flex-wrap: wrap;
-      align-content: flex-start;
-      pointer-events: none;
+      top: auto;
+      left: auto;
+      right: 8px;
+      bottom: 8px;
+      flex-direction: row;
+    }
+    .view-controls .turn {
+      display: none;
     }
     .view-controls button {
-      width: 44px;
-      height: 44px;
+      width: var(--dl-tap-min);
+      height: var(--dl-tap-min);
       pointer-events: auto;
     }
     .edge .hit {

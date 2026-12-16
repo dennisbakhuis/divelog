@@ -92,68 +92,191 @@ export function minZoomFor([w, , e]: TileArchive['bbox']): number {
   return Math.min(12, Math.max(3, zoom));
 }
 
-/** The Protomaps dark flavor recoloured to the site's deep-water palette. */
-export function siteFlavor(): Flavor {
+/**
+ * The inks a basemap is drawn in, one per role. The defaults are the Sea chart DEPTH zone
+ * (the dive log's own zone); a map component passes the zone's resolved `--dl-*` tokens with
+ * `chartPalette`, so a host that re-themes the log re-themes its maps too.
+ */
+export type ChartPalette = {
+  /** The sea: the zone's page ground. */
+  water: string;
+  /** Land, one tint up from the water, as a chart prints land above the soundings. */
+  land: string;
+  /** Buildings and built-up land, the next step up. */
+  built: string;
+  /** Major roads and other strong rules. */
+  rule: string;
+  /** Minor roads, paths, boundaries' faint parts. */
+  ruleFaint: string;
+  /** Text: place names. */
+  ink: string;
+  /** Secondary text: districts, roads. */
+  inkMuted: string;
+  /** Water names (set in italic by the style). */
+  waterInk: string;
+  /** Vegetation, mixed lightly into the land. */
+  green: string;
+};
+
+export const DEPTH_CHART: ChartPalette = {
+  water: '#13415e',
+  land: '#1c6089',
+  built: '#2170a0',
+  rule: '#5590b6',
+  ruleFaint: '#28698f',
+  ink: '#f5fafd',
+  inkMuted: '#e2eff6',
+  waterInk: '#d4f2fd',
+  green: '#a6efc4',
+};
+
+/** The `--dl-*` token behind each palette role. */
+export const CHART_TOKENS: Record<keyof ChartPalette, string> = {
+  water: '--dl-color-bg',
+  land: '--dl-color-surface',
+  built: '--dl-color-surface-2',
+  rule: '--dl-color-border-strong',
+  ruleFaint: '--dl-color-border',
+  ink: '--dl-color-text',
+  inkMuted: '--dl-color-text-muted',
+  waterInk: '--dl-color-accent',
+  green: '--dl-color-success',
+};
+
+/** Parse `#rgb`, `#rrggbb` or `rgb(r, g, b)` into channels, or null for anything else. */
+export function parseColour(value: string): [number, number, number] | null {
+  const v = value.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(v)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
+  }
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(v);
+  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+}
+
+/** `a` with a share `t` of `b` mixed in, as `#rrggbb`. */
+export function mixColour(a: string, b: string, t: number): string {
+  const ca = parseColour(a) ?? [0, 0, 0];
+  const cb = parseColour(b) ?? ca;
+  return `#${ca
+    .map((c, i) => Math.round(c + (cb[i] - c) * t))
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+/**
+ * The palette from resolved token values (`read` returns a custom property's value, '' when
+ * unset); any role it cannot read as a colour keeps its DEPTH default.
+ */
+export function chartPalette(read: (token: string) => string): ChartPalette {
+  const out = { ...DEPTH_CHART };
+  for (const role of Object.keys(CHART_TOKENS) as (keyof ChartPalette)[]) {
+    const value = read(CHART_TOKENS[role]);
+    const rgb = value ? parseColour(value) : null;
+    if (rgb) out[role] = mixColour(value, value, 0);
+  }
+  return out;
+}
+
+/** The Protomaps flavor drawn as a Sea chart: flat land a step above the water, roads as rules. */
+export function siteFlavor(palette: ChartPalette = DEPTH_CHART): Flavor {
+  const { water, land, built, rule, ruleFaint, ink, inkMuted, waterInk, green } = palette;
+  const tint = (t: number) => mixColour(land, built, t);
+  const leafy = (t: number) => mixColour(land, green, t);
+  const road = (t: number) => mixColour(ruleFaint, rule, t);
   return {
     ...DARK,
-    background: '#0a1a30',
-    earth: '#132a47',
-    water: '#0a1a30',
-    park_a: '#153351',
-    park_b: '#173856',
-    wood_a: '#12304a',
-    wood_b: '#14344f',
-    scrub_a: '#142f4b',
-    scrub_b: '#163350',
-    glacier: '#1d3a5a',
-    sand: '#1c3350',
-    beach: '#1e3552',
-    buildings: '#1d3a5a',
-    pedestrian: '#17324e',
-    pier: '#243f5c',
-    minor_service_casing: '#0a1a30',
-    minor_casing: '#0a1a30',
-    link_casing: '#0a1a30',
-    major_casing_early: '#0a1a30',
-    major_casing_late: '#0a1a30',
-    highway_casing_early: '#0a1a30',
-    highway_casing_late: '#0a1a30',
-    other: '#2a4665',
-    minor_service: '#2a4665',
-    minor_a: '#2c4a6a',
-    minor_b: '#2f4e6f',
-    link: '#385a7d',
-    major: '#3f6488',
-    highway: '#4a7297',
-    railway: '#1d3a5a',
-    bridges_other: '#2a4665',
-    bridges_minor: '#2f4e6f',
-    bridges_link: '#385a7d',
-    bridges_major: '#3f6488',
-    bridges_highway: '#4a7297',
-    boundaries: '#3d5a7a',
-    ocean_label: '#5f8fb5',
-    city_label: '#d6e2f0',
-    city_label_halo: '#0a1a30',
-    subplace_label: '#a9bbd0',
-    subplace_label_halo: '#0a1a30',
-    roads_label_minor: '#8a9db5',
-    roads_label_minor_halo: '#0a1a30',
-    roads_label_major: '#a9bbd0',
-    roads_label_major_halo: '#0a1a30',
-    state_label: '#6f86a3',
-    state_label_halo: '#0a1a30',
-    country_label: '#8a9db5',
-    address_label: '#6f86a3',
-    address_label_halo: '#0a1a30',
+    background: water,
+    earth: land,
+    water,
+    park_a: leafy(0.06),
+    park_b: leafy(0.1),
+    wood_a: leafy(0.08),
+    wood_b: leafy(0.12),
+    scrub_a: leafy(0.05),
+    scrub_b: leafy(0.08),
+    hospital: tint(0.3),
+    industrial: tint(0.3),
+    school: tint(0.3),
+    aerodrome: tint(0.3),
+    runway: road(0.5),
+    zoo: leafy(0.08),
+    military: tint(0.3),
+    glacier: mixColour(land, ink, 0.15),
+    sand: mixColour(land, ink, 0.06),
+    beach: mixColour(land, ink, 0.1),
+    buildings: built,
+    pedestrian: tint(0.4),
+    pier: road(0.6),
+    tunnel_other_casing: land,
+    tunnel_minor_casing: land,
+    tunnel_link_casing: land,
+    tunnel_major_casing: land,
+    tunnel_highway_casing: land,
+    tunnel_other: road(0),
+    tunnel_minor: road(0),
+    tunnel_link: road(0.2),
+    tunnel_major: road(0.3),
+    tunnel_highway: road(0.4),
+    minor_service_casing: land,
+    minor_casing: land,
+    link_casing: land,
+    major_casing_early: land,
+    major_casing_late: land,
+    highway_casing_early: land,
+    highway_casing_late: land,
+    other: road(0),
+    minor_service: road(0),
+    minor_a: road(0.2),
+    minor_b: road(0.3),
+    link: road(0.5),
+    major: road(0.75),
+    highway: rule,
+    railway: road(0.4),
+    boundaries: rule,
+    bridges_other_casing: land,
+    bridges_minor_casing: land,
+    bridges_link_casing: land,
+    bridges_major_casing: land,
+    bridges_highway_casing: land,
+    bridges_other: road(0),
+    bridges_minor: road(0.3),
+    bridges_link: road(0.5),
+    bridges_major: road(0.75),
+    bridges_highway: rule,
+    ocean_label: waterInk,
+    city_label: ink,
+    city_label_halo: water,
+    subplace_label: inkMuted,
+    subplace_label_halo: water,
+    roads_label_minor: inkMuted,
+    roads_label_minor_halo: water,
+    roads_label_major: inkMuted,
+    roads_label_major_halo: water,
+    state_label: inkMuted,
+    state_label_halo: water,
+    country_label: inkMuted,
+    address_label: inkMuted,
+    address_label_halo: water,
+    pois: {
+      blue: waterInk,
+      green: green,
+      lapis: waterInk,
+      pink: inkMuted,
+      red: inkMuted,
+      slategray: inkMuted,
+      tangerine: inkMuted,
+      turquoise: waterInk,
+    },
     landcover: {
-      grassland: 'rgba(21, 51, 81, 1)',
-      barren: 'rgba(28, 51, 80, 1)',
-      urban_area: 'rgba(29, 58, 90, 1)',
-      farmland: 'rgba(20, 47, 75, 1)',
-      glacier: 'rgba(29, 58, 90, 1)',
-      scrub: 'rgba(22, 51, 80, 1)',
-      forest: 'rgba(18, 48, 74, 1)',
+      grassland: leafy(0.08),
+      barren: mixColour(land, ink, 0.05),
+      urban_area: tint(0.25),
+      farmland: leafy(0.05),
+      glacier: mixColour(land, ink, 0.15),
+      scrub: leafy(0.07),
+      forest: leafy(0.12),
     },
   };
 }
@@ -178,14 +301,17 @@ export function pickerStyle({
   layers,
   outline,
   colours,
+  palette,
 }: {
   base: string;
   index: TileIndex | null;
   layers: LayersFn | null;
   outline: unknown;
   colours: { water: string; land: string; border: string };
+  /** The chart inks for the basemap layers; the DEPTH zone when left out. */
+  palette?: ChartPalette;
 }) {
-  const flavor = siteFlavor();
+  const flavor = siteFlavor(palette);
   const world = index?.world && layers ? index.world : null;
   const detailZoom = index ? detailMaxZoom(index) : 0;
   const hasDetail = !!layers && !!index?.archives.length;

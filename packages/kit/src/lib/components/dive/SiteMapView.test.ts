@@ -336,3 +336,109 @@ describe('SiteMapView with fingers', () => {
     mouse.destroy();
   });
 });
+
+describe('SiteMapView labels and opening view', () => {
+  function named(id: string, x: number, y: number, label: string, depth: number | null = null) {
+    return {
+      ...node(id, x),
+      y,
+      type: 'object' as const,
+      label,
+      depth,
+      object_kind: 'tree' as const,
+    };
+  }
+  const shore = {
+    id: 'shore',
+    kind: 'shoreline' as const,
+    label: '',
+    depth: null,
+    closed: false,
+    points: [
+      { x: -400, y: -300 },
+      { x: 400, y: 300 },
+    ],
+  };
+  const lake: SiteMap = {
+    ...map,
+    kind: 'sitemap',
+    edges: [],
+    nodes: [
+      named('a', 0, 0, 'Kirschbaum', 8.5),
+      named('b', 1, 1, 'Weihnachtsbaumwald', 6.7),
+      named('c', 40, 30, 'Frosch', 11),
+    ],
+    lines: [shore],
+  };
+
+  it('drops the labels that find no free spot, keeping the node itself named', () => {
+    const crowd: SiteMap = {
+      ...lake,
+      nodes: [
+        ...['Baum', 'Kuh', 'Schild', 'Fahrrad', 'Toiletten', 'Flosse'].map((label, i) =>
+          named(`o${i}`, 0, 0, label),
+        ),
+      ],
+    };
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: crowd } });
+    flushSync();
+    const labels = [...target.querySelectorAll('text.label')].map((t) => t.textContent);
+    expect(labels[0]).toBe('Baum');
+    expect(labels.length).toBeLessThanOrEqual(4);
+    expect(target.querySelector('[aria-label="Flosse"]')).not.toBeNull();
+    unmount(app);
+  });
+
+  it('shows depths under the names only once zoomed in', () => {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: lake } });
+    flushSync();
+    expect(target.querySelectorAll('text.depth')).toHaveLength(0);
+    (target.querySelector('button[aria-label="Zoom in"]') as HTMLButtonElement).click();
+    flushSync();
+    expect([...target.querySelectorAll('text.depth')].map((t) => t.textContent)).toContain('↓11 m');
+    unmount(app);
+  });
+
+  it('opens on the objects rather than the whole shore, and resets to that view', () => {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: lake } });
+    flushSync();
+    const view = target.querySelector('g.view')!;
+    const opening = view.getAttribute('transform');
+    const scale = Number(/matrix\(([^ ]+)/.exec(opening!)![1]);
+    expect(scale).toBeGreaterThan(2);
+    expect(target.querySelector('button[aria-label="Reset view"]')).toBeNull();
+    (target.querySelector('button[aria-label="Zoom in"]') as HTMLButtonElement).click();
+    flushSync();
+    (target.querySelector('button[aria-label="Reset view"]') as HTMLButtonElement).click();
+    flushSync();
+    expect(view.getAttribute('transform')).toBe(opening);
+    unmount(app);
+  });
+
+  it('shows the whole drawing in the editor', () => {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: lake, editable: true } });
+    flushSync();
+    expect(target.querySelector('g.view')?.getAttribute('transform')).toBe('matrix(1 0 0 1 0 0)');
+    unmount(app);
+  });
+
+  it('sets every label at 12 px or more on screen', () => {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: lake } });
+    flushSync();
+    const svg = target.querySelector('svg.sitemap')!;
+    const [, , width] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    const scale = Number(
+      /matrix\(([^ ]+)/.exec(target.querySelector('g.view')!.getAttribute('transform')!)![1],
+    );
+    const k = width / 800 / scale;
+    for (const text of target.querySelectorAll('g.view text')) {
+      expect(Number(text.getAttribute('font-size')) / k).toBeGreaterThanOrEqual(12 - 1e-6);
+    }
+    unmount(app);
+  });
+});

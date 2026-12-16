@@ -31,6 +31,8 @@ import {
   project,
   spherePath,
 } from '$lib/core/map/world.js';
+import { mapThumb, type MapThumb } from '$lib/core/map/thumb.js';
+import { normalizeSiteMap } from '$lib/core/dive/sitemap.js';
 import { defineRedirect, defineRoute, type PageOwner } from './table.js';
 import { ApiError } from '../server/api.js';
 import type { Divelog } from '../server/divelog.js';
@@ -51,7 +53,16 @@ export type SiteRow = {
   max_depth_m: number | null;
   drawn: number;
   summary: string | null;
+  /** A light outline of the site's first drawn map (the default one when it is drawn), for the card. */
+  map: MapThumb | null;
 };
+
+/** The thumbnail outline of a site's default drawn map, else its first drawn one. */
+export function siteThumb(site: Pick<Site, 'maps' | 'default_map'>): MapThumb | null {
+  const drawn = site.maps.filter((m) => m.collection === 'drawn' && m.drawn);
+  const pick = drawn.find((m) => m.ref === site.default_map) ?? drawn[0];
+  return pick?.drawn ? mapThumb(normalizeSiteMap(pick.drawn)) : null;
+}
 
 export type RegionGroup = { id: string | null; name: string; sites: SiteRow[] };
 export type CountryGroup = { code: string; name: string; dives: number; regions: RegionGroup[] };
@@ -94,6 +105,7 @@ export function groupSites(sites: Site[], regions: Region[]): CountryGroup[] {
     max_depth_m: site.max_depth_m,
     drawn: site.maps.filter((m) => m.collection === 'drawn' || m.collection === 'seed').length,
     summary: site.summary,
+    map: siteThumb(site),
   }));
 
   const countries: CountryGroup[] = [];
