@@ -3,6 +3,23 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.7.1 — the log page lines up (16 December 2026)
+
+Kit only; the server is unchanged apart from its version.
+
+- Log: chart cards in a row share one height, bars fill the card and links and captions sit at
+  the bottom; the year chart labels every second year when the card is narrow.
+- Log: the records (deepest, longest, coldest) and "diving since" sit on the stats cartouche's
+  four columns, two by two on a phone.
+- Globe: it stands on a darker abyss (`--dl-color-abyss`, falling back to the page colour mixed
+  with black), so the sphere's edge reads; the controls under it start at the frame edge, with a
+  rule between "Pause rotation" / "Whole world" and the country chips; map control glyphs are
+  white.
+- Dive list: the date, depth, time and water columns have fixed widths, so they line up down the
+  list; "Show more" and "Show all" are one solid and ghost pair.
+- Selects draw their own chevron (`appearance: none`): WebKit ignored their `min-height` and drew
+  them 25 px tall on an iPhone; they are now as tall as the inputs and buttons beside them.
+
 ## 0.7.0 — Sea chart look (16 December 2026)
 
 A new look for the log and the admin, made with dennisbakhuis.nl's "Sea chart" redesign: a
