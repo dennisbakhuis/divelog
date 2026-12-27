@@ -3,6 +3,32 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.8.0 — SvelteKit 3 (27 December 2026)
+
+Breaking for hosts of `@divelog/kit`; the API major and data format stay at 1.
+
+- `@divelog/kit` needs SvelteKit 3 (`^3.0.0`), Svelte `^5.57.1` and, for the maps,
+  `maplibre-gl` `^6.23.1`. SvelteKit 2 is no longer supported.
+- Packaged with `@sveltejs/package` 4: files moved to `dist/src` and declarations to
+  `dist/types`. The export names are unchanged; the top-level `svelte` field is gone.
+- Building the kit and the reference app needs Node 26.9 or newer. The reference image is
+  `node:26.15.1-slim`.
+- Tabs and list filters update the address with shallow `goto`, so a host's `beforeNavigate`,
+  `onNavigate` and `afterNavigate` now see them; skip those with `shallow` (docs/KIT.md).
+  The kit's own unsaved-changes guards and back link ignore them.
+- The nearby list's button is now named "Use this site: <name>" (was "Use <name> instead"),
+  so its accessible name contains its visible label.
+- Leaving an editor with unsaved changes through a link that is not a page of the app now
+  follows the link after "Leave".
+- SvelteKit 3 also refuses cross-site `POST`, `PUT`, `PATCH` and `DELETE` requests without a
+  `Content-Type`; a plain-HTTP deployment of the reference app must set `ORIGIN`.
+- Svelte syntax deprecated in 5.62 (`use:`, `class:`, `{@const}`) is replaced; animejs 5.
+- Server: all Python dependencies upgraded (FastAPI 0.169, Starlette 1.11, Uvicorn 0.58,
+  Pillow 13, rapidfuzz 4, boto3 1.45). API and data shapes are unchanged, apart from
+  `format: binary` on the upload fields in the OpenAPI document. The server image moves to the
+  current `python:3.13-slim` digest, and S3 requests use botocore's `standard` retry mode by
+  default (3 attempts).
+
 ## 0.7.2 — select chevrons (16 December 2026)
 
 - The select chevron from 0.7.1 was hidden on selects whose component sets `background`

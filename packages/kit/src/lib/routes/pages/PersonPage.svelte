@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { PublicDataFor } from '../public';
-  import DiveTable from '$lib/components/dive/DiveTable.svelte';
-  import WorldMap from '$lib/components/dive/WorldMap.svelte';
-  import DetailTop from '$lib/components/dive/DetailTop.svelte';
+  import DiveTable from '#lib/components/dive/DiveTable.svelte';
+  import WorldMap from '#lib/components/dive/WorldMap.svelte';
+  import DetailTop from '#lib/components/dive/DetailTop.svelte';
   import {
     flagEmoji,
     formatDate,
@@ -11,11 +11,11 @@
     formatHours,
     formatTemp,
     pluralize,
-  } from '$lib/core/dive/format';
-  import { sitesTogether } from '$lib/core/dive/people';
-  import { barHeights } from '$lib/core/dive/stats-view';
-  import { getDivelog } from '$lib/core/dive/context';
-  import Cartouche from '$lib/components/dive/Cartouche.svelte';
+  } from '#lib/core/dive/format.js';
+  import { sitesTogether } from '#lib/core/dive/people.js';
+  import { barHeights } from '#lib/core/dive/stats-view.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import Cartouche from '#lib/components/dive/Cartouche.svelte';
 
   const { urls } = getDivelog();
 
@@ -158,9 +158,9 @@
               <li>
                 <a class="hbar-row" href={urls.site(site.slug)}>
                   <span class="name">{flagEmoji(site.country_code)} {site.name}</span>
-                  <span class="hbar-track"
-                    ><span class="hbar" style="width: {siteWidths[i]}%"></span></span
-                  >
+                  <span class="hbar-track">
+                    <span class="hbar" style="width: {siteWidths[i]}%"></span>
+                  </span>
                   <span class="hbar-value num">{site.dives}</span>
                 </a>
               </li>
@@ -184,11 +184,11 @@
               >
                 <span class="flag" aria-hidden="true">{flagEmoji(country.country_code)}</span>
                 {country.country_name}
-                <span class="num faint"
-                  >{country.dives}<span class="dl-visually-hidden">
-                    {country.dives === 1 ? 'dive' : 'dives'}</span
-                  ></span
-                >
+                <span class="num faint">
+                  {country.dives}<span class="dl-visually-hidden">
+                    {country.dives === 1 ? 'dive' : 'dives'}
+                  </span>
+                </span>
               </a>
             {/each}
           </div>
@@ -204,14 +204,14 @@
         {#each data.trips as trip (trip.slug)}
           <a class="flag-chip" href={urls.trip(trip.slug)}>
             {trip.name}
-            <span class="num faint"
-              >{trip.dives}<span class="dl-visually-hidden">
+            <span class="num faint">
+              {trip.dives}<span class="dl-visually-hidden">
                 {trip.dives === 1 ? 'dive' : 'dives'} together, {formatDateRange(
                   trip.start_date,
                   trip.end_date,
-                )}</span
-              ></span
-            >
+                )}
+              </span>
+            </span>
           </a>
         {/each}
       </div>
@@ -226,8 +226,7 @@
           <li class="bar-col">
             <span class="bar-value num" aria-hidden="true">{year.dives}</span>
             <span
-              class="bar"
-              class:current={year.year === thisYear}
+              class={['bar', { current: year.year === thisYear }]}
               style="height: {yearHeights[i]}%"
             ></span>
             <span class="bar-label num" aria-hidden="true">{String(year.year).slice(2)}</span>

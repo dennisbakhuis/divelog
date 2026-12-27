@@ -147,8 +147,7 @@
 
 <dialog
   bind:this={dialog}
-  class="dl-dialog dl-dialog--{size} {className}"
-  class:dl-dialog--bare={bare}
+  class={[`dl-dialog dl-dialog--${size ?? ''} ${className ?? ''}`, { 'dl-dialog--bare': bare }]}
   aria-labelledby={title ? titleId : undefined}
   aria-label={!title && label ? label : undefined}
   aria-describedby={description ? descId : undefined}
@@ -167,8 +166,10 @@
               type="button"
               class="dl-dialog-close"
               aria-label={closeLabel}
-              onclick={() => (open = false)}><Icon name="close" /></button
+              onclick={() => (open = false)}
             >
+              <Icon name="close" />
+            </button>
           {/if}
         </div>
       {/if}

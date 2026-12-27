@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { PublicDataFor } from '../public';
   import { page } from '$app/state';
-  import { replaceState } from '$app/navigation';
-  import { flagEmoji, formatHours, pluralize } from '$lib/core/dive/format';
+  import { goto } from '$app/navigation';
+  import { flagEmoji, formatHours, pluralize } from '#lib/core/dive/format.js';
   import {
     countryFacet,
     countryLabel,
@@ -11,12 +12,12 @@
     PEOPLE_SORTS,
     sortPeople,
     type PeopleSort,
-  } from '$lib/core/dive/people';
-  import { reveal } from '$lib/components/anim/reveal';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { copyFor } from '$lib/core/dive/config';
-  import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
-  import { staggerFor } from '$lib/components/dive/stagger';
+  } from '#lib/core/dive/people.js';
+  import { reveal } from '#lib/components/anim/reveal.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { copyFor } from '#lib/core/dive/config.js';
+  import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
+  import { staggerFor } from '#lib/components/dive/stagger.js';
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
@@ -32,12 +33,14 @@
   const shown = $derived(sortPeople(filterByCountry(data.people, country || null), sort));
 
   function sync() {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
+
     if (sort === 'dives') url.searchParams.delete('sort');
     else url.searchParams.set('sort', sort);
     if (country) url.searchParams.set('country', country);
     else url.searchParams.delete('country');
-    replaceState(url, {});
+
+    void goto(url, { shallow: true, replace: true });
   }
 
   function initials(name: string): string {
@@ -65,39 +68,38 @@
       {#each PEOPLE_SORTS as option (option.mode)}
         <button
           type="button"
-          class:active={sort === option.mode}
+          class={{ active: sort === option.mode }}
           aria-pressed={sort === option.mode}
           onclick={() => {
             sort = option.mode;
             sync();
-          }}>{option.label}</button
+          }}
         >
+          {option.label}
+        </button>
       {/each}
     </div>
     <select
-      class="dl-select"
+      class={['dl-select', { active: country !== '' }]}
       bind:value={country}
       onchange={sync}
       aria-label="Dived together in"
-      class:active={country !== ''}
     >
       <option value="">All countries</option>
       {#each countries as c (c.code)}
         <option value={c.code}>{flagEmoji(c.code)} {countryLabel(c.code)} ({c.people})</option>
       {/each}
     </select>
-    <span class="count num"
-      >{pluralize(shown.length, 'person', 'people')}{country
-        ? ` in ${countryLabel(country)}`
-        : ''}</span
-    >
+    <span class="count num">
+      {pluralize(shown.length, 'person', 'people')}{country ? ` in ${countryLabel(country)}` : ''}
+    </span>
   </div>
 
-  <ul class="people" use:reveal={{ stagger: revealStagger }}>
+  <ul class="people" {@attach fromAction(reveal, () => ({ stagger: revealStagger }))}>
     {#each shown as person (person.slug)}
       <li data-reveal>
         <a class="person dl-card" href={urls.person(person.slug)}>
-          <span class="avatar" class:has-image={person.avatar_url}>
+          <span class={['avatar', { 'has-image': person.avatar_url }]}>
             {#if person.avatar_url}
               <img src={person.avatar_url} alt="" width="56" height="56" loading="lazy" />
             {:else}
@@ -111,8 +113,8 @@
             </span>
             <span class="meta faint num">
               {#if person.stats.first_dive}
-                {@const first = person.stats.first_dive.slice(0, 4)}
-                {@const last = person.stats.last_dive?.slice(0, 4)}
+                {const first = $derived(person.stats.first_dive.slice(0, 4))}
+                {const last = $derived(person.stats.last_dive?.slice(0, 4))}
                 {sort === 'recent' && last && last !== first
                   ? `${first}–${last}`
                   : `since ${first}`}

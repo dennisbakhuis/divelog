@@ -1,8 +1,8 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
-  import SiteMapView from '$lib/components/dive/SiteMapView.svelte';
-  import Dialog from '$lib/components/ui/Dialog.svelte';
-  import Toolbar, { type ToolItem } from '$lib/components/ui/Toolbar.svelte';
+  import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
+  import Dialog from '#lib/components/ui/Dialog.svelte';
+  import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import {
     addPin,
     annotationSummary,
@@ -20,7 +20,7 @@
     type DiveMapPin,
     type MapEdge,
     type SiteMapOut,
-  } from '$lib/core/dive/sitemap';
+  } from '#lib/core/dive/sitemap.js';
 
   let {
     maps,
@@ -271,17 +271,21 @@
     class="dl-btn dl-btn-ghost dl-btn-sm"
     disabled={!canBack}
     onclick={back}
-    aria-label="Back: undo the last step"><span aria-hidden="true">↶</span> Back</button
+    aria-label="Back: undo the last step"
   >
+    <span aria-hidden="true">↶</span> Back
+  </button>
   <button
     type="button"
     class="dl-btn dl-btn-ghost dl-btn-sm"
     disabled={!canTurnHere}
-    onclick={turnHere}>Turned here</button
+    onclick={turnHere}
   >
-  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={!hasRoute} onclick={clear}
-    >Clear route</button
-  >
+    Turned here
+  </button>
+  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={!hasRoute} onclick={clear}>
+    Clear route
+  </button>
 {/snippet}
 
 {#snippet hint()}
@@ -334,8 +338,10 @@
         onclick={() => {
           onChange(removePin(value!, pin.id));
           selectedPin = null;
-        }}>Delete note</button
+        }}
       >
+        Delete note
+      </button>
     </div>
   {/if}
 {/snippet}
@@ -363,11 +369,13 @@
         class="dl-btn dl-btn-sm expand {narrow ? 'dl-btn-solid' : 'dl-btn-ghost'}"
         aria-haspopup="dialog"
         onclick={() => (expanded = true)}
-        ><Icon name="expand" /> {narrow ? 'Draw on the map' : 'Expand'}</button
       >
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => choose('')}
-        >Remove</button
-      >
+        <Icon name="expand" />
+        {narrow ? 'Draw on the map' : 'Expand'}
+      </button>
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => choose('')}>
+        Remove
+      </button>
     {/if}
   </div>
 
@@ -428,19 +436,25 @@
           type="button"
           class="dl-btn dl-btn-ghost dl-btn-sm zoom"
           aria-label="Zoom out"
-          onclick={() => bigMap?.zoomOut()}>−</button
+          onclick={() => bigMap?.zoomOut()}
         >
+          −
+        </button>
         <button
           type="button"
           class="dl-btn dl-btn-ghost dl-btn-sm zoom"
           aria-label="Zoom in"
-          onclick={() => bigMap?.zoomIn()}>+</button
+          onclick={() => bigMap?.zoomIn()}
         >
+          +
+        </button>
         <button
           type="button"
           class="dl-btn dl-btn-solid dl-btn-sm done"
-          onclick={() => (expanded = false)}>Done</button
+          onclick={() => (expanded = false)}
         >
+          Done
+        </button>
       </div>
     </div>
   </div>

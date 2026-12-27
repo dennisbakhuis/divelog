@@ -8,7 +8,7 @@ import {
   siteFormFrom,
   validateSiteForm,
 } from './site-form.js';
-import { commonsSite, fakeSite, forkSite } from '$lib/testing/sharing.js';
+import { commonsSite, fakeSite, forkSite } from '#lib/testing/sharing.js';
 
 const FIELDS = {
   objective: ['name', 'type', 'lat', 'lon', 'access', 'country'],

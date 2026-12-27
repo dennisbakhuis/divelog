@@ -43,7 +43,7 @@ docker run -d --network divelog -p 3000:3000 \
   -e DIVELOG_SITE_URL=http://localhost:3000 divelog-reference
 ```
 
-The image is `node:22-slim` with the adapter-node build, runs as a non-root user on
+The image is `node:26-slim` with the adapter-node build, runs as a non-root user on
 `PORT=3000` and has a `/health` healthcheck. `BODY_SIZE_LIMIT` is raised to 50 MB so photo and
 dive-computer uploads pass through the proxy.
 

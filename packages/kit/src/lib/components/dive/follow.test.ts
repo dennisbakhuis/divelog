@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => undefined) }));
 vi.mock('$app/navigation', () => navigation);
 
-import { followWithState, stateFrom } from './follow.js';
+import { followWithState, resumeNavigation, stateFrom } from './follow.js';
 
 function click(init: MouseEventInit = {}, target = '') {
   const link = document.createElement('a');
@@ -45,6 +45,34 @@ describe('followWithState', () => {
   it('leaves a link with a target alone', () => {
     expect(click({}, '_blank').defaultPrevented).toBe(false);
     expect(navigation.goto).not.toHaveBeenCalled();
+  });
+});
+
+describe('resumeNavigation', () => {
+  beforeEach(() => navigation.goto.mockClear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  const to = new URL('http://localhost/media/scan.pdf');
+
+  it('goes to a route of the app with goto', async () => {
+    await resumeNavigation({ willUnload: false }, to);
+    expect(navigation.goto).toHaveBeenCalledWith(to);
+  });
+
+  it('loads anything else as a document', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { assign });
+    await resumeNavigation({ willUnload: true }, to);
+    expect(assign).toHaveBeenCalledWith(to);
+    expect(navigation.goto).not.toHaveBeenCalled();
+  });
+
+  it('loads a followed link as a document when it is no route', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { assign });
+    navigation.goto.mockRejectedValueOnce(new Error('no route'));
+    click();
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/dive/5'));
   });
 });
 

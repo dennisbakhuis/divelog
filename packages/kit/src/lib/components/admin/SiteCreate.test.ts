@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import SiteCreate from './SiteCreate.svelte';
-import { resetLookups } from '$lib/core/admin/lookups.js';
-import { loadCountries } from '$lib/core/map/countries.js';
-import { fakeSite } from '$lib/testing/sharing.js';
-import type { NearbySitesOut, Region } from '$lib/core/dive/types.js';
+import { resetLookups } from '#lib/core/admin/lookups.js';
+import { loadCountries } from '#lib/core/map/countries.js';
+import { fakeSite } from '#lib/testing/sharing.js';
+import type { NearbySitesOut, Region } from '#lib/core/dive/types.js';
 
 type Call = { method: string; url: string; body: unknown };
 type Answer =
@@ -224,7 +224,7 @@ describe('SiteCreate', () => {
       '[aria-label="Adopt Cabouy from the commons"]',
     );
     expect(adopt?.textContent).toBe('Adopt');
-    target.querySelector<HTMLButtonElement>('[aria-label="Use Ressel instead"]')!.click();
+    target.querySelector<HTMLButtonElement>('[aria-label="Use this site: Ressel"]')!.click();
     await settle();
     expect(onUse).toHaveBeenCalledWith(existing);
     unmount(app);

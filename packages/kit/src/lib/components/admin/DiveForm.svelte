@@ -2,9 +2,10 @@
   import Icon from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
   import { onMount, tick, untrack } from 'svelte';
-  import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+  import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+  import { resumeNavigation } from '#lib/components/dive/follow.js';
   import { page } from '$app/state';
-  import { adminApi, adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
+  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import {
     TEMPLATE_GROUPS,
     TEMPLATE_FIELDS,
@@ -37,11 +38,11 @@
     type DiveSection,
     type TemplateField,
     type TemplateGroup,
-  } from '$lib/core/admin/dive-input';
-  import { draftNeighbours } from '$lib/core/admin/dive-list';
-  import { slugify } from '$lib/core/admin/slug';
-  import type { SiteDraft } from '$lib/core/admin/site-create';
-  import { DEFAULT_SITE_TYPE, waterDefault } from '$lib/core/dive/site-types';
+  } from '#lib/core/admin/dive-input.js';
+  import { draftNeighbours } from '#lib/core/admin/dive-list.js';
+  import { slugify } from '#lib/core/admin/slug.js';
+  import type { SiteDraft } from '#lib/core/admin/site-create.js';
+  import { DEFAULT_SITE_TYPE, waterDefault } from '#lib/core/dive/site-types.js';
   import type {
     Attachment,
     BuddyNoteInput,
@@ -56,27 +57,27 @@
     SignRequestsOut,
     Site,
     Trip,
-  } from '$lib/core/dive/types';
-  import { buddyRows, signRequestsMessage } from '$lib/core/dive/buddy-notes';
-  import { readFlag, writeFlag } from '$lib/core/admin/remembered-flag';
-  import type { NewDiveParams } from '$lib/core/dive/config';
-  import { formatDate } from '$lib/core/dive/format';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import { announce } from '$lib/core/ui/announce.js';
-  import type { ComboOption } from '$lib/core/ui/combobox.js';
-  import Combobox from '$lib/components/ui/Combobox.svelte';
-  import Dialog from '$lib/components/ui/Dialog.svelte';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
+  } from '#lib/core/dive/types.js';
+  import { buddyRows, signRequestsMessage } from '#lib/core/dive/buddy-notes.js';
+  import { readFlag, writeFlag } from '#lib/core/admin/remembered-flag.js';
+  import type { NewDiveParams } from '#lib/core/dive/config.js';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import type { ComboOption } from '#lib/core/ui/combobox.js';
+  import Combobox from '#lib/components/ui/Combobox.svelte';
+  import Dialog from '#lib/components/ui/Dialog.svelte';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
+  import Field from '#lib/components/ui/Field.svelte';
   import DiveRouteEditor from './DiveRouteEditor.svelte';
   import AnnotationStale from './AnnotationStale.svelte';
   import CommonsSearch from './CommonsSearch.svelte';
   import SiteCreate from './SiteCreate.svelte';
   import BuddyNotesPanel from './BuddyNotesPanel.svelte';
-  import { legLabel } from '$lib/core/dive/sharing';
-  import type { DiveMapAnnotation, MapEdgeRef } from '$lib/core/dive/sitemap';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { legLabel } from '#lib/core/dive/sharing.js';
+  import type { DiveMapAnnotation, MapEdgeRef } from '#lib/core/dive/sitemap.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { config, urls } = getDivelog();
   const presets = presetsFor(config);
@@ -96,6 +97,12 @@
     drafts = [],
     attachments,
     onSavedNew,
+
+    /** `GET /admin/dives/template` for this dive: previous dive, last dive at the site, recents. */
+    /** On a new dive: the `?site=&trip=&person=&date=` the form starts from. */
+    /** Every draft's number in date order, for "Save & next draft" on a draft. */
+    /** The attachments panel of a saved dive, shown as the "Photos & files" section. */
+    /** Save & new reached the new-dive page; the page starts a blank form for the next dive. */
   }: {
     dive: DiveAdmin | null;
     nextNumber: number;
@@ -104,15 +111,10 @@
     people: PersonPrivate[];
     setups: GearSetup[];
     regions: Region[];
-    /** `GET /admin/dives/template` for this dive: previous dive, last dive at the site, recents. */
     template?: DiveTemplateOut | null;
-    /** On a new dive: the `?site=&trip=&person=&date=` the form starts from. */
     prefill?: NewDiveParams | null;
-    /** Every draft's number in date order, for "Save & next draft" on a draft. */
     drafts?: number[];
-    /** The attachments panel of a saved dive, shown as the "Photos & files" section. */
     attachments?: Snippet;
-    /** Save & new reached the new-dive page; the page starts a blank form for the next dive. */
     onSavedNew?: () => void;
   } = $props();
 
@@ -209,7 +211,7 @@
     openedNotes = openedNotes.filter((n) => n.person !== person);
     storedNotes = storedNotes.filter((n) => n.person !== person);
     if (clean) saved = formSnapshot(form, computerText);
-    void invalidateAll();
+    void refreshAll();
   }
 
   function queueFiles(e: Event & { currentTarget: HTMLInputElement }) {
@@ -414,9 +416,11 @@
   // ── Pickers: site, buddies, trip ──
 
   const site = $derived(sites.find((s) => s.id === form.site_id));
+
   const siteMaps = $derived(
     (site?.maps ?? []).flatMap((m) => (m.collection === 'drawn' && m.drawn ? [m.drawn] : [])),
   );
+
   const siteOptions = $derived.by<ComboOption[]>(() => {
     const byId = new Map(sites.map((s) => [s.id, s]));
     const hintOf = (s: Site) => [s.area ?? s.country_name, s.site_type].filter(Boolean).join(' · ');
@@ -675,7 +679,7 @@
             message: `Changes made while saving are kept as unsaved changes on dive #${number}`,
           });
         leaving = true;
-        await goto(urls.admin.newDive({ date }), { invalidateAll: true });
+        await goto(urls.admin.newDive({ date }), { refreshAll: true });
         onSavedNew?.();
       } else if (after === 'next' && neighbours?.next) {
         flushBackup();
@@ -684,8 +688,8 @@
       } else if (!dive || number !== dive.number) {
         flushBackup();
         leaving = true;
-        await goto(urls.admin.dive(number), { invalidateAll: true });
-      } else await invalidateAll();
+        await goto(urls.admin.dive(number), { refreshAll: true });
+      } else await refreshAll();
       leaving = false;
       return true;
     } catch (err) {
@@ -775,6 +779,7 @@
   // ── Unsaved changes: guard and session backup ──
 
   beforeNavigate((nav) => {
+    if (nav.shallow && nav.type === 'goto') return;
     if (!dirty || leaving || nav.type === 'leave') return;
     const to = nav.to?.url;
     if (to && to.pathname === page.url.pathname && to.search === page.url.search) return;
@@ -790,7 +795,7 @@
       leaving = true;
       clearBackup(storageKey);
       if (nav.type === 'popstate' && nav.delta) history.go(nav.delta);
-      else void goto(to);
+      else void resumeNavigation(nav, to);
     });
   });
 
@@ -989,22 +994,25 @@
 </script>
 
 <svelte:window onbeforeunload={beforeUnload} onpagehide={flushBackup} onkeydown={saveShortcut} />
-<svelte:document onvisibilitychange={onVisibility} />
+
+<svelte:document onvisibilitychange={onVisibility}></svelte:document>
 
 {#if restoredAt}
   <div class="notice" role="status">
-    <span
-      >Unsaved changes from {new Date(restoredAt).toLocaleTimeString([], {
+    <span>
+      Unsaved changes from {new Date(restoredAt).toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
-      })} were restored.</span
-    >
-    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={discardRestored}
-      >Discard them</button
-    >
-    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => (restoredAt = null)}
-      >Keep</button
-    >
+      })} were restored.
+    </span>
+
+    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={discardRestored}>
+      Discard them
+    </button>
+
+    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => (restoredAt = null)}>
+      Keep
+    </button>
   </div>
 {/if}
 
@@ -1017,16 +1025,19 @@
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={!allFills.length}
-        onclick={() => sameAsPrevious()}>Same as previous dive</button
+        onclick={() => sameAsPrevious()}
       >
+        Same as previous dive
+      </button>
       {#each groupFills as g (g.group)}
         <button
           type="button"
           class="dl-tag chip"
           disabled={!g.fills.length}
           onclick={() => sameAsPrevious(TEMPLATE_GROUPS[g.group].fields)}
-          >{TEMPLATE_GROUPS[g.group].label}</button
         >
+          {TEMPLATE_GROUPS[g.group].label}
+        </button>
       {/each}
     </div>
   </div>
@@ -1089,8 +1100,10 @@
               onclick={() => {
                 durationAuto = true;
                 form.duration_min = derivedDuration;
-              }}>Use {derivedDuration} from times</button
+              }}
             >
+              Use {derivedDuration} from times
+            </button>
           {/if}
         {/snippet}
       </Field>
@@ -1136,16 +1149,21 @@
                   onclick={() => {
                     close();
                     openSiteDialog(query);
-                  }}>+ New site{query.trim() ? ` “${query.trim()}”` : ''}</button
+                  }}
                 >
+                  + New site{query.trim() ? ` “${query.trim()}”` : ''}
+                </button>
+
                 <button
                   type="button"
                   class="dl-btn dl-btn-ghost dl-btn-sm"
                   onclick={() => {
                     close();
                     openCommons(query);
-                  }}>From the commons</button
+                  }}
                 >
+                  From the commons
+                </button>
               {/snippet}
             </Combobox>
             {#if site}
@@ -1154,9 +1172,10 @@
                 href={urls.site(site.slug)}
                 target="_blank"
                 rel="noopener"
-                >View {site.name}<span class="dl-visually-hidden"> (new tab)</span>
-                <Icon name="external" /></a
               >
+                View {site.name}<span class="dl-visually-hidden">(new tab)</span>
+                <Icon name="external" />
+              </a>
             {/if}
           </div>
         {/snippet}
@@ -1167,8 +1186,10 @@
           <button
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
-            onclick={() => (adopting = false)}>Close the commons search</button
+            onclick={() => (adopting = false)}
           >
+            Close the commons search
+          </button>
         </div>
       {/if}
       <Field
@@ -1205,8 +1226,10 @@
                   type="button"
                   class="dl-btn dl-btn-ghost dl-btn-sm"
                   disabled={addingPerson}
-                  onclick={() => addPerson(query, close)}>Add person “{query.trim()}”</button
+                  onclick={() => addPerson(query, close)}
                 >
+                  Add person “{query.trim()}”
+                </button>
               {:else}
                 <span class="muted">Type a new name to add a person.</span>
               {/if}
@@ -1238,8 +1261,10 @@
                 onclick={() => {
                   close();
                   openTripDialog(query);
-                }}>+ New trip</button
+                }}
               >
+                + New trip
+              </button>
             {/snippet}
           </Combobox>
         {/snippet}
@@ -1262,12 +1287,14 @@
           type="button"
           class="dl-btn dl-btn-ghost dl-btn-sm"
           disabled={!setupHasTemplate(setup)}
-          onclick={useSetup}>Use gear setup</button
+          onclick={useSetup}
         >
+          Use gear setup
+        </button>
       </div>
       <div class="tanks">
         {#each form.tanks as tank, i (i)}
-          {@const p = `tanks.${i}`}
+          {const p = $derived(`tanks.${i}`)}
           <fieldset class="tank">
             <legend>Tank {i + 1}</legend>
             <Field label="Role" id={fieldId(`${p}.role`)} error={err(`${p}.role`)}>
@@ -1322,8 +1349,9 @@
                   }}
                 >
                   <option value="">pick…</option>
-                  {#each presets.gases as g (g.label)}<option value={g.label}>{g.label}</option
-                    >{/each}
+                  {#each presets.gases as g (g.label)}<option value={g.label}>
+                      {g.label}
+                    </option>{/each}
                 </select>
               {/snippet}
             </Field>
@@ -1413,12 +1441,13 @@
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm remove-tank"
               onclick={() => (form.tanks = form.tanks.filter((_, j) => j !== i))}
-              ><Icon name="close" /><span class="label">Remove tank</span><span
+            >
+              <Icon name="close" /><span class="label">Remove tank</span><span
                 class="dl-visually-hidden"
               >
-                {i + 1}</span
-              ></button
-            >
+                {i + 1}
+              </span>
+            </button>
           </fieldset>
         {/each}
         <div class="tank-actions">
@@ -1427,21 +1456,25 @@
             class="dl-btn dl-btn-ghost dl-btn-sm"
             onclick={() =>
               (form.tanks = [...form.tanks, emptyTank(form.tanks.length ? 'stage' : 'back')])}
-            >+ Tank</button
           >
+            + Tank
+          </button>
+
           <button
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
-            onclick={() => (form.tanks = [...form.tanks, emptyTank('deco')])}>+ Deco gas</button
+            onclick={() => (form.tanks = [...form.tanks, emptyTank('deco')])}
           >
-          <span class="muted"
-            >The first back-gas tank is the dive's gas; SAC comes from the back gas.</span
-          >
+            + Deco gas
+          </button>
+          <span class="muted">
+            The first back-gas tank is the dive's gas; SAC comes from the back gas.
+          </span>
         </div>
         <datalist id="dl-dive-cylinders">
-          {#each presets.cylinders as cyl (cyl.name)}<option value={cyl.name}
-              >{cyl.volume_l} L</option
-            >{/each}
+          {#each presets.cylinders as cyl (cyl.name)}<option value={cyl.name}>
+              {cyl.volume_l} L
+            </option>{/each}
         </datalist>
       </div>
       <div class="grid">
@@ -1495,8 +1528,10 @@
                 onclick={() => {
                   intervalAuto = true;
                   form.surface_interval = derivedInterval;
-                }}>Use {derivedInterval}</button
+                }}
               >
+                Use {derivedInterval}
+              </button>
             {/if}
           {/snippet}
         </Field>
@@ -1613,12 +1648,13 @@
           {#each presets.tags as tag (tag)}
             <button
               type="button"
-              class="dl-tag"
-              class:active={form.tags.includes(tag)}
+              class={['dl-tag', { active: form.tags.includes(tag) }]}
               data-tag={tag}
               aria-pressed={form.tags.includes(tag)}
-              onclick={() => (form.tags = toggle(form.tags, tag))}>{tag}</button
+              onclick={() => (form.tags = toggle(form.tags, tag))}
             >
+              {tag}
+            </button>
           {/each}
         </div>
       </div>
@@ -1635,6 +1671,7 @@
     <div class="stack on-map" id="map" data-section="map">
       {#if site}
         <AnnotationStale annotation={form.map_annotation} maps={siteMaps} {busy} onRepin={repin} />
+
         {#if siteMaps.length || form.map_annotation}
           <DiveRouteEditor
             maps={siteMaps}
@@ -1650,16 +1687,19 @@
               href={urls.admin.siteMaps(site.id)}
               target="_blank"
               rel="noopener"
-              >Draw a map<span class="dl-visually-hidden"> (new tab)</span>
-              <Icon name="external" /></a
             >
+              Draw a map<span class="dl-visually-hidden">(new tab)</span>
+              <Icon name="external" />
+            </a>
           {/if}
           <button
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
             disabled={refreshing}
-            onclick={refreshMaps}>{refreshing ? '↻ Refreshing…' : '↻ Refresh maps'}</button
+            onclick={refreshMaps}
           >
+            {refreshing ? '↻ Refreshing…' : '↻ Refresh maps'}
+          </button>
           <span class="muted">after drawing one in another tab</span>
         </div>
       {:else}
@@ -1712,8 +1752,10 @@
             type="button"
             class="derive"
             aria-pressed={previewing}
-            onclick={() => (previewing = !previewing)}>Preview</button
+            onclick={() => (previewing = !previewing)}
           >
+            Preview
+          </button>
         {/snippet}
       </Field>
       <Disclosure
@@ -1829,8 +1871,10 @@
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
             disabled={busy}
-            onclick={saveAsDraft}>Save as draft</button
+            onclick={saveAsDraft}
           >
+            Save as draft
+          </button>
           <span class="muted">Keeps the dive off the public log until you publish it.</span>
         </div>
       {/if}
@@ -1896,15 +1940,16 @@
             {#each queue as q, i (i)}
               <li>
                 <span>{q.file.name}</span>
-                <span class="muted"
-                  >{q.kind}{q.kind !== 'scan' && !q.public ? ' · private' : ''}</span
-                >
+                <span class="muted">
+                  {q.kind}{q.kind !== 'scan' && !q.public ? ' · private' : ''}
+                </span>
                 <button
                   type="button"
                   class="dl-btn dl-btn-ghost dl-btn-sm"
                   onclick={() => (queue = queue.filter((_, j) => j !== i))}
-                  >Remove<span class="dl-visually-hidden"> {q.file.name}</span></button
                 >
+                  Remove<span class="dl-visually-hidden">{q.file.name}</span>
+                </button>
               </li>
             {/each}
           </ul>
@@ -1919,21 +1964,27 @@
       type="submit"
       class="dl-btn dl-btn-solid"
       disabled={busy}
-      aria-keyshortcuts="Control+S Meta+S">{busy ? 'Saving…' : 'Save'}</button
+      aria-keyshortcuts="Control+S Meta+S"
     >
+      {busy ? 'Saving…' : 'Save'}
+    </button>
     <button
       type="button"
       class="dl-btn dl-btn-ghost dl-btn-sm"
       disabled={busy}
-      onclick={() => persist('new')}>Save & new</button
+      onclick={() => persist('new')}
     >
+      Save & new
+    </button>
     {#if neighbours?.next}
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={busy}
-        onclick={() => persist('next')}>Save & next draft</button
+        onclick={() => persist('next')}
       >
+        Save & next draft
+      </button>
     {/if}
     {#if canAsk}
       <label class="check ask">
@@ -1946,28 +1997,30 @@
         E-mail buddies to sign
       </label>
       {#if askBuddies && noEmail.length}
-        <span class="ask-hint" id="dl-dive-ask-hint"
-          >No e-mail address for {#each noEmail as row, i (row.id)}{i
+        <span class="ask-hint" id="dl-dive-ask-hint">
+          No e-mail address for {#each noEmail as row, i (row.id)}{i
               ? i === noEmail.length - 1
                 ? ' and '
                 : ', '
               : ''}<a href={urls.admin.person(encodeURIComponent(row.id))}>{row.name}</a>{/each}, so
-          not asked.</span
-        >
+          not asked.
+        </span>
       {/if}
     {/if}
     <span class="status" role="status">
       {#if dirty}<span class="unsaved">● Unsaved changes</span>{:else if savedLabel}<span
-          class="saved">{savedLabel}</span
-        >{/if}
+          class="saved"
+        >
+          {savedLabel}
+        </span>{/if}
     </span>
     {#if error}<span class="error">{error}</span>{/if}
     {#each unplaced as [path, message] (path)}<span class="error">{path}: {message}</span>{/each}
     <span class="spacer"></span>
     {#if neighbours?.previous}
-      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dive(neighbours.previous)}
-        >← Previous draft</a
-      >
+      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dive(neighbours.previous)}>
+        ← Previous draft
+      </a>
     {/if}
     {#if dive}
       <a
@@ -1975,15 +2028,19 @@
         href={urls.dive(dive.number)}
         target="_blank"
         rel="noopener"
-        >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span>
-        <Icon name="external" /></a
       >
+        View<span class="dl-visually-hidden">dive #{dive.number} (new tab)</span>
+        <Icon name="external" />
+      </a>
+
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm danger"
         disabled={busy}
-        onclick={remove}>Delete</button
+        onclick={remove}
       >
+        Delete
+      </button>
     {/if}
   </div>
 </form>
@@ -2010,14 +2067,17 @@
     {#if slugify(newTrip.name)}<p class="muted">slug <code>{slugify(newTrip.name)}</code></p>{/if}
     {#if tripError}<p class="error" role="alert">{tripError}</p>{/if}
     <div class="mini-actions">
-      <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm" disabled={tripBusy}
-        >{tripBusy ? 'Creating…' : 'Create trip'}</button
-      >
+      <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm" disabled={tripBusy}>
+        {tripBusy ? 'Creating…' : 'Create trip'}
+      </button>
+
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
-        onclick={() => (tripDialogOpen = false)}>Cancel</button
+        onclick={() => (tripDialogOpen = false)}
       >
+        Cancel
+      </button>
     </div>
   </form>
 </Dialog>

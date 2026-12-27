@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { BuddyNote, Tank } from '$lib/core/dive/types.js';
-import { DEFAULT_CONFIG } from '$lib/core/dive/config.js';
-import { todayLocal } from '$lib/core/dive/format.js';
-import { fakeDiveAdmin } from '$lib/components/admin/__fixtures__/dive.js';
+import type { BuddyNote, Tank } from '#lib/core/dive/types.js';
+import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
+import { todayLocal } from '#lib/core/dive/format.js';
+import { fakeDiveAdmin } from '#lib/components/admin/__fixtures__/dive.js';
 import {
   CYLINDER_PRESETS,
   DERIVED_GAS_FIELDS,

@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
-  import type { Site } from '$lib/core/dive/types';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { pinMessage } from '$lib/core/dive/revision';
-  import { matchesOrigin, ORIGIN_FILTERS, type OriginFilter } from '$lib/core/dive/sharing';
-  import OriginBadge from '$lib/components/shell/OriginBadge.svelte';
+  import type { Site } from '#lib/core/dive/types.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { pinMessage } from '#lib/core/dive/revision.js';
+  import { matchesOrigin, ORIGIN_FILTERS, type OriginFilter } from '#lib/core/dive/sharing.js';
+  import OriginBadge from '#lib/components/shell/OriginBadge.svelte';
 
   const { urls } = getDivelog();
 
@@ -87,34 +87,34 @@
     <tbody>
       {#each rows as site (site.id)}
         <tr>
-          <td
-            ><a href={urls.admin.site(site.id)}>{site.name}</a>{#if site.area}<span class="muted">
-                · {site.area}</span
-              >{/if}{#if site.private?.pin?.stale}
-              <span class="dl-tag stale"
-                >stale · r{site.private.pin.pinned_revision ?? '–'} → r{site.private.pin
-                  .current_revision}<span class="dl-visually-hidden"
-                  >: {pinMessage(site.private.pin)}</span
-                ></span
-              >{/if}</td
-          >
+          <td>
+            <a href={urls.admin.site(site.id)}>{site.name}</a>{#if site.area}<span class="muted">
+                · {site.area}
+              </span>{/if}{#if site.private?.pin?.stale}
+              <span class="dl-tag stale">
+                stale · r{site.private.pin.pinned_revision ?? '–'} → r{site.private.pin
+                  .current_revision}<span class="dl-visually-hidden">
+                  : {pinMessage(site.private.pin)}
+                </span>
+              </span>{/if}
+          </td>
           <td>{site.country ?? site.country_code}</td>
           <td>{site.site_type}</td>
           <td>{site.region ? (regionNames[site.region] ?? site.region) : '—'}</td>
-          <td
-            ><OriginBadge
+          <td>
+            <OriginBadge
               origin={site.origin}
               detail={site.forked_from ? `from ${site.forked_from}` : undefined}
-            /></td
-          >
+            />
+          </td>
           <td class="n dl-num dives">{site.dives}</td>
           <td class="n dl-num maps">{drawnCount(site) || '—'}</td>
-          <td class="row-actions"
-            ><a href={urls.site(site.slug)} target="_blank" rel="noopener"
-              >view<span class="dl-visually-hidden"> {site.name} (opens in a new tab)</span>
-              <span aria-hidden="true">↗</span></a
-            ></td
-          >
+          <td class="row-actions">
+            <a href={urls.site(site.slug)} target="_blank" rel="noopener">
+              view<span class="dl-visually-hidden"> {site.name} (opens in a new tab)</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </td>
         </tr>
       {:else}
         <tr><td colspan="8" class="muted">No sites match.</td></tr>

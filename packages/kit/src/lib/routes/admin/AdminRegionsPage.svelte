@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -38,12 +38,12 @@
           <td>{region.waters.join(', ') || '—'}</td>
           <td class="n dl-num sites">{region.sites.length}</td>
           <td class="n dl-num dives">{region.dives}</td>
-          <td class="row-actions"
-            ><a href={urls.region(region.id)} target="_blank" rel="noopener"
-              >view<span class="dl-visually-hidden"> {region.name} (opens in a new tab)</span>
-              <span aria-hidden="true">↗</span></a
-            ></td
-          >
+          <td class="row-actions">
+            <a href={urls.region(region.id)} target="_blank" rel="noopener">
+              view<span class="dl-visually-hidden"> {region.name} (opens in a new tab)</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </td>
         </tr>
       {:else}
         <tr><td colspan="7" class="muted">No regions yet.</td></tr>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ImportResult } from '$lib/core/dive/types.js';
+import type { ImportResult } from '#lib/core/dive/types.js';
 import {
   DEFAULT_LIST_QUERY,
   ariaSort,

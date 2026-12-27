@@ -1,17 +1,17 @@
 <script lang="ts">
   import type { PublicDataFor } from '../public';
-  import DiveTable from '$lib/components/dive/DiveTable.svelte';
-  import Gallery from '$lib/components/dive/Gallery.svelte';
-  import MapPanel from '$lib/components/dive/MapPanel.svelte';
-  import SiteLocatorMap from '$lib/components/dive/SiteLocatorMap.svelte';
-  import DetailTop from '$lib/components/dive/DetailTop.svelte';
-  import { flagEmoji, formatDate, formatDepth, pluralize } from '$lib/core/dive/format';
-  import { barHeights, waterTempByMonth } from '$lib/core/dive/stats-view';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { revisionLine } from '$lib/core/dive/revision';
-  import SiteAttribution from '$lib/components/dive/SiteAttribution.svelte';
-  import Cartouche from '$lib/components/dive/Cartouche.svelte';
-  import Term from '$lib/components/dive/Term.svelte';
+  import DiveTable from '#lib/components/dive/DiveTable.svelte';
+  import Gallery from '#lib/components/dive/Gallery.svelte';
+  import MapPanel from '#lib/components/dive/MapPanel.svelte';
+  import SiteLocatorMap from '#lib/components/dive/SiteLocatorMap.svelte';
+  import DetailTop from '#lib/components/dive/DetailTop.svelte';
+  import { flagEmoji, formatDate, formatDepth, pluralize } from '#lib/core/dive/format.js';
+  import { barHeights, waterTempByMonth } from '#lib/core/dive/stats-view.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { revisionLine } from '#lib/core/dive/revision.js';
+  import SiteAttribution from '#lib/components/dive/SiteAttribution.svelte';
+  import Cartouche from '#lib/components/dive/Cartouche.svelte';
+  import Term from '#lib/components/dive/Term.svelte';
 
   const { urls } = getDivelog();
 
@@ -91,8 +91,9 @@
           <div>
             <dt>Water</dt>
             <dd class="small">
-              {site.water}{#if site.halocline}&nbsp;·&nbsp;<Term id="halocline">halocline</Term
-                >{site.halocline_m !== null ? ` at ${site.halocline_m} m` : ''}{/if}
+              {site.water}{#if site.halocline}&nbsp;·&nbsp;<Term id="halocline">
+                  halocline
+                </Term>{site.halocline_m !== null ? ` at ${site.halocline_m} m` : ''}{/if}
             </dd>
           </div>
         {/if}
@@ -114,8 +115,10 @@
                 href="https://www.openstreetmap.org/?mlat={site.lat}&mlon={site.lon}#map=15/{site.lat}/{site.lon}"
                 target="_blank"
                 rel="noopener"
-                class="nowrap">{site.lat.toFixed(4)}, {site.lon.toFixed(4)}</a
+                class="nowrap"
               >
+                {site.lat.toFixed(4)}, {site.lon.toFixed(4)}
+              </a>
             </dd>
           </div>
         {:else}
@@ -130,9 +133,9 @@
             <dd class="small">
               {site.access.note ?? ''}
               {#if site.access.lat !== null && site.access.lon !== null}
-                <span class="faint nowrap"
-                  >({site.access.lat.toFixed(4)}, {site.access.lon.toFixed(4)})</span
-                >
+                <span class="faint nowrap">
+                  ({site.access.lat.toFixed(4)}, {site.access.lon.toFixed(4)})
+                </span>
               {/if}
             </dd>
           </div>
@@ -241,17 +244,16 @@
       <h2>What it cost</h2>
       <table class="prices">
         <caption class="dl-visually-hidden">Entry prices at {site.name}, newest first</caption>
-        <thead
-          ><tr><th scope="col">When</th><th scope="col">Price</th><th scope="col">Note</th></tr
-          ></thead
-        >
+        <thead>
+          <tr><th scope="col">When</th><th scope="col">Price</th><th scope="col">Note</th></tr>
+        </thead>
         <tbody>
           {#each [...site.prices].sort( (a, b) => b.date.localeCompare(a.date) ) as price (price.date + price.note)}
             <tr>
               <td class="num">{formatDate(price.date)}</td>
-              <td class="num"
-                >{price.amount === 0 ? 'free' : `${price.amount.toFixed(2)} ${price.currency}`}</td
-              >
+              <td class="num">
+                {price.amount === 0 ? 'free' : `${price.amount.toFixed(2)} ${price.currency}`}
+              </td>
               <td>{price.note}</td>
             </tr>
           {/each}
@@ -287,11 +289,11 @@
           <li>
             <a class="nearby-site dl-card" href={urls.site(other.slug)}>
               <span class="nearby-name">{flagEmoji(other.country_code)} {other.name}</span>
-              <span class="nearby-meta num"
-                >{other.distance_km.toFixed(1)} km · {other.dives
+              <span class="nearby-meta num">
+                {other.distance_km.toFixed(1)} km · {other.dives
                   ? pluralize(other.dives, 'dive')
-                  : 'not dived yet'} · {other.site_type}</span
-              >
+                  : 'not dived yet'} · {other.site_type}
+              </span>
             </a>
           </li>
         {/each}
@@ -310,8 +312,7 @@
               {#each visits as [year, dives] (year)}
                 <button
                   type="button"
-                  class="year"
-                  class:active={openYear === year}
+                  class={['year', { active: openYear === year }]}
                   aria-pressed={openYear === year}
                   onclick={() => (openYear = openYear === year ? null : year)}
                 >
@@ -322,9 +323,9 @@
                     style="height: {Math.min(100, 12 + dives.length * 12)}%"
                   ></span>
                   <span class="num" aria-hidden="true">{dives.length}</span>
-                  <span class="dl-visually-hidden"
-                    >{year}: {pluralize(dives.length, 'dive')}, show only these</span
-                  >
+                  <span class="dl-visually-hidden">
+                    {year}: {pluralize(dives.length, 'dive')}, show only these
+                  </span>
                 </button>
               {/each}
             </div>
@@ -336,12 +337,11 @@
             <div class="temps" aria-hidden="true">
               {#each temps as month, i (month.month)}
                 <div class="temp-col">
-                  <span class="temp-value num"
-                    >{month.temp !== null ? `${Math.round(month.temp)}°` : ''}</span
-                  >
+                  <span class="temp-value num">
+                    {month.temp !== null ? `${Math.round(month.temp)}°` : ''}
+                  </span>
                   <span
-                    class="temp-bar"
-                    class:empty={month.temp === null}
+                    class={['temp-bar', { empty: month.temp === null }]}
                     style="height: {tempHeights[i]}%"
                   ></span>
                   <span class="temp-label num">{month.label}</span>
@@ -353,10 +353,9 @@
               <table>
                 <caption>Mean water temperature per month at {site.name}</caption>
                 <thead>
-                  <tr
-                    ><th scope="col">Month</th><th scope="col">Mean</th><th scope="col">Dives</th
-                    ></tr
-                  >
+                  <tr>
+                    <th scope="col">Month</th><th scope="col">Mean</th><th scope="col">Dives</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {#each temps as month (month.month)}
@@ -385,7 +384,7 @@
       {#if site.sources.length}
         <ul>
           {#each site.sources as source (source)}
-            {@const [title, url] = source.split(' — ')}
+            {const [title, url] = $derived(source.split(' — '))}
             <li>
               {#if url}<a href={url} rel="noopener">{title}</a>{:else}{source}{/if}
             </li>

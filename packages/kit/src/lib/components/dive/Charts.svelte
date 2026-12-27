@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { tagLabel } from './tag-label';
   import { glossaryEntry } from './glossary';
-  import { getDivelog } from '$lib/core/dive/context';
-  import type { DiveListItem } from '$lib/core/dive/types';
-  import { toggleTag, type DiveFilter } from '$lib/core/dive/filter';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import type { DiveListItem } from '#lib/core/dive/types.js';
+  import { toggleTag, type DiveFilter } from '#lib/core/dive/filter.js';
   import {
     axisYears,
     bandActive,
@@ -23,11 +24,11 @@
     waterByCountry,
     yearActive,
     yearBars,
-  } from '$lib/core/dive/charts-view';
-  import { flagEmoji, formatHours } from '$lib/core/dive/format';
-  import { today } from '$lib/core/dive/timeline';
-  import { counter } from '$lib/components/anim/counter';
-  import { inView } from '$lib/components/anim/inview';
+  } from '#lib/core/dive/charts-view.js';
+  import { flagEmoji, formatHours } from '#lib/core/dive/format.js';
+  import { today } from '#lib/core/dive/timeline.js';
+  import { counter } from '#lib/components/anim/counter.js';
+  import { inView } from '#lib/components/anim/inview.js';
 
   const { urls } = getDivelog();
   let {
@@ -126,44 +127,49 @@
 </script>
 
 <div class="charts">
-  <div class="chart dl-card" use:inView>
+  <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
     <h3>Dives per year</h3>
     <div class="bars" style="--n: {years.length}">
       {#each years as year, i (year.year)}
         <button
           type="button"
-          class="bar-col"
-          class:active={yearActive(filter, year.year)}
-          class:empty={narrowed && !year.selected}
-          class:current={year.year === currentYear}
+          class={[
+            'bar-col',
+            {
+              active: yearActive(filter, year.year),
+              empty: narrowed && !year.selected,
+              current: year.year === currentYear,
+            },
+          ]}
           style="--i: {i}"
           aria-pressed={yearActive(filter, year.year)}
           onclick={() => onChange(toggleYear(filter, year.year))}
         >
-          <span class="dl-visually-hidden"
-            >{year.year}: {year.total} dives, {formatHours(year.minutes)}{narrowed
+          <span class="dl-visually-hidden">
+            {year.year}: {year.total} dives, {formatHours(year.minutes)}{narrowed
               ? `, ${year.selected} selected`
-              : ''}</span
-          >
+              : ''}
+          </span>
           <span class="bar-stack" aria-hidden="true">
-            <span class="bar-value dl-num" style="bottom: {pct(year.selected, yearMax)}%"
-              >{narrowed && !year.selected ? '' : year.selected}</span
-            >
+            <span class="bar-value dl-num" style="bottom: {pct(year.selected, yearMax)}%">
+              {narrowed && !year.selected ? '' : year.selected}
+            </span>
             {#if narrowed}<span class="bar ghost" style="height: {pct(year.total, yearMax)}%"
               ></span>{/if}
             <span class="bar" style="height: {pct(year.selected, yearMax)}%"></span>
           </span>
           <span
-            class="bar-label dl-num"
-            class:minor={(years.length - 1 - i) % 2 === 1}
-            aria-hidden="true">{String(year.year).slice(2)}</span
+            class={['bar-label dl-num', { minor: (years.length - 1 - i) % 2 === 1 }]}
+            aria-hidden="true"
           >
+            {String(year.year).slice(2)}
+          </span>
         </button>
       {/each}
     </div>
   </div>
 
-  <div class="chart dl-card" use:inView>
+  <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
     <h3>Hours underwater, cumulative</h3>
     {#if cumulative.length > 1}
       <div class="plot" bind:clientWidth={plotWidth} bind:clientHeight={plotHeight}>
@@ -178,9 +184,9 @@
         >
           {#each grid as hours (hours)}
             <line x1={PAD.l} x2={W - PAD.r} y1={cy(hours)} y2={cy(hours)} class="grid" />
-            <text x={PAD.l - 6} y={cy(hours) + 3} text-anchor="end" class="axis dl-num"
-              >{hours} h</text
-            >
+            <text x={PAD.l - 6} y={cy(hours) + 3} text-anchor="end" class="axis dl-num">
+              {hours} h
+            </text>
           {/each}
           <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} class="grid base" />
           {#if narrowed}
@@ -194,18 +200,20 @@
               x={cx(year - cumulative[0].year)}
               y={H - 6}
               text-anchor="middle"
-              class="axis dl-num">{year}</text
+              class="axis dl-num"
             >
+              {year}
+            </text>
           {/each}
           {#if readout}
-            {@const i = cumulative.indexOf(readout)}
+            {const i = $derived(cumulative.indexOf(readout))}
             <line x1={cx(i)} x2={cx(i)} y1={PAD.t} y2={H - PAD.b} class="cursor" />
             <circle cx={cx(i)} cy={cy(readout.selectedHours)} r="3.5" class="dot" />
           {/if}
           {#if endPoint}
-            <text x={W - PAD.r + 6} y={cy(endPoint.selectedHours) + 3} class="end dl-num"
-              >{Math.round(endPoint.selectedHours)} h</text
-            >
+            <text x={W - PAD.r + 6} y={cy(endPoint.selectedHours) + 3} class="end dl-num">
+              {Math.round(endPoint.selectedHours)} h
+            </text>
           {/if}
         </svg>
       </div>
@@ -213,21 +221,21 @@
         <p class="readout dl-num">
           <span class="year">{readout.year}</span>
           <span>{Math.round(readout.selectedHours)} h by year end</span>
-          <span class="faint"
-            >+{formatHours(Math.round(years[cumulative.indexOf(readout)]?.selectedMinutes ?? 0))}
-            · {readout.selectedDives} dives</span
-          >
+          <span class="faint">
+            +{formatHours(Math.round(years[cumulative.indexOf(readout)]?.selectedMinutes ?? 0))}
+            · {readout.selectedDives} dives
+          </span>
         </p>
       {/if}
     {/if}
   </div>
 
   {#if rhythm.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Rhythm</h3>
       <dl class="tiles">
         {#each rhythm as tile (tile.label)}
-          {@const parsed = numeric(tile.value)}
+          {const parsed = $derived(numeric(tile.value))}
           <div class="tile">
             <dt>{tile.label}</dt>
             <dd>
@@ -235,14 +243,16 @@
                 <span
                   class="dl-num"
                   aria-hidden="true"
-                  use:counter={{
+                  {@attach fromAction(counter, () => ({
                     value: parsed.n,
                     suffix: parsed.suffix,
                     decimals: parsed.decimals,
                     group: tile.group,
                     duration: 1200,
-                  }}>{tile.value}</span
-                ><span class="dl-visually-hidden">{tile.value}</span>
+                  }))}
+                >
+                  {tile.value}
+                </span><span class="dl-visually-hidden">{tile.value}</span>
               {:else}
                 <span class="dl-num">{tile.value}</span>
               {/if}
@@ -255,28 +265,32 @@
   {/if}
 
   {#if depths.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Max depth</h3>
       <div class="bars" style="--n: {depths.length}">
         {#each depths as band, i (band.label)}
           <button
             type="button"
-            class="bar-col"
-            class:active={bandActive({ min: filter.minDepth, max: filter.maxDepth }, band)}
-            class:empty={narrowed && !band.selected}
+            class={[
+              'bar-col',
+              {
+                active: bandActive({ min: filter.minDepth, max: filter.maxDepth }, band),
+                empty: narrowed && !band.selected,
+              },
+            ]}
             style="--i: {i}"
             aria-pressed={bandActive({ min: filter.minDepth, max: filter.maxDepth }, band)}
             onclick={() => onChange(toggleDepthBand(filter, band))}
           >
-            <span class="dl-visually-hidden"
-              >Max depth {band.label} m: {band.total} dives{narrowed
+            <span class="dl-visually-hidden">
+              Max depth {band.label} m: {band.total} dives{narrowed
                 ? `, ${band.selected} selected`
-                : ''}</span
-            >
+                : ''}
+            </span>
             <span class="bar-stack" aria-hidden="true">
-              <span class="bar-value dl-num" style="bottom: {pct(band.selected, depthMax)}%"
-                >{narrowed && !band.selected ? '' : band.selected}</span
-              >
+              <span class="bar-value dl-num" style="bottom: {pct(band.selected, depthMax)}%">
+                {narrowed && !band.selected ? '' : band.selected}
+              </span>
               {#if narrowed}<span
                   class="bar depth ghost"
                   style="height: {pct(band.total, depthMax)}%"
@@ -291,28 +305,32 @@
   {/if}
 
   {#if durations.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Bottom time</h3>
       <div class="bars" style="--n: {durations.length}">
         {#each durations as band, i (band.label)}
           <button
             type="button"
-            class="bar-col"
-            class:active={bandActive({ min: filter.minDuration, max: filter.maxDuration }, band)}
-            class:empty={narrowed && !band.selected}
+            class={[
+              'bar-col',
+              {
+                active: bandActive({ min: filter.minDuration, max: filter.maxDuration }, band),
+                empty: narrowed && !band.selected,
+              },
+            ]}
             style="--i: {i}"
             aria-pressed={bandActive({ min: filter.minDuration, max: filter.maxDuration }, band)}
             onclick={() => onChange(toggleDurationBand(filter, band))}
           >
-            <span class="dl-visually-hidden"
-              >Bottom time {band.label} min: {band.total} dives{narrowed
+            <span class="dl-visually-hidden">
+              Bottom time {band.label} min: {band.total} dives{narrowed
                 ? `, ${band.selected} selected`
-                : ''}</span
-            >
+                : ''}
+            </span>
             <span class="bar-stack" aria-hidden="true">
-              <span class="bar-value dl-num" style="bottom: {pct(band.selected, durationMax)}%"
-                >{narrowed && !band.selected ? '' : band.selected}</span
-              >
+              <span class="bar-value dl-num" style="bottom: {pct(band.selected, durationMax)}%">
+                {narrowed && !band.selected ? '' : band.selected}
+              </span>
               {#if narrowed}<span
                   class="bar time ghost"
                   style="height: {pct(band.total, durationMax)}%"
@@ -327,27 +345,29 @@
   {/if}
 
   {#if water.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Water by country</h3>
       <ul class="hbars">
         {#each water as row, i (row.code)}
           <li>
             <button
               type="button"
-              class="hbar-row temp"
-              class:active={filter.country === row.code}
-              class:empty={narrowed && !row.selected}
+              class={[
+                'hbar-row temp',
+                { active: filter.country === row.code, empty: narrowed && !row.selected },
+              ]}
               style="--i: {i}"
               aria-pressed={filter.country === row.code}
               onclick={() => onChange(toggleOne(filter, 'country', row.code))}
             >
-              <span class="dl-visually-hidden"
-                >{row.name}: {row.min} to {row.max} °C, median {Math.round(row.median)} °C, over {row.dives}
-                dives</span
-              >
-              <span class="name" aria-hidden="true"
-                ><span class="flag">{flagEmoji(row.code)}</span> {row.name}</span
-              >
+              <span class="dl-visually-hidden">
+                {row.name}: {row.min} to {row.max} °C, median {Math.round(row.median)} °C, over {row.dives}
+                dives
+              </span>
+              <span class="name" aria-hidden="true">
+                <span class="flag">{flagEmoji(row.code)}</span>
+                {row.name}
+              </span>
               <span class="range-track" aria-hidden="true">
                 <span
                   class="range"
@@ -367,25 +387,24 @@
   {/if}
 
   {#if tags.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Dive types</h3>
       <ul class="hbars">
         {#each tags as tag, i (tag.tag)}
           <li>
             <button
               type="button"
-              class="hbar-row"
-              class:active={filter.tags.includes(tag.tag)}
-              class:empty={narrowed && !tag.selected}
+              class={[
+                'hbar-row',
+                { active: filter.tags.includes(tag.tag), empty: narrowed && !tag.selected },
+              ]}
               style="--i: {i}"
               aria-pressed={filter.tags.includes(tag.tag)}
               onclick={() => onChange(toggleTag(filter, tag.tag))}
             >
-              <span class="dl-visually-hidden"
-                >{tagLabel(tag.tag)}: {tag.total} dives{narrowed
-                  ? `, ${tag.selected} selected`
-                  : ''}</span
-              >
+              <span class="dl-visually-hidden">
+                {tagLabel(tag.tag)}: {tag.total} dives{narrowed ? `, ${tag.selected} selected` : ''}
+              </span>
               <span class="dl-tag" data-tag={tag.tag} aria-hidden="true">{tagLabel(tag.tag)}</span>
               <span aria-hidden="true" class="hbar-track">
                 {#if narrowed}<span class="hbar ghost" style="width: {pct(tag.total, tagMax)}%"
@@ -404,25 +423,24 @@
   {/if}
 
   {#if sites.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Most dived sites</h3>
       <ul class="hbars">
         {#each sites as site, i (site.slug)}
           <li>
             <button
               type="button"
-              class="hbar-row wide neutral"
-              class:active={filter.site === site.slug}
-              class:empty={narrowed && !site.selected}
+              class={[
+                'hbar-row wide neutral',
+                { active: filter.site === site.slug, empty: narrowed && !site.selected },
+              ]}
               style="--i: {i}"
               aria-pressed={filter.site === site.slug}
               onclick={() => onChange(toggleOne(filter, 'site', site.slug))}
             >
-              <span class="dl-visually-hidden"
-                >{site.name}: {site.total} dives{narrowed
-                  ? `, ${site.selected} selected`
-                  : ''}</span
-              >
+              <span class="dl-visually-hidden">
+                {site.name}: {site.total} dives{narrowed ? `, ${site.selected} selected` : ''}
+              </span>
               <span class="name" aria-hidden="true">{site.name}</span>
               <span class="hbar-track" aria-hidden="true">
                 {#if narrowed}<span class="hbar ghost" style="width: {pct(site.total, siteMax)}%"
@@ -438,25 +456,24 @@
   {/if}
 
   {#if people.length}
-    <div class="chart dl-card" use:inView>
+    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
       <h3>Dived most with</h3>
       <ul class="hbars">
         {#each people as person, i (person.slug)}
           <li>
             <button
               type="button"
-              class="hbar-row wide neutral"
-              class:active={filter.person === person.slug}
-              class:empty={narrowed && !person.selected}
+              class={[
+                'hbar-row wide neutral',
+                { active: filter.person === person.slug, empty: narrowed && !person.selected },
+              ]}
               style="--i: {i}"
               aria-pressed={filter.person === person.slug}
               onclick={() => onChange(toggleOne(filter, 'person', person.slug))}
             >
-              <span class="dl-visually-hidden"
-                >{person.name}: {person.total} dives{narrowed
-                  ? `, ${person.selected} selected`
-                  : ''}</span
-              >
+              <span class="dl-visually-hidden">
+                {person.name}: {person.total} dives{narrowed ? `, ${person.selected} selected` : ''}
+              </span>
               <span class="name" aria-hidden="true">{person.name}</span>
               <span class="hbar-track" aria-hidden="true">
                 {#if narrowed}<span

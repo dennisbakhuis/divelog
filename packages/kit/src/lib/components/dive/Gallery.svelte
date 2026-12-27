@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Attachment } from '$lib/core/dive/types';
-  import Dialog from '$lib/components/ui/Dialog.svelte';
+  import type { Attachment } from '#lib/core/dive/types.js';
+  import Dialog from '#lib/components/ui/Dialog.svelte';
 
   let { items, kind }: { items: Attachment[]; kind: 'photo' | 'scan' | 'map' } = $props();
   let open = $state<Attachment | null>(null);
@@ -10,7 +10,7 @@
   }
 </script>
 
-<div class="gallery" class:single={items.length === 1} class:scans={kind === 'scan'}>
+<div class={['gallery', { single: items.length === 1, scans: kind === 'scan' }]}>
   {#each items as item (item.id)}
     {#if item.mime.startsWith('image/')}
       <button

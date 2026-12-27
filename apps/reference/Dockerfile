@@ -1,13 +1,13 @@
 # The reference app as a standalone image (SvelteKit, adapter-node).
 # Build from the monorepo root: docker build -f apps/reference/Dockerfile -t divelog-reference .
 #
-# Both stages pin node:22.23.4-slim (bookworm) by index digest, the first Node 22 release that
-# distrusts the compromised eMudhra intermediates (17 October 2026), and install Debian's
-# ca-certificates at the suite's current version. Bump the digest with
+# Both stages pin node:26.15.1-slim (bookworm) by index digest and install Debian's
+# ca-certificates at the suite's current version. Do not go below 26.12.1, the first Node 26
+# release that distrusts the compromised eMudhra intermediates (October 2026). Bump the digest with
 #   docker buildx imagetools inspect node:<version>-slim
 # (it must list manifests) and check the trust probe in docs/DEPLOY.md.
 
-FROM node:22.23.4-slim@sha256:5991875dfb80938dd8a6ba3fe3e96fd04929e70792762b3319d8caadbbe229bc AS builder
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS builder
 
 WORKDIR /repo
 
@@ -15,9 +15,9 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
-RUN corepack enable
-
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Node 26 images ship no corepack: install the pnpm version pinned in package.json
+RUN npm install --global "$(node -p "require('./package.json').packageManager")"
 COPY packages/kit/package.json packages/kit/
 COPY apps/reference/package.json apps/reference/
 RUN pnpm install --frozen-lockfile --ignore-scripts
@@ -28,7 +28,7 @@ COPY apps/reference apps/reference
 RUN pnpm --filter @divelog/kit build && pnpm --filter reference build
 RUN pnpm --filter reference deploy --prod --legacy /out && cp -r apps/reference/build /out/build
 
-FROM node:22.23.4-slim@sha256:5991875dfb80938dd8a6ba3fe3e96fd04929e70792762b3319d8caadbbe229bc AS runtime
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runtime
 
 WORKDIR /app
 

@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 
 /** True when the visitor asked for less motion; every animation checks this first. */
 export function reducedMotion(): boolean {
@@ -26,6 +26,7 @@ export function hexToRgb(hex: string): [number, number, number] {
       : h,
     16,
   );
+
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 

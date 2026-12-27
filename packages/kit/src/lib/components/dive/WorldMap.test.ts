@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import WorldMap from './WorldMap.svelte';
-import type { MapSite } from '$lib/core/dive/types.js';
-import { key, render } from '$lib/components/ui/__fixtures__/test-utils.js';
+import type { MapSite } from '#lib/core/dive/types.js';
+import { key, render } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 function dot(slug: string, name: string, dives: number) {
   return {

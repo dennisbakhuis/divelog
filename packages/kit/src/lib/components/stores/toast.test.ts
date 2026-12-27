@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { toast } from './toast.svelte';
-import { registerLiveRegion, resetAnnouncer } from '$lib/core/ui/announce.js';
-import Toast from '$lib/components/shell/Toast.svelte';
+import { registerLiveRegion, resetAnnouncer } from '#lib/core/ui/announce.js';
+import Toast from '#lib/components/shell/Toast.svelte';
 
 beforeEach(() => {
   vi.useFakeTimers();

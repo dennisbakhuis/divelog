@@ -6,8 +6,8 @@ vi.mock('$app/state', () => ({
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
 
 import RegionPage from './RegionPage.svelte';
-import type { MapSite, RegionSite } from '$lib/core/dive/types.js';
-import { render } from '$lib/components/ui/__fixtures__/test-utils.js';
+import type { MapSite, RegionSite } from '#lib/core/dive/types.js';
+import { render } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 function site(slug: string, name: string, dives: number): RegionSite {
   return {

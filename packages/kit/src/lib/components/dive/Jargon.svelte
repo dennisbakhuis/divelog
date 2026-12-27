@@ -7,5 +7,6 @@
   const parts = $derived(splitJargon(text));
 </script>
 
-{#each parts as part, i (i)}{#if part.id}<Term id={part.id}>{part.text}</Term
-    >{:else}{part.text}{/if}{/each}
+{#each parts as part, i (i)}{#if part.id}<Term id={part.id}>
+      {part.text}
+    </Term>{:else}{part.text}{/if}{/each}

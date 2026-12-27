@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { DiveMapAnnotation, MapEdgeRef, SiteMapOut } from '$lib/core/dive/sitemap';
+  import type { DiveMapAnnotation, MapEdgeRef, SiteMapOut } from '#lib/core/dive/sitemap.js';
   import {
     annotationHealth,
     legLabel,
     repinAnnotation,
     staleMessage,
-  } from '$lib/core/dive/sharing';
+  } from '#lib/core/dive/sharing.js';
 
   let {
     annotation,
@@ -36,14 +36,14 @@
     <p>{staleMessage(health)}</p>
     {#if health.dropped.length}
       <p class="legs">
-        Re-pinning drops <span class="dl-num"
-          >{health.dropped.map((leg) => legLabel(leg, map)).join(', ')}</span
-        >.
+        Re-pinning drops <span class="dl-num">
+          {health.dropped.map((leg) => legLabel(leg, map)).join(', ')}
+        </span>.
       </p>
     {/if}
-    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={busy} onclick={repin}
-      >{busy ? 'Re-pinning…' : 'Re-pin route to the current map'}</button
-    >
+    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={busy} onclick={repin}>
+      {busy ? 'Re-pinning…' : 'Re-pin route to the current map'}
+    </button>
   </div>
 {/if}
 

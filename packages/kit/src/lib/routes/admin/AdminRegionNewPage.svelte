@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import RegionForm from './RegionForm.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 </script>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DivelogProvider from '$lib/components/dive/DivelogProvider.svelte';
+  import DivelogProvider from '#lib/components/dive/DivelogProvider.svelte';
   import ContextProbe from './ContextProbe.svelte';
   import type { DivelogConfig } from '../config';
   import type { Divelog } from '../context';

@@ -1,7 +1,7 @@
 /** Open Graph cards for dive and site pages, rendered on request. */
 import { error, type RequestEvent } from '@sveltejs/kit';
-import type { Dive, DiveListItem, Site } from '$lib/core/dive/types.js';
-import type { OgKind } from '$lib/core/dive/config.js';
+import type { Dive, DiveListItem, Site } from '#lib/core/dive/types.js';
+import type { OgKind } from '#lib/core/dive/config.js';
 import { ApiError } from '../server/api.js';
 import type { Divelog } from '../server/divelog.js';
 import { diveCardSvg, siteCardSvg } from './card.js';

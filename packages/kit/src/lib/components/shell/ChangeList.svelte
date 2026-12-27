@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { ChangeEntry } from '$lib/core/dive/types';
-  import { formatDate } from '$lib/core/dive/format';
+  import type { ChangeEntry } from '#lib/core/dive/types.js';
+  import { formatDate } from '#lib/core/dive/format.js';
 
   let {
     entries,

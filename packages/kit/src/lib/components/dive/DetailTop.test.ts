@@ -20,7 +20,7 @@ vi.mock('$app/navigation', () => navigation);
 
 import { flushSync } from 'svelte';
 import DetailTop from './DetailTop.svelte';
-import { render, settle } from '$lib/components/ui/__fixtures__/test-utils.js';
+import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 let destroy: (() => void) | undefined;
 afterEach(() => {
@@ -61,6 +61,22 @@ describe('DetailTop', () => {
     const target = top();
     for (const listener of navigation.listeners)
       listener({ from: { url: new URL('http://localhost/dive?site=mex-nohoch') } });
+    flushSync();
+    await settle();
+    expect(target.querySelector('a.back')?.getAttribute('href')).toBe('/dive?site=mex-nohoch');
+  });
+
+  it('keeps the list it came from across a shallow navigation', async () => {
+    const target = top();
+    const listeners = navigation.listeners as ((nav: object) => void)[];
+    for (const listener of listeners)
+      listener({ from: { url: new URL('http://localhost/dive?site=mex-nohoch') } });
+    for (const listener of listeners)
+      listener({
+        type: 'goto',
+        shallow: true,
+        from: { url: new URL('http://localhost/dive/650') },
+      });
     flushSync();
     await settle();
     expect(target.querySelector('a.back')?.getAttribute('href')).toBe('/dive?site=mex-nohoch');

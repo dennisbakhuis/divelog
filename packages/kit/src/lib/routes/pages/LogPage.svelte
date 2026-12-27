@@ -1,30 +1,31 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { PublicDataFor } from '../public';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import StatsBand from '$lib/components/dive/StatsBand.svelte';
-  import WorldMap from '$lib/components/dive/WorldMap.svelte';
-  import DiveGlobe from '$lib/components/dive/DiveGlobe.svelte';
-  import Charts from '$lib/components/dive/Charts.svelte';
-  import DiveTimeline from '$lib/components/dive/DiveTimeline.svelte';
-  import DiveFilters from '$lib/components/dive/DiveFilters.svelte';
-  import DiveSort from '$lib/components/dive/DiveSort.svelte';
-  import DiveTable from '$lib/components/dive/DiveTable.svelte';
+  import StatsBand from '#lib/components/dive/StatsBand.svelte';
+  import WorldMap from '#lib/components/dive/WorldMap.svelte';
+  import DiveGlobe from '#lib/components/dive/DiveGlobe.svelte';
+  import Charts from '#lib/components/dive/Charts.svelte';
+  import DiveTimeline from '#lib/components/dive/DiveTimeline.svelte';
+  import DiveFilters from '#lib/components/dive/DiveFilters.svelte';
+  import DiveSort from '#lib/components/dive/DiveSort.svelte';
+  import DiveTable from '#lib/components/dive/DiveTable.svelte';
   import {
     applyFilter,
     filterFromParams,
     filterToParams,
     hitsOf,
     type DiveFilter,
-  } from '$lib/core/dive/filter';
-  import { listScale, yearsOf } from '$lib/core/dive/list-view';
-  import { reveal } from '$lib/components/anim/reveal';
-  import type { GlobeView } from '$lib/core/map/globe';
+  } from '#lib/core/dive/filter.js';
+  import { listScale, yearsOf } from '#lib/core/dive/list-view.js';
+  import { reveal } from '#lib/components/anim/reveal.js';
+  import type { GlobeView } from '#lib/core/map/globe.js';
   import type { Snapshot } from '@sveltejs/kit';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { copyFor } from '$lib/core/dive/config';
-  import Glossary from '$lib/components/dive/Glossary.svelte';
-  import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { copyFor } from '#lib/core/dive/config.js';
+  import Glossary from '#lib/components/dive/Glossary.svelte';
+  import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
@@ -39,7 +40,7 @@
   };
 
   // The URL is the single source of truth for the filter, so any view is a link.
-  const filter = $derived(filterFromParams(page.url.searchParams));
+  const filter = $derived(filterFromParams(new URLSearchParams(page.url.search)));
 
   const filtered = $derived(applyFilter(data.envelope.dives, filter));
   const hits = $derived(filter.q ? hitsOf(filtered) : null);
@@ -67,9 +68,8 @@
     const params = filterToParams(next);
     const query = params.toString();
     void goto(urls.log(query), {
-      replaceState: true,
-      noScroll: true,
-      keepFocus: true,
+      replace: true,
+      reset: false,
     });
   }
 </script>
@@ -88,7 +88,7 @@
 
 <StatsBand stats={data.stats} />
 
-<section class="dl-container charts-section" use:reveal>
+<section class="dl-container charts-section" {@attach fromAction(reveal, () => undefined)}>
   <div data-reveal>
     <h2>By year, by depth, by type</h2>
   </div>
@@ -97,7 +97,7 @@
   </div>
 </section>
 
-<section class="dl-container explore-section" use:reveal>
+<section class="dl-container explore-section" {@attach fromAction(reveal, () => undefined)}>
   <div data-reveal>
     <h2>Where, when and what</h2>
   </div>
@@ -158,14 +158,14 @@
   {#if hits && (hits.sites.length || hits.people.length)}
     <div class="hits">
       {#each hits.sites.slice(0, 6) as hit (hit.slug)}
-        <a class="hit" href={urls.site(hit.slug)}
-          >{hit.name} <span class="dl-num">{hit.count}</span></a
-        >
+        <a class="hit" href={urls.site(hit.slug)}>
+          {hit.name} <span class="dl-num">{hit.count}</span>
+        </a>
       {/each}
       {#each hits.people.slice(0, 6) as hit (hit.slug)}
-        <a class="hit person" href={urls.person(hit.slug)}
-          >{hit.name} <span class="dl-num">{hit.count}</span></a
-        >
+        <a class="hit person" href={urls.person(hit.slug)}>
+          {hit.name} <span class="dl-num">{hit.count}</span>
+        </a>
       {/each}
     </div>
   {/if}

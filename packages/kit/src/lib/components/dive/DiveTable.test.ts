@@ -7,8 +7,8 @@ vi.mock('$app/state', () => ({ page: location }));
 vi.mock('$app/navigation', () => navigation);
 
 import DiveTable from './DiveTable.svelte';
-import type { DiveListItem } from '$lib/core/dive/types.js';
-import { render } from '$lib/components/ui/__fixtures__/test-utils.js';
+import type { DiveListItem } from '#lib/core/dive/types.js';
+import { render } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 function dive(overrides: Partial<DiveListItem> = {}): DiveListItem {
   return {

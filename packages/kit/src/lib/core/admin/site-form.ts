@@ -3,8 +3,8 @@
  * tabs so switching tabs keeps what was typed, and the rules that lock a commons
  * site's objective fields until it is forked.
  */
-import type { Price, Site, SiteFieldsOut, SiteIn } from '$lib/core/dive/types.js';
-import { validLatLon } from '$lib/core/map/coords.js';
+import type { Price, Site, SiteFieldsOut, SiteIn } from '#lib/core/dive/types.js';
+import { validLatLon } from '#lib/core/map/coords.js';
 
 export interface SiteFormState {
   site_id: string;

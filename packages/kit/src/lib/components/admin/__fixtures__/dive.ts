@@ -1,4 +1,4 @@
-import type { Attachment, DiveAdmin } from '$lib/core/dive/types.js';
+import type { Attachment, DiveAdmin } from '#lib/core/dive/types.js';
 
 /** An attachment row as the admin API returns it. */
 export function fakeAttachment(overrides: Partial<Attachment> = {}): Attachment {

@@ -4,28 +4,28 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 vi.mock('$app/navigation', () => ({
   beforeNavigate: vi.fn(),
   goto: vi.fn(async () => {}),
-  invalidateAll: vi.fn(async () => {}),
+  refreshAll: vi.fn(async () => {}),
 }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/dives/7') } }));
 
-import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
-import { toast } from '$lib/components/stores/toast.svelte';
+import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+import { toast } from '#lib/components/stores/toast.svelte.js';
 import DiveForm from './DiveForm.svelte';
-import { writeFlag } from '$lib/core/admin/remembered-flag';
+import { writeFlag } from '#lib/core/admin/remembered-flag.js';
 import type {
   DiveAdmin,
   DiveTemplateOut,
   GearSetup,
   PersonPrivate,
   Trip,
-} from '$lib/core/dive/types.js';
+} from '#lib/core/dive/types.js';
 import {
   backupKey,
   emptyDiveInput,
   emptyTank,
   serializeBackup,
-} from '$lib/core/admin/dive-input.js';
-import { drawnRef, fakeMap, fakeSite } from '$lib/testing/sharing.js';
+} from '#lib/core/admin/dive-input.js';
+import { drawnRef, fakeMap, fakeSite } from '#lib/testing/sharing.js';
 import { fakeDiveAdmin } from './__fixtures__/dive.js';
 
 type Call = { url: string; method: string; body: Record<string, unknown> | undefined };
@@ -327,7 +327,7 @@ describe('DiveForm save', () => {
       max_depth_m: 18,
       date: '2026-02-08',
     });
-    expect(goto).toHaveBeenCalledWith('/admin/dives/new?date=2026-02-08', { invalidateAll: true });
+    expect(goto).toHaveBeenCalledWith('/admin/dives/new?date=2026-02-08', { refreshAll: true });
     unmount(app);
   });
 
@@ -538,7 +538,7 @@ describe('DiveForm on a new dive', () => {
       'POST /api/v1/admin/dives',
       'POST /api/v1/admin/dives/8/attachments',
     ]);
-    expect(goto).toHaveBeenCalledWith('/admin/dives/8', { invalidateAll: true });
+    expect(goto).toHaveBeenCalledWith('/admin/dives/8', { refreshAll: true });
     unmount(app);
   });
 
@@ -786,7 +786,7 @@ describe('DiveForm save flow', () => {
     type(control(target, 'Title')!, 'Typed while uploading');
     upload.resolve(new Response('{}', { status: 200 }));
     await settle();
-    expect(goto).toHaveBeenCalledWith('/admin/dives/8', { invalidateAll: true });
+    expect(goto).toHaveBeenCalledWith('/admin/dives/8', { refreshAll: true });
     expect(sessionStorage.getItem(backupKey(null))).toBeNull();
     expect(JSON.parse(sessionStorage.getItem(backupKey(8))!).form.title).toBe(
       'Typed while uploading',
@@ -848,6 +848,23 @@ describe('DiveForm save flow', () => {
     await settle();
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
     expect(target.querySelector('.save-bar .unsaved')).not.toBeNull();
+    unmount(app);
+  });
+
+  it('does not ask on a shallow navigation', () => {
+    fakeFetch();
+    vi.mocked(beforeNavigate).mockClear();
+    const { target, app } = render({ dive: fakeDiveAdmin() });
+    type(control(target, 'Title')!, 'Unsaved');
+    const guard = vi.mocked(beforeNavigate).mock.calls[0][0];
+    const cancel = vi.fn();
+    guard({
+      type: 'goto',
+      shallow: true,
+      to: { url: new URL('http://localhost/admin/dives') },
+      cancel,
+    } as never);
+    expect(cancel).not.toHaveBeenCalled();
     unmount(app);
   });
 
@@ -1260,7 +1277,7 @@ describe('DiveForm asks buddies to sign', () => {
     expect(calls[0].body).toMatchObject({ people_ids: ['kim_de_boer'], buddy_notes: [] });
     expect(calls[1].body).toEqual({ people: null, resend: false });
     expect(show).toHaveBeenCalledWith({ kind: 'success', message: 'Sent to Kim' });
-    expect(goto).toHaveBeenCalledWith('/admin/dives/7', { invalidateAll: true });
+    expect(goto).toHaveBeenCalledWith('/admin/dives/7', { refreshAll: true });
     show.mockRestore();
     unmount(app);
   });
@@ -1317,7 +1334,7 @@ describe('DiveForm asks buddies to sign', () => {
     button(target, 'Save & new').click();
     await settle();
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['PUT /api/v1/admin/dives/7', SIGN]);
-    expect(goto).toHaveBeenCalledWith('/admin/dives/new?date=2026-02-08', { invalidateAll: true });
+    expect(goto).toHaveBeenCalledWith('/admin/dives/new?date=2026-02-08', { refreshAll: true });
     unmount(app);
   });
 
@@ -1501,7 +1518,7 @@ describe('DiveForm buddy notes section', () => {
 
   it('deletes a note through its endpoint without leaving unsaved changes', async () => {
     vi.stubGlobal('confirm', () => true);
-    vi.mocked(invalidateAll).mockClear();
+    vi.mocked(refreshAll).mockClear();
     const calls = fakeFetch({
       'DELETE /api/v1/admin/dives/7/buddy-notes/kim': () => new Response(null, { status: 204 }),
     });
@@ -1514,7 +1531,7 @@ describe('DiveForm buddy notes section', () => {
     expect(rows(target)[0].querySelector('svg')).toBeNull();
     expect(rows(target)[0].textContent).toContain('asked on 25 October');
     expect(target.querySelector('.save-bar .unsaved')).toBeNull();
-    expect(invalidateAll).toHaveBeenCalled();
+    expect(refreshAll).toHaveBeenCalled();
     saveButton(target).click();
     await settle();
     expect(calls.find((c) => c.method === 'PUT')!.body!.buddy_notes).toBeNull();

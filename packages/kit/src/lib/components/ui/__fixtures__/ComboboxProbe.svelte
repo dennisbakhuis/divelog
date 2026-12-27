@@ -1,7 +1,7 @@
 <script lang="ts">
   import Combobox from '../Combobox.svelte';
   import Field from '../Field.svelte';
-  import type { ComboOption } from '$lib/core/ui/combobox.js';
+  import type { ComboOption } from '#lib/core/ui/combobox.js';
 
   let {
     value = $bindable(null),
@@ -50,8 +50,10 @@
             onclick={() => {
               onfooter?.(query);
               close();
-            }}>+ New site</button
+            }}
           >
+            + New site
+          </button>
         {/snippet}
       </Combobox>
     {/snippet}

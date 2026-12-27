@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { AdminDataFor } from '../admin';
-  import { invalidateAll } from '$app/navigation';
-  import { adminUpload, adminUploadMany, AdminApiError } from '$lib/core/admin/client';
-  import { importLines } from '$lib/core/admin/dive-list';
+  import { refreshAll } from '$app/navigation';
+  import { adminUpload, adminUploadMany, AdminApiError } from '#lib/core/admin/client.js';
+  import { importLines } from '#lib/core/admin/dive-list.js';
   import {
     CLOUD_EXPORT_HELP,
     applySplits,
@@ -36,13 +36,13 @@
     type CloudPreview,
     type CloudRowView,
     type CloudSplits,
-  } from '$lib/core/admin/cloud-import';
-  import { getDivelog } from '$lib/core/dive/context';
-  import type { ImportResult } from '$lib/core/dive/types';
-  import { announce } from '$lib/core/ui/announce.js';
-  import ImportSites from '$lib/components/admin/ImportSites.svelte';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
+  } from '#lib/core/admin/cloud-import.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import type { ImportResult } from '#lib/core/dive/types.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import ImportSites from '#lib/components/admin/ImportSites.svelte';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
+  import Field from '#lib/components/ui/Field.svelte';
 
   const { urls } = getDivelog();
 
@@ -195,7 +195,7 @@
       pending = null;
       resetCloud();
       announce(`Imported: ${importLines(result).join('; ')}`);
-      await invalidateAll();
+      await refreshAll();
       await tick();
       outcome?.focus();
     } catch (err) {
@@ -292,7 +292,7 @@
 
 <div class="drops">
   <div class="cloud" id="shearwater-cloud" bind:this={cloudCard}>
-    <label class="drop dl-card" class:disabled={busy}>
+    <label class={['drop dl-card', { disabled: busy }]}>
       <input
         bind:this={cloudInput}
         type="file"
@@ -309,7 +309,7 @@
     </label>
     <p id="dl-cloud-steps" class="steps">{CLOUD_EXPORT_HELP}</p>
   </div>
-  <label class="drop dl-card" class:disabled={busy}>
+  <label class={['drop dl-card', { disabled: busy }]}>
     <input
       type="file"
       multiple
@@ -324,7 +324,7 @@
     <strong>{LABELS.shearwater}</strong>
     <span>Choose one or more Perdix .xml files</span>
   </label>
-  <label class="drop dl-card" class:disabled={busy}>
+  <label class={['drop dl-card', { disabled: busy }]}>
     <input
       type="file"
       accept=".xml,.ssrf,application/xml,text/xml"
@@ -370,8 +370,9 @@
       {#if preview.updated.length}
         <p class="muted">
           Profiles for
-          {#each preview.updated as n, i (n)}{i ? ', ' : ''}<a href={urls.admin.dive(n)}>#{n}</a
-            >{/each}.
+          {#each preview.updated as n, i (n)}{i ? ', ' : ''}<a href={urls.admin.dive(n)}>
+              #{n}
+            </a>{/each}.
         </p>
       {/if}
     {/if}
@@ -384,11 +385,13 @@
           (cloud
             ? settling || offsetDirty || !tickedCount(rows, ticked, choices)
             : !preview.created.length && !preview.updated.length)}
-        onclick={commit}>Import</button
+        onclick={commit}
       >
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={busy} onclick={cancel}
-        >Cancel</button
-      >
+        Import
+      </button>
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={busy} onclick={cancel}>
+        Cancel
+      </button>
     </div>
   </section>
 {/if}
@@ -521,13 +524,13 @@
     {#if view.parts.length}
       <ol class="parts" aria-label="Parts of {view.row.title}">
         {#each view.parts as part (part.part.key)}
-          {@const id = `dl-cloud-${view.row.key}-part-${part.part.part}`}
+          {const id = $derived(`dl-cloud-${view.row.key}-part-${part.part.part}`)}
           <li class="part">
             <span class="dive-text" {id}>
               <strong>{part.part.title}</strong>
-              <span class="outcome {part.value === 'own' ? part.part.status : ''}"
-                >{part.outcome}</span
-              >
+              <span class="outcome {part.value === 'own' ? part.part.status : ''}">
+                {part.outcome}
+              </span>
             </span>
             {#if part.options.length > 1}
               {@render belongsTo(part.options, part.value, id, (value) =>
@@ -580,26 +583,28 @@
     {#if result.created.length}
       <p class="created">
         New drafts:
-        {#each result.created as n, i (n)}{i ? ', ' : ''}<a href={urls.admin.dive(n)}>#{n}</a
-          >{/each}
+        {#each result.created as n, i (n)}{i ? ', ' : ''}<a href={urls.admin.dive(n)}>
+            #{n}
+          </a>{/each}
       </p>
     {/if}
     {#if result.updated.length}
       <p>
         Profiles added to
-        {#each result.updated as n, i (n)}{i ? ', ' : ''}<a href={urls.admin.dive(n)}>#{n}</a
-          >{/each}
+        {#each result.updated as n, i (n)}{i ? ', ' : ''}<a href={urls.admin.dive(n)}>
+            #{n}
+          </a>{/each}
       </p>
     {/if}
     <ImportSites sites={result.sites ?? []} />
     {#if result.created.length}
       <div class="actions">
-        <a class="dl-btn dl-btn-solid dl-btn-sm" href={urls.admin.dives({ status: 'draft' })}
-          >Review drafts</a
-        >
-        <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dive(result.created[0])}
-          >Open draft #{result.created[0]}</a
-        >
+        <a class="dl-btn dl-btn-solid dl-btn-sm" href={urls.admin.dives({ status: 'draft' })}>
+          Review drafts
+        </a>
+        <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dive(result.created[0])}>
+          Open draft #{result.created[0]}
+        </a>
       </div>
     {/if}
   </section>
@@ -627,17 +632,17 @@
               <span>{row.created_at.slice(11, 16)}</span>
             </td>
             <td class="file">{row.original_name}</td>
-            <td class="dl-num count"
-              >{row.created.length}<span class="count-label">&nbsp;created</span></td
-            >
-            <td class="dl-num count updated"
-              >{row.updated.length}<span class="count-label">&nbsp;updated</span></td
-            >
-            <td class="download"
-              ><a href={row.url}
-                >download<span class="dl-visually-hidden"> {row.original_name}</span></a
-              ></td
-            >
+            <td class="dl-num count">
+              {row.created.length}<span class="count-label">&nbsp;created</span>
+            </td>
+            <td class="dl-num count updated">
+              {row.updated.length}<span class="count-label">&nbsp;updated</span>
+            </td>
+            <td class="download">
+              <a href={row.url}>
+                download<span class="dl-visually-hidden"> {row.original_name}</span>
+              </a>
+            </td>
           </tr>
         {/each}
       </tbody>

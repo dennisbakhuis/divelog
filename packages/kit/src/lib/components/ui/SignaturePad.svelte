@@ -7,7 +7,7 @@
     pointCount,
     signaturePath,
     simplifyStroke,
-  } from '$lib/core/dive/signature.js';
+  } from '#lib/core/dive/signature.js';
 
   let {
     value = $bindable([]),
@@ -120,7 +120,7 @@
   }
 </script>
 
-<div class="dl-signature" class:disabled>
+<div class={['dl-signature', { disabled }]}>
   <svg
     bind:this={svg}
     class="dl-signature-pad"
@@ -150,14 +150,18 @@
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={disabled || value.length === 0}
-        onclick={undo}>Undo</button
+        onclick={undo}
       >
+        Undo
+      </button>
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={disabled || value.length === 0}
-        onclick={clear}>Clear</button
+        onclick={clear}
       >
+        Clear
+      </button>
     </div>
   </div>
 </div>

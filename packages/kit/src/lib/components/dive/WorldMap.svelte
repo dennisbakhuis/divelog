@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MapSite } from '$lib/core/dive/types';
+  import type { MapSite } from '#lib/core/dive/types.js';
   import {
     colourScale,
     dotColour,
@@ -9,12 +9,12 @@
     type ColourMode,
     type MapOptionsPatch,
     type SizeMode,
-  } from '$lib/core/dive/stats-view';
-  import { flagEmoji, formatMinutes } from '$lib/core/dive/format';
-  import { NOT_DIVED, notDived } from '$lib/core/dive/sites-filter';
+  } from '#lib/core/dive/stats-view.js';
+  import { flagEmoji, formatMinutes } from '#lib/core/dive/format.js';
+  import { NOT_DIVED, notDived } from '#lib/core/dive/sites-filter.js';
   import MapKey from './MapKey.svelte';
   import MapOptions from './MapOptions.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -72,26 +72,26 @@
   dot size = {SIZE_MODES.find((m) => m.mode === size)?.label} · click to filter
 {/snippet}
 
-<div class="map dl-card" class:compact>
+<div class={['map dl-card', { compact }]}>
   <svg viewBox="0 0 {map.width} {map.height}" role="group" aria-labelledby={titleId} class="world">
     <title id={titleId}>{label || `World map with ${map.dots.length} dive sites`}</title>
     <path d={map.spherePath} class="sphere" />
     <path d={map.landPath} class="land" />
     {#each map.dots as dot (dot.slug)}
-      {@const r = dotRadiusBy(dot, size, max)}
-      {@const fill = dotColour(dot, colour, scale)}
-      {@const undived = notDived(dot)}
-      {@const name = undived
-        ? `${dot.name}, ${NOT_DIVED}`
-        : `${dot.name}, ${dot.dives} ${dot.dives === 1 ? 'dive' : 'dives'}`}
-      {@const dimmed =
-        (activeSite && activeSite !== dot.slug) || (highlight !== null && !highlight.has(dot.slug))}
+      {const r = $derived(dotRadiusBy(dot, size, max))}
+      {const fill = $derived(dotColour(dot, colour, scale))}
+      {const undived = $derived(notDived(dot))}
+      {const name = $derived(
+        undived
+          ? `${dot.name}, ${NOT_DIVED}`
+          : `${dot.name}, ${dot.dives} ${dot.dives === 1 ? 'dive' : 'dives'}`,
+      )}
+      {const dimmed = $derived(
+        (activeSite && activeSite !== dot.slug) || (highlight !== null && !highlight.has(dot.slug)),
+      )}
       {#if onSelect}
         <g
-          class="site"
-          class:active={activeSite === dot.slug}
-          class:undived
-          class:dimmed
+          class={['site', { active: activeSite === dot.slug, undived, dimmed }]}
           transform="translate({dot.point.x} {dot.point.y})"
           role="button"
           tabindex="0"
@@ -113,9 +113,7 @@
         </g>
       {:else}
         <a
-          class="site"
-          class:undived
-          class:dimmed
+          class={['site', { undived, dimmed }]}
           href={urls.site(dot.slug)}
           aria-label={name}
           onmouseenter={() => (hovered = dot)}
@@ -123,9 +121,9 @@
           onfocus={() => (hovered = dot)}
           onblur={() => (hovered = null)}
         >
-          <g transform="translate({dot.point.x} {dot.point.y})"
-            >{@render marker(r, fill, undived)}</g
-          >
+          <g transform="translate({dot.point.x} {dot.point.y})">
+            {@render marker(r, fill, undived)}
+          </g>
         </a>
       {/if}
     {/each}
@@ -137,22 +135,22 @@
     <MapOptions {size} {colour} {onOptions} />
   {/if}
 
-  <div class="tooltip" class:visible={hovered} aria-hidden="true">
+  <div class={['tooltip', { visible: hovered }]} aria-hidden="true">
     {#if hovered && notDived(hovered)}
       <strong>{flagEmoji(hovered.country_code)} {hovered.name}</strong>
       <span class="dl-num faint">{NOT_DIVED} · {hovered.site_type}</span>
     {:else if hovered}
       <strong>{flagEmoji(hovered.country_code)} {hovered.name}</strong>
-      <span class="dl-num"
-        >{hovered.dives}
+      <span class="dl-num">
+        {hovered.dives}
         {hovered.dives === 1 ? 'dive' : 'dives'} · {formatMinutes(hovered.minutes)} · max {hovered.max_depth_m}
-        m</span
-      >
-      <span class="dl-num faint"
-        >{hovered.first_year === hovered.last_year
+        m
+      </span>
+      <span class="dl-num faint">
+        {hovered.first_year === hovered.last_year
           ? hovered.last_year
-          : `${hovered.first_year}–${hovered.last_year}`} · {hovered.site_type}</span
-      >
+          : `${hovered.first_year}–${hovered.last_year}`} · {hovered.site_type}
+      </span>
     {/if}
   </div>
 </div>

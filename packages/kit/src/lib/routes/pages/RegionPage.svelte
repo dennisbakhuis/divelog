@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { PublicDataFor } from '../public';
-  import DetailTop from '$lib/components/dive/DetailTop.svelte';
-  import WorldMap from '$lib/components/dive/WorldMap.svelte';
-  import { flagEmoji, formatDepth, formatHours, pluralize } from '$lib/core/dive/format';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { notDived } from '$lib/core/dive/sites-filter';
-  import NotDivedBadge from '$lib/components/dive/NotDivedBadge.svelte';
-  import Cartouche from '$lib/components/dive/Cartouche.svelte';
+  import DetailTop from '#lib/components/dive/DetailTop.svelte';
+  import WorldMap from '#lib/components/dive/WorldMap.svelte';
+  import { flagEmoji, formatDepth, formatHours, pluralize } from '#lib/core/dive/format.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { notDived } from '#lib/core/dive/sites-filter.js';
+  import NotDivedBadge from '#lib/components/dive/NotDivedBadge.svelte';
+  import Cartouche from '#lib/components/dive/Cartouche.svelte';
 
   const { urls } = getDivelog();
 
@@ -98,7 +98,7 @@
       <h2>Sites</h2>
       <ul class="sites">
         {#each region.sites as site (site.slug)}
-          <li class:undived={notDived(site)}>
+          <li class={{ undived: notDived(site) }}>
             <span class="name">
               <a href={urls.site(site.slug)}>{site.name}</a>
               {#if notDived(site)}<NotDivedBadge />{/if}
@@ -107,9 +107,9 @@
           </li>
         {/each}
       </ul>
-      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.filter({ region: region.id })}
-        >All dives here →</a
-      >
+      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.filter({ region: region.id })}>
+        All dives here →
+      </a>
     </aside>
   </div>
 </section>

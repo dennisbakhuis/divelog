@@ -1,8 +1,8 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import { tagLabel } from './tag-label';
-  import type { DiveEnvelope } from '$lib/core/dive/types';
-  import { announce } from '$lib/core/ui/announce';
+  import type { DiveEnvelope } from '#lib/core/dive/types.js';
+  import { announce } from '#lib/core/ui/announce.js';
   import {
     clearFilter,
     filterToParams,
@@ -11,8 +11,8 @@
     isFilterActive,
     toggleTag,
     type DiveFilter,
-  } from '$lib/core/dive/filter';
-  import { flagEmoji, formatDate } from '$lib/core/dive/format';
+  } from '#lib/core/dive/filter.js';
+  import { flagEmoji, formatDate } from '#lib/core/dive/format.js';
   import {
     DEPTH_BUCKETS,
     DURATION_BUCKETS,
@@ -20,7 +20,7 @@
     rangeLabel,
     rangeValue,
     type Bucket,
-  } from '$lib/core/dive/list-view';
+  } from '#lib/core/dive/list-view.js';
 
   let {
     envelope,
@@ -115,14 +115,14 @@
       />
     </label>
     {#if active}
-      <button type="button" class="clear" onclick={() => onChange(clearFilter(filter))}
-        >Clear all <Icon name="close" /></button
-      >
+      <button type="button" class="clear" onclick={() => onChange(clearFilter(filter))}>
+        Clear all <Icon name="close" />
+      </button>
     {/if}
   </div>
 
   <div class="fields">
-    <label class="field" class:set={!!filter.country}>
+    <label class={['field', { set: !!filter.country }]}>
       <span>Country</span>
       <select
         class="dl-select"
@@ -131,13 +131,14 @@
       >
         <option value="">Any</option>
         {#each envelope.countries as c (c.country_code)}
-          <option value={c.country_code}
-            >{flagEmoji(c.country_code)} {c.country_name} ({c.dives})</option
-          >
+          <option value={c.country_code}>
+            {flagEmoji(c.country_code)}
+            {c.country_name} ({c.dives})
+          </option>
         {/each}
       </select>
     </label>
-    <label class="field" class:set={!!filter.region}>
+    <label class={['field', { set: !!filter.region }]}>
       <span>Region</span>
       <select
         value={filter.region}
@@ -150,7 +151,7 @@
         {/each}
       </select>
     </label>
-    <label class="field" class:set={!!filter.siteType}>
+    <label class={['field', { set: !!filter.siteType }]}>
       <span>Site type</span>
       <select
         value={filter.siteType}
@@ -163,7 +164,7 @@
         {/each}
       </select>
     </label>
-    <label class="field" class:set={!!filter.water}>
+    <label class={['field', { set: !!filter.water }]}>
       <span>Water</span>
       <select
         class="dl-select"
@@ -176,7 +177,7 @@
         <option value="brackish">Brackish</option>
       </select>
     </label>
-    <label class="field" class:set={filter.year !== null}>
+    <label class={['field', { set: filter.year !== null }]}>
       <span>Year</span>
       <select
         class="dl-select"
@@ -193,7 +194,7 @@
         {/each}
       </select>
     </label>
-    <label class="field" class:set={!!filter.person}>
+    <label class={['field', { set: !!filter.person }]}>
       <span>Buddy</span>
       <select
         class="dl-select"
@@ -209,7 +210,7 @@
         {/if}
       </select>
     </label>
-    <label class="field" class:set={!!filter.gas}>
+    <label class={['field', { set: !!filter.gas }]}>
       <span>Gas</span>
       <select
         class="dl-select"
@@ -226,7 +227,7 @@
       </select>
     </label>
     {#if envelope.gear_setups.length}
-      <label class="field" class:set={!!filter.setup}>
+      <label class={['field', { set: !!filter.setup }]}>
         <span>Setup</span>
         <select
           class="dl-select"
@@ -240,7 +241,7 @@
         </select>
       </label>
     {/if}
-    <label class="field" class:set={filter.minDepth !== null || filter.maxDepth !== null}>
+    <label class={['field', { set: filter.minDepth !== null || filter.maxDepth !== null }]}>
       <span>Depth</span>
       <select
         class="dl-select"
@@ -256,7 +257,7 @@
         {/each}
       </select>
     </label>
-    <label class="field" class:set={filter.minDuration !== null || filter.maxDuration !== null}>
+    <label class={['field', { set: filter.minDuration !== null || filter.maxDuration !== null }]}>
       <span>Bottom time</span>
       <select
         class="dl-select"
@@ -278,8 +279,7 @@
     {#each envelope.tags as tag (tag)}
       <button
         type="button"
-        class="dl-tag"
-        class:active={filter.tags.includes(tag)}
+        class={['dl-tag', { active: filter.tags.includes(tag) }]}
         data-tag={tag}
         aria-pressed={filter.tags.includes(tag)}
         onclick={() => onChange(toggleTag(filter, tag))}
@@ -290,43 +290,47 @@
     <span class="divider" aria-hidden="true"></span>
     <button
       type="button"
-      class="dl-tag toggle"
-      class:active={filter.photos}
+      class={['dl-tag toggle', { active: filter.photos }]}
       aria-pressed={filter.photos}
-      onclick={() => onChange({ ...filter, photos: !filter.photos })}>with photos</button
+      onclick={() => onChange({ ...filter, photos: !filter.photos })}
     >
+      with photos
+    </button>
     <button
       type="button"
-      class="dl-tag toggle"
-      class:active={filter.profile}
+      class={['dl-tag toggle', { active: filter.profile }]}
       aria-pressed={filter.profile}
-      onclick={() => onChange({ ...filter, profile: !filter.profile })}>with profile</button
+      onclick={() => onChange({ ...filter, profile: !filter.profile })}
     >
+      with profile
+    </button>
     {#if filter.site}
-      <button type="button" class="dl-tag pinned" onclick={() => onChange({ ...filter, site: '' })}
-        >site: {siteName}
-        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span></button
-      >
+      <button type="button" class="dl-tag pinned" onclick={() => onChange({ ...filter, site: '' })}>
+        site: {siteName}
+        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span>
+      </button>
     {/if}
     {#if filter.section}
       <button
         type="button"
         class="dl-tag pinned"
         onclick={() => onChange({ ...filter, section: '' })}
-        >line: {filter.section}
-        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span></button
       >
+        line: {filter.section}
+        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span>
+      </button>
     {/if}
     {#if filter.dateFrom !== null || filter.dateTo !== null}
       <button
         type="button"
         class="dl-tag pinned"
         onclick={() => onChange({ ...filter, dateFrom: null, dateTo: null })}
-        >{filter.dateFrom ? formatDate(filter.dateFrom) : 'start'} – {filter.dateTo
+      >
+        {filter.dateFrom ? formatDate(filter.dateFrom) : 'start'} – {filter.dateTo
           ? formatDate(filter.dateTo)
           : 'today'}
-        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span></button
-      >
+        <Icon name="close" /><span class="dl-visually-hidden">, remove filter</span>
+      </button>
     {/if}
   </div>
 </div>

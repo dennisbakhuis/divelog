@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import ComboboxProbe from './__fixtures__/ComboboxProbe.svelte';
 import { key, render, settle } from './__fixtures__/test-utils.js';
-import type { ComboOption } from '$lib/core/ui/combobox.js';
+import type { ComboOption } from '#lib/core/ui/combobox.js';
 
 const SITES: ComboOption[] = [
   { value: 'mex-nohoch', label: 'Nohoch Nah Chich', group: 'Recent', hint: 'Mexico' },

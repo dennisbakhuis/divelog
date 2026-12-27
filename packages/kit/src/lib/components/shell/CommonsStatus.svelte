@@ -1,10 +1,11 @@
 <script lang="ts">
-  import type { CommonsPullOut, RepoStatus } from '$lib/core/dive/types';
-  import { noticeSiteId, shortRef } from '$lib/core/dive/sharing';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
+  import type { CommonsPullOut, RepoStatus } from '#lib/core/dive/types.js';
+  import { noticeSiteId, shortRef } from '#lib/core/dive/sharing.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { pluralize } from '#lib/core/dive/format.js';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
   import OriginBadge from './OriginBadge.svelte';
-  import Popover from '$lib/components/ui/Popover.svelte';
+  import Popover from '#lib/components/ui/Popover.svelte';
 
   const { urls } = getDivelog();
 
@@ -54,15 +55,15 @@
     <span class="dl-visually-hidden">Checked-out commits:</span>
     {#if logHead}<span class="head">log {logHead}</span>{/if}
     {#if commonsHead || hasCommons}
-      <span class="head commons"
-        >commons {commonsHead ?? '—'}{repo.commons_state ? ` · ${repo.commons_state}` : ''}</span
-      >
+      <span class="head commons">
+        commons {commonsHead ?? '—'}{repo.commons_state ? ` · ${repo.commons_state}` : ''}
+      </span>
     {/if}
   </span>
 {/if}
 
 {#if repo.notices.length || hasCommons}
-  <span class="anchor" class:inline>
+  <span class={['anchor', { inline }]}>
     {#if repo.notices.length}
       <Popover
         bind:open={() => open === 'notices', (v) => (open = v ? 'notices' : null)}
@@ -71,14 +72,14 @@
         class="popover{inline ? ' popover--inline' : ''}"
       >
         {#snippet trigger(props)}
-          <button {...props} class="badge" title="Notices from the last load"
-            >{repo.notices.length} {repo.notices.length === 1 ? 'notice' : 'notices'}</button
-          >
+          <button {...props} class="badge" title="Notices from the last load">
+            {pluralize(repo.notices.length, 'notice')}
+          </button>
         {/snippet}
         {#snippet children({ close })}
           <ul>
             {#each repo.notices as notice, i (i)}
-              {@const siteId = noticeSiteId(notice)}
+              {const siteId = $derived(noticeSiteId(notice))}
               <li>
                 {notice}
                 {#if siteId}<a href={urls.admin.site(siteId)} onclick={() => close()}>edit</a>{/if}
@@ -97,11 +98,13 @@
         title={gitDisabled
           ? 'Git is disabled for the commons on the server (COMMONS_GIT_ENABLED)'
           : 'Fetch the latest commons and pin the log to it'}
-        onclick={pull}>{pulling ? 'pulling…' : 'pull commons'}</button
+        onclick={pull}
       >
-      {#if gitDisabled}<span class="dl-visually-hidden" id="dl-pull-why"
-          >Git is disabled for the commons on the server (COMMONS_GIT_ENABLED)</span
-        >{/if}
+        {pulling ? 'pulling…' : 'pull commons'}
+      </button>
+      {#if gitDisabled}<span class="dl-visually-hidden" id="dl-pull-why">
+          Git is disabled for the commons on the server (COMMONS_GIT_ENABLED)
+        </span>{/if}
       <Popover
         bind:open={() => open === 'pull', (v) => (open = v ? 'pull' : null)}
         label="Commons pull"
@@ -126,13 +129,13 @@
               <ul>
                 {#each pulled.stale as stale (stale.site_id)}
                   <li>
-                    <a href={urls.admin.site(stale.site_id)} onclick={() => close()}
-                      >{stale.site_id}</a
-                    >
+                    <a href={urls.admin.site(stale.site_id)} onclick={() => close()}>
+                      {stale.site_id}
+                    </a>
                     <OriginBadge origin={stale.origin} />
-                    <span class="dl-num"
-                      >r{stale.pinned_revision ?? '—'} → r{stale.current_revision}</span
-                    >
+                    <span class="dl-num">
+                      r{stale.pinned_revision ?? '—'} → r{stale.current_revision}
+                    </span>
                     {#if stale.new}<span class="new">new</span>{/if}
                   </li>
                 {/each}
@@ -141,9 +144,9 @@
               <p class="muted">No overlay or fork is stale.</p>
             {/if}
           {/if}
-          <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => close()}
-            >Close</button
-          >
+          <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => close()}>
+            Close
+          </button>
         {/snippet}
       </Popover>
     {/if}

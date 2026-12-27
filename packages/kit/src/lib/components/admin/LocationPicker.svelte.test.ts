@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import type { PickedPoint } from '$lib/core/admin/site-create.js';
+import type { PickedPoint } from '#lib/core/admin/site-create.js';
 
 type Handler = (...args: unknown[]) => unknown;
 
@@ -20,7 +20,7 @@ const fake = vi.hoisted(() => ({
   outlines: null as null | (() => Promise<unknown[]>),
 }));
 
-vi.mock('$lib/components/map-worker', () => ({ mapWorkerUrl: () => null }));
+vi.mock('#lib/components/map-worker.js', () => ({ mapWorkerUrl: () => null }));
 vi.mock('pmtiles', () => ({
   Protocol: class {
     tile = () => Promise.resolve({ data: new Uint8Array() });
@@ -30,8 +30,8 @@ vi.mock('@protomaps/basemaps', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   layers: () => [],
 }));
-vi.mock('$lib/core/map/countries', async (importOriginal) => {
-  const real = await importOriginal<typeof import('$lib/core/map/countries')>();
+vi.mock('#lib/core/map/countries.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('#lib/core/map/countries.js')>();
   return {
     ...real,
     countryBounds: (iso3: string) =>

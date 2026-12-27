@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
   import { goto } from '$app/navigation';
-  import SiteCreate, { type SiteCreateAction } from '$lib/components/admin/SiteCreate.svelte';
-  import CommonsSearch from '$lib/components/admin/CommonsSearch.svelte';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
-  import type { Site } from '$lib/core/dive/types';
-  import { getDivelog } from '$lib/core/dive/context';
+  import SiteCreate, { type SiteCreateAction } from '#lib/components/admin/SiteCreate.svelte';
+  import CommonsSearch from '#lib/components/admin/CommonsSearch.svelte';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
+  import type { Site } from '#lib/core/dive/types.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 

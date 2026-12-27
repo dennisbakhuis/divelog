@@ -1,7 +1,7 @@
 <script lang="ts">
-  import MapGlyph from '$lib/components/dive/MapGlyph.svelte';
-  import Toolbar from '$lib/components/ui/Toolbar.svelte';
-  import { OBJECT_KINDS, type ObjectKind } from '$lib/core/dive/sitemap';
+  import MapGlyph from '#lib/components/dive/MapGlyph.svelte';
+  import Toolbar from '#lib/components/ui/Toolbar.svelte';
+  import { OBJECT_KINDS, type ObjectKind } from '#lib/core/dive/sitemap.js';
 
   let {
     value,
@@ -25,12 +25,12 @@
   itemClass={() => 'dl-object-kind'}
 >
   {#snippet item(tool)}
-    <svg viewBox="-16 -16 32 32" aria-hidden="true"
-      ><MapGlyph type="object" objectKind={tool.value as ObjectKind} /></svg
-    >
-    <span class:dl-visually-hidden={compact} title={compact ? tool.label : undefined}
-      >{tool.label}</span
-    >
+    <svg viewBox="-16 -16 32 32" aria-hidden="true">
+      <MapGlyph type="object" objectKind={tool.value as ObjectKind} />
+    </svg>
+    <span class={{ 'dl-visually-hidden': compact }} title={compact ? tool.label : undefined}>
+      {tool.label}
+    </span>
   {/snippet}
 </Toolbar>
 

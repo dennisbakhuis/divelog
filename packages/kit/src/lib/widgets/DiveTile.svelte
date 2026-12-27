@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { Action } from 'svelte/action';
-  import type { DiveSummary } from '$lib/core/dive/types';
-  import { counter } from '$lib/components/anim/counter';
-  import { reducedMotion } from '$lib/components/anim/motion';
-  import { formatDate } from '$lib/core/dive/format';
-  import { latestMatches, sparkline, type DiveTimeline } from '$lib/core/dive/sparkline';
-  import { getDivelog } from '$lib/core/dive/context';
+  import type { DiveSummary } from '#lib/core/dive/types.js';
+  import { counter } from '#lib/components/anim/counter.js';
+  import { reducedMotion } from '#lib/components/anim/motion.js';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { latestMatches, sparkline, type DiveTimeline } from '#lib/core/dive/sparkline.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -61,11 +62,11 @@
 <div class="tile">
   <div class="tile-head">
     <span class="tile-title">{title}</span>
-    <a class="tile-link" href={urls.log()}
-      >Open the log<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"
-        ><path d="M2 6 H10 M7 3 L10 6 L7 9" /></svg
-      ></a
-    >
+    <a class="tile-link" href={urls.log()}>
+      Open the log<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M2 6 H10 M7 3 L10 6 L7 9" />
+      </svg>
+    </a>
   </div>
   {#if blurb}
     <p class="tile-blurb">{blurb}</p>
@@ -75,9 +76,14 @@
       <div>
         <dt>{label}</dt>
         <dd class="dl-num">
-          <span aria-hidden="true" use:counter={{ value, decimals, suffix }}>{text}</span><span
-            class="dl-visually-hidden">{text}</span
+          <span
+            aria-hidden="true"
+            {@attach fromAction(counter, () => ({ value, decimals, suffix }))}
           >
+            {text}
+          </span><span class="dl-visually-hidden">
+            {text}
+          </span>
         </dd>
       </div>
     {/snippet}
@@ -95,9 +101,8 @@
           viewBox="0 0 {SPARK_W} {SPARK_H}"
           role="img"
           aria-label={sparkLabel}
-          class:armed
-          class:drawn
-          use:drawOnView
+          class={{ armed, drawn }}
+          {@attach fromAction(drawOnView, () => undefined)}
         >
           <path class="spark-area" d={spark.area} />
           <path class="spark-line" d={spark.line} pathLength="1" />
@@ -116,11 +121,11 @@
       <p class="last-dive dl-num">
         Last dive:
         {#if lastDiveHref}
-          <a href={lastDiveHref}
-            >{formatDate(summary.last_dive)}{summary.last_dive_site
+          <a href={lastDiveHref}>
+            {formatDate(summary.last_dive)}{summary.last_dive_site
               ? ` · ${summary.last_dive_site}`
-              : ''}</a
-          >
+              : ''}
+          </a>
         {:else}
           {formatDate(summary.last_dive)}{summary.last_dive_site
             ? ` · ${summary.last_dive_site}`

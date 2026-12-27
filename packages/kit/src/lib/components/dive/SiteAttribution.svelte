@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Attribution, SiteOrigin } from '$lib/core/dive/types';
-  import { COMMONS_LICENCES, isUrl, shortRef, sourceName } from '$lib/core/dive/sharing';
-  import { forkedFromRevision } from '$lib/core/dive/revision';
+  import type { Attribution, SiteOrigin } from '#lib/core/dive/types.js';
+  import { COMMONS_LICENCES, isUrl, shortRef, sourceName } from '#lib/core/dive/sharing.js';
+  import { forkedFromRevision } from '#lib/core/dive/revision.js';
 
   let {
     origin,
@@ -37,11 +37,11 @@
     {/if}
     {#if commit}<span class="dl-attribution-ref">· {commit}</span>{/if}
     {#if variant === 'site' && origin === 'fork'}
-      <span class="dl-attribution-fork"
-        >· {forkRevision !== null
+      <span class="dl-attribution-fork">
+        · {forkRevision !== null
           ? `Forked from the commons at revision ${forkRevision}`
-          : 'Forked from the commons'}</span
-      >
+          : 'Forked from the commons'}
+      </span>
     {/if}
   </p>
 {/if}

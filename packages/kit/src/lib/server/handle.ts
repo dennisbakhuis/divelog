@@ -1,9 +1,11 @@
+import { redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+
 /**
  * The dive log's server hook: resolves the signed-in owner from the session
  * cookie, gates the editor behind the login page, keeps the editor out of
  * search engines and the owner's pages out of shared caches.
  */
-import { redirect, type Handle } from '@sveltejs/kit';
 import type { Divelog } from './divelog.js';
 
 export type HandleDivelogOptions = {

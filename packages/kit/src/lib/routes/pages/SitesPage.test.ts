@@ -4,23 +4,25 @@ const location = vi.hoisted(() => ({
   url: new URL('http://localhost/dive/sites'),
   state: {} as Record<string, unknown>,
 }));
-const navigation = vi.hoisted(() => ({ replaceState: vi.fn() }));
+const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
+const navigating = vi.hoisted(() => ({ to: null as object | null }));
 
-vi.mock('$app/state', () => ({ page: location }));
+vi.mock('$app/state', () => ({ page: location, navigating }));
 vi.mock('$app/navigation', () => navigation);
-vi.mock('$lib/components/anim/reveal', () => ({ reveal: () => {} }));
+vi.mock('#lib/components/anim/reveal.js', () => ({ reveal: () => {} }));
 
 import { flushSync } from 'svelte';
 import SitesPage from './SitesPage.svelte';
 import { groupSites } from '../public.js';
-import type { Site } from '$lib/core/dive/types.js';
-import { atlasSite, commonsSite, fakeSite } from '$lib/testing/sharing.js';
-import { render, settle } from '$lib/components/ui/__fixtures__/test-utils.js';
+import type { Site } from '#lib/core/dive/types.js';
+import { atlasSite, commonsSite, fakeSite } from '#lib/testing/sharing.js';
+import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 let destroy: (() => void) | undefined;
 afterEach(() => {
   destroy?.();
-  navigation.replaceState.mockClear();
+  navigation.goto.mockClear();
+  navigating.to = null;
   location.url = new URL('http://localhost/dive/sites');
 });
 
@@ -68,10 +70,23 @@ describe('SitesPage undived sites', () => {
     flushSync();
     expect(names(target)).toEqual(['Example Quarry', 'Émergence du Ressel']);
     await settle();
-    expect(navigation.replaceState).toHaveBeenLastCalledWith('/dive/sites?mine=1', {});
+    expect(navigation.goto).toHaveBeenLastCalledWith('/dive/sites?mine=1', {
+      shallow: true,
+      replace: true,
+      state: {},
+    });
     input.click();
     flushSync();
     expect(names(target)).toHaveLength(3);
+  });
+
+  it('leaves the address alone while another page is loading', async () => {
+    const target = sites([fakeSite(), commonsSite(), atlasSite()]);
+    navigating.to = {};
+    toggle(target)!.querySelector('input')!.click();
+    flushSync();
+    await settle();
+    expect(navigation.goto).not.toHaveBeenCalled();
   });
 
   it('starts filtered from mine=1', () => {

@@ -3,7 +3,7 @@ import { flushSync } from 'svelte';
 import SiteMapEditor, { SHORTCUTS_KEY } from './SiteMapEditor.svelte';
 import { LocatorImageError } from './locator-image.js';
 import { key, render, settle } from '../ui/__fixtures__/test-utils.js';
-import { addNode, emptySiteMap, type SiteMap } from '$lib/core/dive/sitemap.js';
+import { addNode, emptySiteMap, type SiteMap } from '#lib/core/dive/sitemap.js';
 
 class MemoryStorage {
   private data = new Map<string, string>();

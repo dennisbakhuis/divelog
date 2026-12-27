@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
   import { goto } from '$app/navigation';
-  import type { PersonPrivate } from '$lib/core/dive/types';
-  import { getDivelog } from '$lib/core/dive/context';
+  import type { PersonPrivate } from '#lib/core/dive/types.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -31,8 +31,10 @@
   <button
     type="button"
     class="dl-btn dl-btn-solid dl-btn-sm"
-    onclick={() => goto(urls.admin.newPerson())}>+ New person</button
+    onclick={() => goto(urls.admin.newPerson())}
   >
+    + New person
+  </button>
 </div>
 <p class="muted">
   The public site shows the alias when there is one, otherwise the first name. Surname, e-mail and
@@ -46,14 +48,15 @@
 <div class="table-wrap">
   <table>
     <caption class="dl-visually-hidden">People</caption>
-    <thead
-      ><tr
-        ><th scope="col"><span class="dl-visually-hidden">Avatar</span></th><th scope="col">Name</th
-        ><th scope="col">Public</th><th scope="col">Dives</th><th scope="col"
-          ><span class="dl-visually-hidden">Public page</span></th
-        ></tr
-      ></thead
-    >
+    <thead>
+      <tr>
+        <th scope="col"><span class="dl-visually-hidden">Avatar</span></th><th scope="col">
+          Name
+        </th><th scope="col">Public</th><th scope="col">Dives</th><th scope="col">
+          <span class="dl-visually-hidden">Public page</span>
+        </th>
+      </tr>
+    </thead>
     <tbody>
       {#each rows as p (p.id)}
         <tr>
@@ -62,10 +65,10 @@
               {#if p.avatar_url}<img src={p.avatar_url} alt="" />{:else}{p.first_name[0]}{/if}
             </span>
           </td>
-          <td
-            ><a href={urls.admin.person(p.id)}>{label(p)}</a>
-            <span class="muted dl-num">{p.id}</span></td
-          >
+          <td>
+            <a href={urls.admin.person(p.id)}>{label(p)}</a>
+            <span class="muted dl-num">{p.id}</span>
+          </td>
           <td>{p.display === 'hidden' ? '— hidden —' : p.name}</td>
           <td class="dl-num">{p.dives}</td>
           <td class="row-actions">
@@ -73,8 +76,10 @@
               class="dl-btn dl-btn-ghost dl-btn-sm"
               href={urls.person(p.slug)}
               target="_blank"
-              rel="noopener">view<span class="dl-visually-hidden"> {label(p)} (new tab)</span> ↗</a
+              rel="noopener"
             >
+              view<span class="dl-visually-hidden"> {label(p)} (new tab)</span> ↗
+            </a>
           </td>
         </tr>
       {/each}

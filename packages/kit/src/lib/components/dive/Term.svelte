@@ -25,8 +25,8 @@
 </script>
 
 {#if entry}
-  <span class="term-wrap"
-    ><button
+  <span class="term-wrap">
+    <button
       type="button"
       class="term"
       title={entry.short}
@@ -35,9 +35,10 @@
       onclick={() => (open = !open)}
       onblur={() => (open = false)}
       {onkeydown}
-      >{#if children}{@render children()}{:else}{entry.term}{/if}</button
-    >{#if open}<span class="tip" role="tooltip" id={tipId}>{entry.short}</span>{/if}</span
-  >
+    >
+      {#if children}{@render children()}{:else}{entry.term}{/if}
+    </button>{#if open}<span class="tip" role="tooltip" id={tipId}>{entry.short}</span>{/if}
+  </span>
 {:else if children}{@render children()}{/if}
 
 <style>

@@ -1,4 +1,4 @@
-import { drawingToWorld } from '$lib/core/map/trace.js';
+import { drawingToWorld } from '#lib/core/map/trace.js';
 import { describe, expect, it } from 'vitest';
 import {
   addArea,

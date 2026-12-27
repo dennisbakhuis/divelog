@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import DiveFilters from './DiveFilters.svelte';
-import { EMPTY_FILTER, type DiveFilter } from '$lib/core/dive/filter.js';
-import type { DiveEnvelope } from '$lib/core/dive/types.js';
-import { registerLiveRegion, resetAnnouncer, type Announcement } from '$lib/core/ui/announce.js';
-import { render } from '$lib/components/ui/__fixtures__/test-utils.js';
+import { EMPTY_FILTER, type DiveFilter } from '#lib/core/dive/filter.js';
+import type { DiveEnvelope } from '#lib/core/dive/types.js';
+import { registerLiveRegion, resetAnnouncer, type Announcement } from '#lib/core/ui/announce.js';
+import { render } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 const envelope: DiveEnvelope = {
   dives: [],

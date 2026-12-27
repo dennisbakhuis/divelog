@@ -1,10 +1,10 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import type { PersonPrivate } from '$lib/core/dive/types';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import type { PersonPrivate } from '#lib/core/dive/types.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 

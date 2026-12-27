@@ -1,6 +1,6 @@
 <script lang="ts">
-  import DivelogProvider from '$lib/components/dive/DivelogProvider.svelte';
-  import { DEFAULT_CONFIG } from '$lib/core/dive/config.js';
+  import DivelogProvider from '#lib/components/dive/DivelogProvider.svelte';
+  import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
 
   let { main = true }: { main?: boolean } = $props();
 </script>

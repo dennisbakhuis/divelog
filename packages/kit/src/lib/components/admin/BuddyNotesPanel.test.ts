@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BuddyNotesPanel from './BuddyNotesPanel.svelte';
-import type { BuddyRow } from '$lib/core/dive/buddy-notes.js';
-import { render, settle } from '$lib/components/ui/__fixtures__/test-utils.js';
-import { toast } from '$lib/components/stores/toast.svelte';
-import * as confirmModule from '$lib/core/ui/confirm.js';
+import type { BuddyRow } from '#lib/core/dive/buddy-notes.js';
+import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
+import { toast } from '#lib/components/stores/toast.svelte.js';
+import * as confirmModule from '#lib/core/ui/confirm.js';
 
 function row(overrides: Partial<BuddyRow>): BuddyRow {
   return {

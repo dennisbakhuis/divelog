@@ -64,14 +64,20 @@
 </script>
 
 <div
-  class="dl-field dl-field--{layout} {className}"
-  class:dl-field--invalid={!!error}
+  class={[
+    `dl-field dl-field--${layout ?? ''} ${className ?? ''}`,
+    { 'dl-field--invalid': !!error },
+  ]}
   data-field={controlId}
 >
   <div class="dl-field-label-row">
-    <label for={controlId} id={labelId} class="dl-field-label" class:dl-visually-hidden={hideLabel}
-      >{label}{#if required}<span class="dl-field-req" aria-hidden="true">*</span>{/if}</label
+    <label
+      for={controlId}
+      id={labelId}
+      class={['dl-field-label', { 'dl-visually-hidden': hideLabel }]}
     >
+      {label}{#if required}<span class="dl-field-req" aria-hidden="true">*</span>{/if}
+    </label>
     {#if extra}{@render extra()}{/if}
   </div>
   <div class="dl-field-control">

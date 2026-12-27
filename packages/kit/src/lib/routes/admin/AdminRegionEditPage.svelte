@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
-  import { goto, invalidateAll } from '$app/navigation';
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import { toast } from '$lib/components/stores/toast.svelte';
+  import { goto, refreshAll } from '$app/navigation';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
   import RegionForm from './RegionForm.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -37,12 +37,14 @@
     class="dl-btn dl-btn-ghost dl-btn-sm"
     href={urls.region(region.id)}
     target="_blank"
-    rel="noopener">View ↗</a
+    rel="noopener"
   >
+    View ↗
+  </a>
 </div>
 
 {#key region.id}
-  <RegionForm {region} onSaved={() => invalidateAll()} />
+  <RegionForm {region} onSaved={() => refreshAll()} />
 {/key}
 
 {#if region.sites.length}
@@ -57,13 +59,13 @@
 {/if}
 
 <section class="danger-zone">
-  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={remove}
-    >Delete region</button
-  >
+  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={remove}>
+    Delete region
+  </button>
   {#if region.sites.length}
-    <span class="muted"
-      >Refused while {region.sites.length} site{region.sites.length === 1 ? '' : 's'} use it.</span
-    >
+    <span class="muted">
+      Refused while {region.sites.length} site{region.sites.length === 1 ? '' : 's'} use it.
+    </span>
   {/if}
   {#if deleteError}<p class="error" role="alert">{deleteError}</p>{/if}
 </section>

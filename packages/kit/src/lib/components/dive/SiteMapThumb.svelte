@@ -8,8 +8,8 @@
     type MapNode,
     type MapPoint,
     type SiteMap,
-  } from '$lib/core/dive/sitemap';
-  import type { MapThumb } from '$lib/core/map/thumb';
+  } from '#lib/core/dive/sitemap.js';
+  import type { MapThumb } from '#lib/core/map/thumb.js';
 
   let {
     map: source,

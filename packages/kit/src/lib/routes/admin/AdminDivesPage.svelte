@@ -1,10 +1,10 @@
 <script lang="ts">
-  import Icon from '$lib/components/ui/Icon.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import { untrack } from 'svelte';
   import type { AdminDataFor } from '../admin';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
   import {
     PAGE_SIZE,
     ariaSort,
@@ -14,13 +14,13 @@
     type DiveListQuery,
     type DiveSortKey,
     type DiveStatus,
-  } from '$lib/core/admin/dive-list';
-  import type { AdminDivePage, AdminDiveRow, DivesPublishOut } from '$lib/core/dive/types';
-  import { formatDate } from '$lib/core/dive/format';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { announce } from '$lib/core/ui/announce.js';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
+  } from '#lib/core/admin/dive-list.js';
+  import type { AdminDivePage, AdminDiveRow, DivesPublishOut } from '#lib/core/dive/types.js';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Field from '#lib/components/ui/Field.svelte';
 
   const { urls } = getDivelog();
 
@@ -62,9 +62,8 @@
   function navigate(query: DiveListQuery) {
     selected = [];
     void goto(`${page.url.pathname}${listSearch(query)}`, {
-      replaceState: true,
-      keepFocus: true,
-      noScroll: true,
+      replace: true,
+      reset: false,
     });
   }
 
@@ -118,7 +117,7 @@
       selected = [];
       const n = out.published.length;
       toast.show({ kind: 'success', message: `${n} dive${n === 1 ? '' : 's'} published` });
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       toast.show({
         kind: 'error',
@@ -152,13 +151,14 @@
     Dives <span class="count dl-num">{data.total}</span>{#if data.drafts}<a
         class="drafts"
         href={urls.admin.dives({ status: 'draft' })}
-        >{data.drafts} draft{data.drafts === 1 ? '' : 's'}</a
-      >{/if}
+      >
+        {data.drafts} draft{data.drafts === 1 ? '' : 's'}
+      </a>{/if}
   </h1>
   <div class="head-actions">
-    <a class="dl-btn dl-btn-ghost dl-btn-sm" href={`${urls.admin.import()}#shearwater-cloud`}
-      >Import from Shearwater</a
-    >
+    <a class="dl-btn dl-btn-ghost dl-btn-sm" href={`${urls.admin.import()}#shearwater-cloud`}>
+      Import from Shearwater
+    </a>
     <a class="dl-btn dl-btn-solid dl-btn-sm" href={urls.admin.newDive()}>New dive</a>
   </div>
 </div>
@@ -183,10 +183,11 @@
         class="dl-tag chip"
         aria-pressed={data.query.status === s.value}
         onclick={() => navigate({ ...data.query, status: s.value })}
-        >{s.label}{#if s.value === 'draft' && data.drafts}<span class="dl-num">
-            {data.drafts}</span
-          >{/if}</button
       >
+        {s.label}{#if s.value === 'draft' && data.drafts}<span class="dl-num">
+            {data.drafts}
+          </span>{/if}
+      </button>
     {/each}
   </div>
 </div>
@@ -202,10 +203,11 @@
       class="dl-btn dl-btn-ghost dl-btn-sm"
       disabled={!selectedDrafts.length || publishing}
       onclick={publishSelected}
-      >{publishing
-        ? 'Publishing…'
-        : `Publish selected drafts${selectedDrafts.length ? ` (${selectedDrafts.length})` : ''}`}</button
     >
+      {publishing
+        ? 'Publishing…'
+        : `Publish selected drafts${selectedDrafts.length ? ` (${selectedDrafts.length})` : ''}`}
+    </button>
   </div>
 {/if}
 
@@ -243,8 +245,9 @@
                 type="button"
                 class="sort"
                 onclick={() => navigate(toggleSort(data.query, col.sort))}
-                >{col.label}<span aria-hidden="true" class="arrow">{arrow(col.sort)}</span></button
               >
+                {col.label}<span aria-hidden="true" class="arrow">{arrow(col.sort)}</span>
+              </button>
             </th>
           {/each}
           <th scope="col">Title / site</th>
@@ -254,8 +257,9 @@
                 type="button"
                 class="sort"
                 onclick={() => navigate(toggleSort(data.query, col.sort))}
-                >{col.label}<span aria-hidden="true" class="arrow">{arrow(col.sort)}</span></button
               >
+                {col.label}<span aria-hidden="true" class="arrow">{arrow(col.sort)}</span>
+              </button>
             </th>
           {/each}
           <th scope="col">Tags</th>
@@ -266,10 +270,10 @@
       </thead>
       <tbody>
         {#each rows as dive (dive.number)}
-          {@const siteLink = !!(dive.title && dive.site_name && dive.site_id)}
+          {const siteLink = $derived(!!(dive.title && dive.site_name && dive.site_id))}
           <!-- The row is a bigger target for the title link, which keyboards and screen readers use. -->
           <tr onclick={(e) => openRow(e, dive.number)} onauxclick={(e) => openRow(e, dive.number)}>
-            <td class="pick" class:blank={dive.visibility !== 'draft'}>
+            <td class={['pick', { blank: dive.visibility !== 'draft' }]}>
               {#if dive.visibility === 'draft'}
                 <input
                   type="checkbox"
@@ -282,17 +286,18 @@
             <td class="dl-num">{dive.number}</td>
             <td class="dl-num nowrap">{formatDate(dive.date)}</td>
             <td class="title">
-              <a class="row-link" href={urls.admin.dive(dive.number)}
-                >{dive.title || dive.site_name || 'Untitled'}</a
-              >
+              <a class="row-link" href={urls.admin.dive(dive.number)}>
+                {dive.title || dive.site_name || 'Untitled'}
+              </a>
               {#if siteLink || dive.trip}
                 <span class="secondary">
-                  {#if siteLink && dive.site_id}<a href={urls.admin.site(dive.site_id)}
-                      >{dive.site_name}</a
-                    >{/if}{#if siteLink && dive.trip}<span class="sep" aria-hidden="true">·</span
-                    >{/if}{#if dive.trip}<a href={urls.admin.trip(dive.trip.slug)}
-                      >{dive.trip.name}</a
-                    >{/if}
+                  {#if siteLink && dive.site_id}<a href={urls.admin.site(dive.site_id)}>
+                      {dive.site_name}
+                    </a>{/if}{#if siteLink && dive.trip}<span class="sep" aria-hidden="true">
+                      ·
+                    </span>{/if}{#if dive.trip}<a href={urls.admin.trip(dive.trip.slug)}>
+                      {dive.trip.name}
+                    </a>{/if}
                 </span>
               {/if}
             </td>
@@ -301,12 +306,12 @@
             <td class="tags">{dive.tags.join(', ')}</td>
             <td class="dl-num media">{dive.attachments || ''}</td>
             <td><span class="status status-{dive.visibility}">{dive.visibility}</span></td>
-            <td
-              ><a class="view" href={urls.dive(dive.number)} target="_blank" rel="noopener"
-                >View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span>
-                <Icon name="external" /></a
-              ></td
-            >
+            <td>
+              <a class="view" href={urls.dive(dive.number)} target="_blank" rel="noopener">
+                View<span class="dl-visually-hidden"> dive #{dive.number} (new tab)</span>
+                <Icon name="external" />
+              </a>
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -319,10 +324,9 @@
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={loadingMore}
         onclick={showMore}
-        >{loadingMore
-          ? 'Loading…'
-          : `Show ${Math.min(PAGE_SIZE, data.total - rows.length)} more`}</button
       >
+        {loadingMore ? 'Loading…' : `Show ${Math.min(PAGE_SIZE, data.total - rows.length)} more`}
+      </button>
     </div>
   {/if}
 {/if}

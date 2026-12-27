@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
-  import { adminApi, adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
-  import { fetchLicences } from '$lib/core/admin/lookups';
+  import { refreshAll } from '$app/navigation';
+  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { fetchLicences } from '#lib/core/admin/lookups.js';
   import type {
     Attachment,
     AttachmentPatch,
     DiveAdmin,
     LicenceOut,
     Site,
-  } from '$lib/core/dive/types';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
+  } from '#lib/core/dive/types.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
 
   let { dive = null, site = null }: { dive?: DiveAdmin | null; site?: Site | null } = $props();
 
@@ -65,7 +65,7 @@
       }
       uploading -= 1;
     }
-    await invalidateAll();
+    await refreshAll();
   }
 
   function fail(what: string, err: unknown) {
@@ -83,7 +83,7 @@
       fail(what, err);
       return false;
     }
-    await invalidateAll();
+    await refreshAll();
     return true;
   }
 
@@ -133,8 +133,7 @@
   </h2>
 
   <div
-    class="dropzone"
-    class:dragging
+    class={['dropzone', { dragging }]}
     role="group"
     aria-label="Upload files"
     ondragover={(e) => {
@@ -159,9 +158,9 @@
       {kind === 'scan' ? 'scans start private' : 'public'}
     </label>
     <label class="file">
-      <span class="dl-btn dl-btn-ghost dl-btn-sm"
-        >{uploading ? `Uploading ${uploading}…` : 'Choose files'}</span
-      >
+      <span class="dl-btn dl-btn-ghost dl-btn-sm">
+        {uploading ? `Uploading ${uploading}…` : 'Choose files'}
+      </span>
       <input
         type="file"
         multiple
@@ -174,15 +173,15 @@
         }}
       />
     </label>
-    <span class="muted"
-      >or drop them here. Photos get resized variants and stripped EXIF; scans keep full size.</span
-    >
+    <span class="muted">
+      or drop them here. Photos get resized variants and stripped EXIF; scans keep full size.
+    </span>
   </div>
 
   {#if sorted.length}
     <ul class="list">
       {#each sorted as a (a.id)}
-        <li class="row" class:cover={a.id === coverId} class:private={!a.public}>
+        <li class={['row', { cover: a.id === coverId, private: !a.public }]}>
           <div class="preview">
             {#if a.mime.startsWith('image/')}
               <img src={a.variants.thumb ?? a.url} alt="" />
@@ -263,9 +262,9 @@
                 />
                 public
               </label>
-              <span class="muted dl-num"
-                >{a.width ? `${a.width}×${a.height} · ` : ''}{Math.round(a.bytes / 1024)} kB</span
-              >
+              <span class="muted dl-num">
+                {a.width ? `${a.width}×${a.height} · ` : ''}{Math.round(a.bytes / 1024)} kB
+              </span>
               <a href={a.url} target="_blank" rel="noopener" class="muted">open</a>
             </div>
           </div>
@@ -275,8 +274,10 @@
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 disabled={a.id === coverId}
-                onclick={() => setCover(a)}>{a.id === coverId ? 'Cover' : 'Set cover'}</button
+                onclick={() => setCover(a)}
               >
+                {a.id === coverId ? 'Cover' : 'Set cover'}
+              </button>
             {/if}
             {#if canMove && sorted.length > 1}
               <button
@@ -284,21 +285,27 @@
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 disabled={sorted[0]?.id === a.id}
                 onclick={() => move(a, -1)}
-                aria-label="Move {nameOf(a)} up">↑</button
+                aria-label="Move {nameOf(a)} up"
               >
+                ↑
+              </button>
               <button
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 disabled={sorted.at(-1)?.id === a.id}
                 onclick={() => move(a, 1)}
-                aria-label="Move {nameOf(a)} down">↓</button
+                aria-label="Move {nameOf(a)} down"
               >
+                ↓
+              </button>
             {/if}
             <button
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm danger"
-              onclick={() => remove(a)}>Delete</button
+              onclick={() => remove(a)}
             >
+              Delete
+            </button>
           </div>
         </li>
       {/each}

@@ -7,8 +7,8 @@
     rampGradient,
     type ColourMode,
     type ColourScale,
-  } from '$lib/core/dive/stats-view';
-  import { NOT_DIVED } from '$lib/core/dive/sites-filter';
+  } from '#lib/core/dive/stats-view.js';
+  import { NOT_DIVED } from '#lib/core/dive/sites-filter.js';
 
   let {
     colour,

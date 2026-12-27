@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { ImportSite } from '$lib/core/dive/types';
-  import { importMatchLabel } from '$lib/core/dive/sharing';
-  import { getDivelog } from '$lib/core/dive/context';
-  import OriginBadge from '$lib/components/shell/OriginBadge.svelte';
+  import type { ImportSite } from '#lib/core/dive/types.js';
+  import { importMatchLabel } from '#lib/core/dive/sharing.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import OriginBadge from '#lib/components/shell/OriginBadge.svelte';
 
   const { urls } = getDivelog();
 
@@ -14,11 +14,13 @@
     <table class="import-sites">
       <caption class="dl-visually-hidden">How the imported sites resolved</caption>
       <thead>
-        <tr
-          ><th scope="col">Imported as</th><th scope="col">Site</th><th scope="col">How</th><th
-            scope="col">Origin</th
-          ></tr
-        >
+        <tr>
+          <th scope="col">Imported as</th><th scope="col">Site</th><th scope="col">How</th><th
+            scope="col"
+          >
+            Origin
+          </th>
+        </tr>
       </thead>
       <tbody>
         {#each sites as site (site.subsurface_uuid ?? `${site.name}|${site.site_id}`)}

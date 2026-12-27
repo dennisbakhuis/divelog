@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createUrls, DEFAULT_CONFIG } from '$lib/core/dive/config.js';
+import { createUrls, DEFAULT_CONFIG } from '#lib/core/dive/config.js';
 import { diveOgImageFor } from './seo.js';
 
 describe('diveOgImageFor', () => {

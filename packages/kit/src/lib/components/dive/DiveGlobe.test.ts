@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MapSite } from '$lib/core/dive/types.js';
+import type { MapSite } from '#lib/core/dive/types.js';
 
 type Handler = (...args: unknown[]) => unknown;
 
@@ -19,7 +19,7 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('$app/environment', () => ({ browser: true, dev: false, building: false }));
-vi.mock('$lib/components/map-worker', () => ({ mapWorkerUrl: () => null }));
+vi.mock('#lib/components/map-worker.js', () => ({ mapWorkerUrl: () => null }));
 vi.mock('pmtiles', () => ({
   Protocol: class {
     tile = () => Promise.resolve({ data: new Uint8Array() });
@@ -102,7 +102,7 @@ vi.mock('maplibre-gl', () => {
 });
 
 import DiveGlobe from './DiveGlobe.svelte';
-import { render, settle } from '$lib/components/ui/__fixtures__/test-utils.js';
+import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 function site(slug: string, name: string, lon: number, lat: number, dives: number): MapSite {
   return {

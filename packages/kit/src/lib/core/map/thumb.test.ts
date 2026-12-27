@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { THUMB_SIZE, mapThumb, simplify } from './thumb.js';
-import type { MapNode, SiteMap } from '$lib/core/dive/sitemap.js';
+import type { MapNode, SiteMap } from '#lib/core/dive/sitemap.js';
 
 function node(id: string, x: number, y: number, type: MapNode['type'] = 'station'): MapNode {
   return {

@@ -8,15 +8,14 @@ const nav = vi.hoisted(() => ({
 vi.mock('$app/state', () => ({ page: nav.page }));
 vi.mock('$app/navigation', () => ({
   afterNavigate: vi.fn(),
-  goto: vi.fn(),
-  replaceState: vi.fn(),
+  goto: vi.fn(async () => {}),
 }));
 
-import { goto, replaceState } from '$app/navigation';
+import { goto } from '$app/navigation';
 import DiveDetailPage from './DiveDetailPage.svelte';
 import type { DiveSigning } from '../public.js';
-import type { BuddyNote, Dive } from '$lib/core/dive/types.js';
-import { render, settle } from '$lib/components/ui/__fixtures__/test-utils.js';
+import type { BuddyNote, Dive } from '#lib/core/dive/types.js';
+import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 /** A dive as the public page receives it: no site, no profile, no photos. */
 function publicDive(overrides: Partial<Dive> = {}): Dive {
@@ -124,7 +123,7 @@ let destroy: (() => void) | undefined;
 afterEach(() => {
   destroy?.();
   vi.unstubAllGlobals();
-  vi.mocked(replaceState).mockClear();
+  vi.mocked(goto).mockClear();
 });
 beforeEach(() => {
   nav.page.url = new URL('http://localhost/dive/9?sign=t0k');
@@ -144,8 +143,17 @@ const signButton = (target: HTMLElement) =>
 
 function draw(target: HTMLElement) {
   const pad = target.querySelector<SVGSVGElement>('.dl-signature-pad')!;
+
   pad.getBoundingClientRect = () =>
-    ({ left: 0, top: 0, width: 1000, height: 400, right: 1000, bottom: 400 }) as DOMRect;
+    ({
+      left: 0,
+      top: 0,
+      width: 1000,
+      height: 400,
+      right: 1000,
+      bottom: 400,
+    }) as DOMRect;
+
   pad.setPointerCapture = () => {};
   const at = (type: string, x: number, y: number) => {
     const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 };
@@ -185,7 +193,7 @@ describe('the dive page opened from a mailed sign link', () => {
   it('leaves the address alone, so Back and a reload still show the box', async () => {
     mountPage(open);
     await settle();
-    expect(replaceState).not.toHaveBeenCalled();
+    expect(goto).not.toHaveBeenCalled();
     expect(nav.page.url.searchParams.get('sign')).toBe('t0k');
   });
 
@@ -293,7 +301,7 @@ describe('the dive page opened from a mailed sign link', () => {
       'This sign link has expired; ask Diver for a new one.',
     );
     await settle();
-    expect(replaceState).not.toHaveBeenCalled();
+    expect(goto).not.toHaveBeenCalled();
   });
 
   it('is the plain dive page without a link', async () => {
@@ -302,7 +310,7 @@ describe('the dive page opened from a mailed sign link', () => {
     expect(box(target)).toBeNull();
     expect(target.querySelector('.sign-expired')).toBeNull();
     await settle();
-    expect(replaceState).not.toHaveBeenCalled();
+    expect(goto).not.toHaveBeenCalled();
   });
 });
 

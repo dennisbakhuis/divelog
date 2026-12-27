@@ -1,14 +1,14 @@
 <script lang="ts">
   import { tagLabel } from './tag-label';
   import { tick } from 'svelte';
-  import type { DiveListItem } from '$lib/core/dive/types';
+  import type { DiveListItem } from '#lib/core/dive/types.js';
   import {
     flagEmoji,
     formatDate,
     formatDepth,
     formatTemp,
     siteLocation,
-  } from '$lib/core/dive/format';
+  } from '#lib/core/dive/format.js';
   import {
     barPercent,
     firstIndexOfYear,
@@ -18,12 +18,12 @@
     profileArea,
     siteGlyph,
     type ListScale,
-  } from '$lib/core/dive/list-view';
-  import { typeColour } from '$lib/core/dive/stats-view';
+  } from '#lib/core/dive/list-view.js';
+  import { typeColour } from '#lib/core/dive/stats-view.js';
   import MapGlyph from './MapGlyph.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { getDivelog } from '#lib/core/dive/context.js';
   import { page } from '$app/state';
-  import { fromState } from '$lib/core/dive/back';
+  import { fromState } from '#lib/core/dive/back.js';
   import { followWithState } from './follow';
 
   const { urls } = getDivelog();
@@ -90,21 +90,23 @@
 </script>
 
 {#snippet buddyLinks(buddies: DiveListItem['buddies'])}
-  with <a class="above" href={urls.person(buddies[0].slug)}>{buddies[0].name}</a
-  >{#if buddies.length > 1}, {buddies
+  with <a class="above" href={urls.person(buddies[0].slug)}>
+    {buddies[0].name}
+  </a>{#if buddies.length > 1}, {buddies
       .slice(1)
       .map((b) => b.name)
       .join(', ')}{/if}
 {/snippet}
 
 {#snippet row(dive: DiveListItem)}
-  {@const href = urls.dive(dive.number)}
+  {const href = $derived(urls.dive(dive.number))}
   <li id="dive-row-{dive.number}">
     <div class="dive">
       <span
-        class="cover"
-        class:has-photo={dive.cover_url}
-        class:has-spark={!dive.cover_url && dive.spark}
+        class={[
+          'cover',
+          { 'has-photo': dive.cover_url, 'has-spark': !dive.cover_url && dive.spark },
+        ]}
         aria-hidden="true"
       >
         {#if dive.cover_url}
@@ -115,7 +117,7 @@
             <path class="profile" d={profileArea(dive.spark, SPARK_W, SPARK_H)} />
           </svg>
         {:else}
-          {@const glyph = siteGlyph(dive.site?.site_type)}
+          {const glyph = $derived(siteGlyph(dive.site?.site_type))}
           <svg
             class="glyph"
             viewBox="-14 -14 28 28"
@@ -157,10 +159,12 @@
           {:else}
             {#if dive.site}
               <span aria-hidden="true">{flagEmoji(dive.site.country_code)}</span>
-              {@const loc = siteLocation(dive.site.name, dive.site.area)}
-              {@const cut = loc.toLowerCase().startsWith(dive.site.name.toLowerCase())
-                ? dive.site.name.length
-                : loc.length}
+              {const loc = $derived(siteLocation(dive.site.name, dive.site.area))}
+              {const cut = $derived(
+                loc.toLowerCase().startsWith(dive.site.name.toLowerCase())
+                  ? dive.site.name.length
+                  : loc.length,
+              )}
               <a class="above" href={urls.site(dive.site.slug)}>{loc.slice(0, cut)}</a>{loc.slice(
                 cut,
               )}
@@ -176,23 +180,24 @@
           {/if}
         </span>
         <span class="tags">
-          {#each dive.tags as tag (tag)}<span class="dl-tag" data-tag={tag}>{tagLabel(tag)}</span
-            >{/each}
+          {#each dive.tags as tag (tag)}<span class="dl-tag" data-tag={tag}>
+              {tagLabel(tag)}
+            </span>{/each}
         </span>
       </span>
       <span class="numbers dl-num">
         <span><small>date</small>{formatDate(dive.date)}</span>
         <span>
           <small>depth</small>{formatDepth(dive.max_depth_m)}
-          <span class="bar" aria-hidden="true"
-            ><i style:width="{barPercent(dive.max_depth_m, bars.depth)}%"></i></span
-          >
+          <span class="bar" aria-hidden="true">
+            <i style:width="{barPercent(dive.max_depth_m, bars.depth)}%"></i>
+          </span>
         </span>
         <span>
           <small>time</small>{Math.round(dive.duration_min)} min
-          <span class="bar" aria-hidden="true"
-            ><i style:width="{barPercent(dive.duration_min, bars.time)}%"></i></span
-          >
+          <span class="bar" aria-hidden="true">
+            <i style:width="{barPercent(dive.duration_min, bars.time)}%"></i>
+          </span>
         </span>
         <span><small>water</small>{formatTemp(dive.water_temp_c)}</span>
         <span class="profile-mark">
@@ -240,12 +245,12 @@
   {/each}
   {#if shown < dives.length}
     <div class="more">
-      <button type="button" class="dl-btn dl-btn-solid" onclick={() => (shown += pageSize * 2)}
-        >Show more <span class="dl-num">({dives.length - shown} left)</span></button
-      >
-      <button type="button" class="dl-btn dl-btn-ghost" onclick={() => (shown = dives.length)}
-        >Show all</button
-      >
+      <button type="button" class="dl-btn dl-btn-solid" onclick={() => (shown += pageSize * 2)}>
+        Show more <span class="dl-num">({dives.length - shown} left)</span>
+      </button>
+      <button type="button" class="dl-btn dl-btn-ghost" onclick={() => (shown = dives.length)}>
+        Show all
+      </button>
     </div>
   {/if}
 {/if}

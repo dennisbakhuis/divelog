@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { canLocate, COARSE_FIX, LocateError, locateDevice } from '$lib/core/admin/geolocation';
-  import type { CommonsSiteHit } from '$lib/core/dive/types';
-  import { commonsSearchPath, splitHits } from '$lib/core/dive/sharing';
-  import { formatDistance, type LatLon } from '$lib/core/map/coords';
-  import { announce } from '$lib/core/ui/announce';
-  import OriginBadge from '$lib/components/shell/OriginBadge.svelte';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { canLocate, COARSE_FIX, LocateError, locateDevice } from '#lib/core/admin/geolocation.js';
+  import type { CommonsSiteHit } from '#lib/core/dive/types.js';
+  import { commonsSearchPath, splitHits } from '#lib/core/dive/sharing.js';
+  import { formatDistance, type LatLon } from '#lib/core/map/coords.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import OriginBadge from '#lib/components/shell/OriginBadge.svelte';
 
   let {
     query = $bindable(''),
@@ -114,17 +114,20 @@
       bind:value={query}
     />
     {#if centre}
-      <label class="near"
-        ><input type="checkbox" bind:checked={useNear} bind:this={nearBox} /> {nearLabel}</label
-      >
+      <label class="near">
+        <input type="checkbox" bind:checked={useNear} bind:this={nearBox} />
+        {nearLabel}
+      </label>
     {:else if locatable}
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm near-me"
         aria-disabled={locating ? 'true' : undefined}
         aria-describedby={locateError ? locateErrorId : undefined}
-        onclick={locate}>{locating ? 'Locating…' : 'Near me'}</button
+        onclick={locate}
       >
+        {locating ? 'Locating…' : 'Near me'}
+      </button>
     {/if}
   </div>
   {#if locateError}<p class="error" role="alert" id={locateErrorId}>{locateError}</p>{/if}
@@ -135,21 +138,21 @@
         <li>
           <span class="name">
             {hit.name}
-            <span class="muted"
-              >{[
+            <span class="muted">
+              {[
                 hit.area,
                 hit.country,
                 hit.type,
                 hit.distance_km !== null ? `${formatDistance(hit.distance_km * 1000)} away` : '',
               ]
                 .filter(Boolean)
-                .join(' · ')}</span
-            >
+                .join(' · ')}
+            </span>
           </span>
           <OriginBadge origin={hit.origin} />
-          <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => onUse(hit)}
-            >{actionLabel}</button
-          >
+          <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => onUse(hit)}>
+            {actionLabel}
+          </button>
         </li>
       {/each}
     </ul>

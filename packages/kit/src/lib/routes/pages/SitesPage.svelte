@@ -1,27 +1,28 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { PublicDataFor } from '../public';
-  import { flagEmoji, formatDepth, pluralize } from '$lib/core/dive/format';
-  import { reveal } from '$lib/components/anim/reveal';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { copyFor } from '$lib/core/dive/config';
-  import { page } from '$app/state';
-  import { replaceState } from '$app/navigation';
+  import { flagEmoji, formatDepth, pluralize } from '#lib/core/dive/format.js';
+  import { reveal } from '#lib/components/anim/reveal.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { copyFor } from '#lib/core/dive/config.js';
+  import { navigating, page } from '$app/state';
+  import { goto } from '$app/navigation';
   import {
     notDived,
     siteMatches,
     sitesFilterFromParams,
     sitesFilterToParams,
-  } from '$lib/core/dive/sites-filter';
-  import { announce } from '$lib/core/ui/announce';
-  import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
-  import NotDivedBadge from '$lib/components/dive/NotDivedBadge.svelte';
-  import SiteMapThumb from '$lib/components/dive/SiteMapThumb.svelte';
+  } from '#lib/core/dive/sites-filter.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
+  import NotDivedBadge from '#lib/components/dive/NotDivedBadge.svelte';
+  import SiteMapThumb from '#lib/components/dive/SiteMapThumb.svelte';
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
 
   let { data }: { data: PublicDataFor<'sites'> } = $props();
-  const initial = sitesFilterFromParams(page.url.searchParams);
+  const initial = sitesFilterFromParams(new URLSearchParams(page.url.search));
   let type = $state(initial.type);
   let country = $state(initial.country);
   let query = $state(initial.q);
@@ -41,21 +42,23 @@
       .map((c) => ({
         ...c,
         regions: c.regions
-          .map((r) => ({ ...r, sites: r.sites.filter((s) => siteMatches(s, r.name, filter)) }))
+          .map((r) => ({
+            ...r,
+            sites: r.sites.filter((s) => siteMatches(s, r.name, filter)),
+          }))
           .filter((r) => r.sites.length),
       }))
       .filter((c) => c.regions.length),
   );
+
   const count = $derived(
     shown.reduce((n, c) => n + c.regions.reduce((m, r) => m + r.sites.length, 0), 0),
   );
-
   const countryCounts = $derived(
     Object.fromEntries(
       shown.map((c) => [c.code, c.regions.reduce((n, r) => n + r.sites.length, 0)]),
     ),
   );
-
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
   let lastCount: number | null = null;
 
@@ -63,10 +66,17 @@
   function sync(delay = 0) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
-      const query = sitesFilterToParams(filter, page.url.searchParams).toString();
+      const query = sitesFilterToParams(filter, new URLSearchParams(page.url.search)).toString();
       const search = query ? `?${query}` : '';
-      if (search !== page.url.search)
-        replaceState(`${page.url.pathname}${search}${page.url.hash}`, page.state);
+
+      // a shallow `goto` would abort a navigation that is under way
+      if (search !== page.url.search && !navigating.to)
+        goto(`${page.url.pathname}${search}${page.url.hash}`, {
+          shallow: true,
+          replace: true,
+          state: page.state,
+        }).catch(() => {});
+
       if (count !== lastCount) {
         lastCount = count;
         announce(`${count} ${count === 1 ? 'site' : 'sites'}`);
@@ -133,7 +143,11 @@
   {/if}
 
   {#each shown as group (group.code)}
-    <section class="country" id="country-{group.code}" use:reveal={{ stagger: 30 }}>
+    <section
+      class="country"
+      id="country-{group.code}"
+      {@attach fromAction(reveal, () => ({ stagger: 30 }))}
+    >
       <h2 data-reveal>
         {flagEmoji(group.code)}
         {group.name} <span class="dl-num muted">{pluralize(group.dives, 'dive')}</span>
@@ -141,23 +155,24 @@
       {#each group.regions as region (region.id ?? 'none')}
         {#if group.regions.length > 1 || region.id}
           <h3 class="region">
-            {#if region.id}<a href={urls.region(region.id)}>{region.name}</a
-              >{:else}{region.name}{/if}
+            {#if region.id}<a href={urls.region(region.id)}>
+                {region.name}
+              </a>{:else}{region.name}{/if}
           </h3>
         {/if}
         <ul class="sites">
           {#each region.sites as site (site.slug)}
-            {@const map = site.map}
+            {const map = $derived(site.map)}
             <li data-reveal>
-              <a class="site dl-card" class:undived={notDived(site)} href={urls.site(site.slug)}>
+              <a class={['site dl-card', { undived: notDived(site) }]} href={urls.site(site.slug)}>
                 <span class="thumb">
                   {#if map}
                     <SiteMapThumb {map} />
                   {:else}
                     <svg class="glyph" viewBox="0 0 48 32" aria-hidden="true">
-                      <path d="M2 24 Q12 16 24 24 T46 24" />
-                      <path d="M2 17 Q12 9 24 17 T46 17" />
-                      <path d="M2 10 Q12 2 24 10 T46 10" />
+                      <path d="M2 24 Q12 16 24 24 T46 24"></path>
+                      <path d="M2 17 Q12 9 24 17 T46 17"></path>
+                      <path d="M2 10 Q12 2 24 10 T46 10"></path>
                     </svg>
                   {/if}
                 </span>
@@ -166,8 +181,9 @@
                   <span class="site-meta">
                     <span class="type">{site.site_type}</span>
                     {#if site.area}<span>{site.area}</span>{/if}
-                    {#if site.max_depth_m}<span class="num">{formatDepth(site.max_depth_m)}</span
-                      >{/if}
+                    {#if site.max_depth_m}<span class="num">
+                        {formatDepth(site.max_depth_m)}
+                      </span>{/if}
                   </span>
                   <span class="site-foot">
                     {#if notDived(site)}
@@ -175,8 +191,9 @@
                     {:else}
                       <span class="num">{pluralize(site.dives, 'dive')}</span>
                     {/if}
-                    {#if site.last_dive}<span class="num">last {site.last_dive.slice(0, 4)}</span
-                      >{/if}
+                    {#if site.last_dive}<span class="num">
+                        last {site.last_dive.slice(0, 4)}
+                      </span>{/if}
                     {#if site.drawn}<span class="drawn-note">drawn map</span>{/if}
                   </span>
                 </span>

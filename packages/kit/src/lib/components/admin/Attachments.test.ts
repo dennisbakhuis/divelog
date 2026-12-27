@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 
-const navigation = vi.hoisted(() => ({ invalidateAll: vi.fn(async () => {}) }));
+const navigation = vi.hoisted(() => ({ refreshAll: vi.fn(async () => {}) }));
 vi.mock('$app/navigation', () => navigation);
 
 import Attachments from './Attachments.svelte';
-import { toast } from '$lib/components/stores/toast.svelte';
+import { toast } from '#lib/components/stores/toast.svelte.js';
 import { fakeAttachment, fakeDiveAdmin } from './__fixtures__/dive.js';
-import type { Site } from '$lib/core/dive/types';
+import type { Site } from '#lib/core/dive/types.js';
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -57,7 +57,7 @@ async function settle() {
 }
 
 beforeEach(() => {
-  navigation.invalidateAll.mockClear();
+  navigation.refreshAll.mockClear();
   for (const t of [...toast.items]) toast.dismiss(t.id);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -71,7 +71,7 @@ describe('Attachments', () => {
     expect(calls).toEqual([
       { url: '/api/v1/admin/dives/7', method: 'PATCH', body: { cover_attachment_id: 'b' } },
     ]);
-    expect(navigation.invalidateAll).toHaveBeenCalledOnce();
+    expect(navigation.refreshAll).toHaveBeenCalledOnce();
     unmount(app);
   });
 
@@ -136,7 +136,7 @@ describe('Attachments', () => {
       ['error', 'Could not delete a.jpg: Dive is locked'],
       ['error', 'Could not update a.jpg: Dive is locked'],
     ]);
-    expect(navigation.invalidateAll).not.toHaveBeenCalled();
+    expect(navigation.refreshAll).not.toHaveBeenCalled();
     unmount(app);
   });
 });

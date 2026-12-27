@@ -1,6 +1,6 @@
 import type { LayoutServerLoad } from './$types';
 import { diveMetaFor, diveOgImageFor, type PageMeta } from '@divelog/kit/server';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.ts';
 
 export const load: LayoutServerLoad = ({ locals, url }) => {
   const { config, urls } = divelog;

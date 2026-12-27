@@ -10,38 +10,38 @@
     isProvenance,
     ordinal,
     pluralize,
-  } from '$lib/core/dive/format';
-  import type { Attachment, BuddyNote, Dive } from '$lib/core/dive/types';
-  import SignBox from '$lib/components/dive/SignBox.svelte';
-  import BuddyNotes from '$lib/components/dive/BuddyNotes.svelte';
-  import DiveFacts from '$lib/components/dive/DiveFacts.svelte';
-  import DiveProfile from '$lib/components/dive/DiveProfile.svelte';
-  import Gallery from '$lib/components/dive/Gallery.svelte';
-  import SiteMapView from '$lib/components/dive/SiteMapView.svelte';
-  import SiteMapThumb from '$lib/components/dive/SiteMapThumb.svelte';
-  import MapLegend from '$lib/components/dive/MapLegend.svelte';
-  import SiteAttribution from '$lib/components/dive/SiteAttribution.svelte';
-  import { mapFromCommons } from '$lib/core/dive/sharing';
-  import DetailTop from '$lib/components/dive/DetailTop.svelte';
-  import Tabs from '$lib/components/ui/Tabs.svelte';
-  import Cartouche from '$lib/components/dive/Cartouche.svelte';
-  import { glossaryEntry } from '$lib/components/dive/glossary';
-  import Term from '$lib/components/dive/Term.svelte';
+  } from '#lib/core/dive/format.js';
+  import type { Attachment, BuddyNote, Dive } from '#lib/core/dive/types.js';
+  import SignBox from '#lib/components/dive/SignBox.svelte';
+  import BuddyNotes from '#lib/components/dive/BuddyNotes.svelte';
+  import DiveFacts from '#lib/components/dive/DiveFacts.svelte';
+  import DiveProfile from '#lib/components/dive/DiveProfile.svelte';
+  import Gallery from '#lib/components/dive/Gallery.svelte';
+  import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
+  import SiteMapThumb from '#lib/components/dive/SiteMapThumb.svelte';
+  import MapLegend from '#lib/components/dive/MapLegend.svelte';
+  import SiteAttribution from '#lib/components/dive/SiteAttribution.svelte';
+  import { mapFromCommons } from '#lib/core/dive/sharing.js';
+  import DetailTop from '#lib/components/dive/DetailTop.svelte';
+  import Tabs from '#lib/components/ui/Tabs.svelte';
+  import Cartouche from '#lib/components/dive/Cartouche.svelte';
+  import { glossaryEntry } from '#lib/components/dive/glossary.js';
+  import Term from '#lib/components/dive/Term.svelte';
   import {
     defaultTitle,
     fitAnnotation,
     routeHighlights,
     routeKeys,
     routeLength,
-  } from '$lib/core/dive/sitemap';
+  } from '#lib/core/dive/sitemap.js';
   import {
     buddyRawAddsNothing,
     routeLine,
     sameDepth,
     typesRawAddsNothing,
-  } from '$lib/core/dive/dive-page';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { followWithState, gotoWithState } from '$lib/components/dive/follow';
+  } from '#lib/core/dive/dive-page.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { followWithState, gotoWithState } from '#lib/components/dive/follow.js';
 
   const { config, urls } = getDivelog();
 
@@ -202,22 +202,28 @@
         rel="prev"
         aria-keyshortcuts="["
         onclick={(e) => followWithState(e, prevHref, { from: backTo })}
-        ><span aria-hidden="true">←</span>
+      >
+        <span aria-hidden="true">←</span>
         <span class="dl-visually-hidden">Previous dive:</span>
         <span class="dl-num">#{dive.prev_number}</span>{#if dive.prev_site_name}<span
-            class="pager-name">{dive.prev_site_name}</span
-          >{/if}</a
-      >{/if}
+            class="pager-name"
+          >
+            {dive.prev_site_name}
+          </span>{/if}
+      </a>{/if}
     {#if nextHref}<a
         href={nextHref}
         rel="next"
         aria-keyshortcuts="]"
         onclick={(e) => followWithState(e, nextHref, { from: backTo })}
-        ><span class="dl-visually-hidden">Next dive:</span>
+      >
+        <span class="dl-visually-hidden">Next dive:</span>
         {#if dive.next_site_name}<span class="pager-name">{dive.next_site_name}</span>{/if}<span
-          class="dl-num">#{dive.next_number}</span
-        > <span aria-hidden="true">→</span></a
-      >{/if}
+          class="dl-num"
+        >
+          #{dive.next_number}
+        </span> <span aria-hidden="true">→</span>
+      </a>{/if}
   </span>
 {/snippet}
 
@@ -253,15 +259,14 @@
     </p>
   {/if}
 
-  <header class="head" class:has-bg={headerBg}>
+  <header class={['head', { 'has-bg': headerBg }]}>
     {#if headerBg?.kind === 'drawn' && drawnMap}
       <div class="head-bg drawn" aria-hidden="true">
         <SiteMapThumb map={drawnMap} annotation={drawnAnnotation} />
       </div>
     {:else if headerBg?.url}
       <div
-        class="head-bg"
-        class:map={headerBg.kind === 'map'}
+        class={['head-bg', { map: headerBg.kind === 'map' }]}
         style:background-image={`url("${headerBg.url}")`}
         aria-hidden="true"
       ></div>
@@ -269,13 +274,13 @@
     <h1>{title}</h1>
     <p class="meta">
       Dive #{dive.number} · {formatLongDate(dive.date)}{#if dive.time_in}
-        · <span class="nowrap"
-          >{formatTime(dive.time_in)}{dive.time_out ? `–${formatTime(dive.time_out)}` : ''}</span
-        >{/if}
+        · <span class="nowrap">
+          {formatTime(dive.time_in)}{dive.time_out ? `–${formatTime(dive.time_out)}` : ''}
+        </span>{/if}
       {#if dive.visibility !== 'public'}<span class="status">· {dive.visibility}</span>{/if}
     </p>
     {#if dive.site}
-      {@const site = dive.site}
+      {const site = $derived(dive.site)}
       <p class="location">
         {#if titleIsSite}
           <span class="flag" aria-hidden="true">{flagEmoji(site.country_code)}</span>
@@ -284,20 +289,20 @@
         {/if}
         {#if dive.section}<span class="section">{dive.section}</span>{/if}
         {#if site.area}<span>{site.area}</span>{/if}
-        {#if site.region_name}<span
-            ><a href={urls.region(site.region ?? '')}>{site.region_name}</a></span
-          >{:else}<span>{site.country_name}</span>{/if}
+        {#if site.region_name}<span>
+            <a href={urls.region(site.region ?? '')}>{site.region_name}</a>
+          </span>{:else}<span>{site.country_name}</span>{/if}
       </p>
     {/if}
     {#if dive.tags.length || showTypesRaw}
       <p class="tags">
-        {#each dive.tags as tag (tag)}<a class="dl-tag" data-tag={tag} href={urls.filter({ tag })}
-            >{tag}</a
-          >{/each}
-        {#if showTypesRaw}<span class="raw" title="As ticked in the paper log"
-            ><span class="dl-visually-hidden">As ticked in the paper log:</span>
-            {dive.types_raw}</span
-          >{/if}
+        {#each dive.tags as tag (tag)}<a class="dl-tag" data-tag={tag} href={urls.filter({ tag })}>
+            {tag}
+          </a>{/each}
+        {#if showTypesRaw}<span class="raw" title="As ticked in the paper log">
+            <span class="dl-visually-hidden">As ticked in the paper log:</span>
+            {dive.types_raw}
+          </span>{/if}
       </p>
       {#if tagNotes.length}
         <ul class="tag-notes">
@@ -324,11 +329,11 @@
     <ul class="context">
       {#if dive.trip}
         <li>
-          <a class="trip-link" href={urls.trip(dive.trip.slug)}
-            >{dive.trip.day_index && dive.trip.days && dive.trip.days > 1
+          <a class="trip-link" href={urls.trip(dive.trip.slug)}>
+            {dive.trip.day_index && dive.trip.days && dive.trip.days > 1
               ? `Day ${dive.trip.day_index} of ${dive.trip.days} · `
-              : ''}{dive.trip.name} →</a
-          >
+              : ''}{dive.trip.name} →
+          </a>
         </li>
       {/if}
       {#if dive.day_index}
@@ -337,14 +342,16 @@
             ? `First of ${dive.same_day.length + 1} dives that day`
             : `${ordinal(dive.day_index)} dive of the day`}{#if dive.same_day.length}<span
               class="also"
-              >(also
+            >
+              (also
               {#each dive.same_day as other, i (other.number)}{i ? ', ' : ''}<a
                   href={urls.dive(other.number)}
-                  >#{other.number}{other.site_name ? ` ${other.site_name}` : ''}{other.time_in
+                >
+                  #{other.number}{other.site_name ? ` ${other.site_name}` : ''}{other.time_in
                     ? ` ${formatTime(other.time_in)}`
-                    : ''}</a
-                >{/each})</span
-            >{/if}
+                    : ''}
+                </a>{/each})
+            </span>{/if}
         </li>
       {/if}
       {#each factPills as fact (fact)}<li>{fact}</li>{/each}
@@ -354,12 +361,14 @@
   <DiveFacts {dive} />
 
   {#if dive.site || dive.buddies.length}
-    <div class="context-cards" class:single={!dive.site || !dive.buddies.length}>
+    <div class={['context-cards', { single: !dive.site || !dive.buddies.length }]}>
       {#if dive.site}
-        {@const site = dive.site}
-        <article class="dl-card where" class:no-thumb={!drawnMap && !locatorMap?.url && !sitePhoto}>
+        {const site = $derived(dive.site)}
+        <article
+          class={['dl-card where', { 'no-thumb': !drawnMap && !locatorMap?.url && !sitePhoto }]}
+        >
           {#if drawnMap || locatorMap?.url || sitePhoto}
-            <div class="where-thumb" class:drawn={!!drawnMap}>
+            <div class={['where-thumb', { drawn: !!drawnMap }]}>
               {#if drawnMap}
                 <SiteMapThumb map={drawnMap} annotation={drawnAnnotation} />
               {:else if locatorMap?.url}
@@ -381,8 +390,10 @@
               <span>{site.site_type}</span>
               {#if site.system}<span>part of {site.system}</span>{/if}
               {#if site.max_depth_m !== null && !sameDepth(site.max_depth_m, dive.max_depth_m)}<span
-                  class="dl-num">site max {formatDepth(site.max_depth_m)}</span
-                >{/if}
+                  class="dl-num"
+                >
+                  site max {formatDepth(site.max_depth_m)}
+                </span>{/if}
             </p>
             {#if site.summary}<p class="where-summary">{site.summary}</p>{/if}
             {#if siteVisits}<p class="where-visits">{siteVisits}</p>{/if}
@@ -411,17 +422,19 @@
                   {/if}
                 </span>
                 <span class="buddy-body">
-                  <span class="buddy-name"
-                    ><a href={urls.person(buddy.slug)}>{buddy.name}</a
-                    >{#if buddy.first_together}<span class="badge">first dive together</span
-                      >{/if}</span
-                  >
+                  <span class="buddy-name">
+                    <a href={urls.person(buddy.slug)}>
+                      {buddy.name}
+                    </a>{#if buddy.first_together}<span class="badge">
+                        first dive together
+                      </span>{/if}
+                  </span>
                   {#if buddy.dives_together > 1}
-                    <span class="buddy-meta"
-                      ><a href={urls.filter({ with: buddy.slug })}
-                        >{pluralize(buddy.dives_together, 'dive')} together</a
-                      ></span
-                    >
+                    <span class="buddy-meta">
+                      <a href={urls.filter({ with: buddy.slug })}>
+                        {pluralize(buddy.dives_together, 'dive')} together
+                      </a>
+                    </span>
                     {#if since(buddy)}<span class="buddy-meta faint">{since(buddy)}</span>{/if}
                   {:else if !buddy.first_together}
                     <span class="buddy-meta">the only dive together</span>
@@ -472,9 +485,9 @@
       {/if}
       {#if routeAnnotation && (routeAnnotation.route.length || routeAnnotation.path.length)}
         <p class="way-key">
-          <span class="in">way in</span><span class="out">way out</span><span class="both"
-            >both ways</span
-          >
+          <span class="in">way in</span><span class="out">way out</span><span class="both">
+            both ways
+          </span>
         </p>
       {/if}
       {#if routeAnnotation?.note}<p class="map-note">{routeAnnotation.note}</p>{/if}
@@ -557,8 +570,7 @@
                 .join(' · ')}
             </dd>
           </div>{/if}
-        {#if dive.private.buddy_raw && !buddyRawAddsNothing(dive.private.buddy_raw, dive.private.people)}<div
-          >
+        {#if dive.private.buddy_raw && !buddyRawAddsNothing(dive.private.buddy_raw, dive.private.people)}<div>
             <dt>Paper log · buddies</dt>
             <dd class="small">{dive.private.buddy_raw}</dd>
           </div>{/if}
@@ -596,9 +608,9 @@
 
   {#if dive.site}
     <section class="block">
-      <a class="dl-btn dl-btn-ghost" href={urls.site(dive.site.slug)}
-        >All dives at {dive.site.name} →</a
-      >
+      <a class="dl-btn dl-btn-ghost" href={urls.site(dive.site.slug)}>
+        All dives at {dive.site.name} →
+      </a>
     </section>
   {/if}
 

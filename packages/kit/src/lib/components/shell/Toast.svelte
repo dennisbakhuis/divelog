@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import LiveRegion from '$lib/components/ui/LiveRegion.svelte';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import LiveRegion from '#lib/components/ui/LiveRegion.svelte';
 </script>
 
 <!--

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { ProfileMeta, ProfileSample } from '$lib/core/dive/types';
+  import type { ProfileMeta, ProfileSample } from '#lib/core/dive/types.js';
   import {
     ceilingSteps,
     clock,
@@ -8,8 +8,8 @@
     gasSwitches,
     profileFacts,
     sampleAt,
-  } from '$lib/core/dive/profile-view';
-  import { reducedMotion } from '$lib/components/anim/motion';
+  } from '#lib/core/dive/profile-view.js';
+  import { reducedMotion } from '#lib/components/anim/motion.js';
   import Jargon from './Jargon.svelte';
 
   let {
@@ -150,8 +150,9 @@
         <text x={PAD.l - 8} y={y(tick) + 4} class="axis" text-anchor="end">{tick} m</text>
       {/each}
       {#each timeTicks as tick (tick)}
-        <text x={x(tick)} y={H - 6} class="axis" text-anchor="middle">{Math.round(tick / 60)}′</text
-        >
+        <text x={x(tick)} y={H - 6} class="axis" text-anchor="middle">
+          {Math.round(tick / 60)}′
+        </text>
       {/each}
 
       {#each breaks as b (b.from)}
@@ -162,9 +163,9 @@
           width={Math.max(b.x1 - b.x0, 1)}
           height={H - PAD.t - PAD.b}
         />
-        <text x={(b.x0 + b.x1) / 2} y={PAD.t + 14} class="axis break-label" text-anchor="middle"
-          >surface</text
-        >
+        <text x={(b.x0 + b.x1) / 2} y={PAD.t + 14} class="axis break-label" text-anchor="middle">
+          surface
+        </text>
       {/each}
 
       {#if ceiling.length}
@@ -180,12 +181,12 @@
 
       {#if temps.length > 1}
         <path d={tempPath} class="temp" />
-        <text x={W - PAD.r + 8} y={yTemp(tempRange[1] - 1) + 4} class="axis temp-label"
-          >{Math.round(tempRange[1] - 1)} °C</text
-        >
-        <text x={W - PAD.r + 8} y={yTemp(tempRange[0] + 1) + 4} class="axis temp-label"
-          >{Math.round(tempRange[0] + 1)} °C</text
-        >
+        <text x={W - PAD.r + 8} y={yTemp(tempRange[1] - 1) + 4} class="axis temp-label">
+          {Math.round(tempRange[1] - 1)} °C
+        </text>
+        <text x={W - PAD.r + 8} y={yTemp(tempRange[0] + 1) + 4} class="axis temp-label">
+          {Math.round(tempRange[0] + 1)} °C
+        </text>
       {/if}
 
       {#each switches as s (s.t)}
@@ -201,9 +202,7 @@
     </svg>
 
     <div
-      class="readout"
-      class:visible={hovered}
-      class:flip={readoutFlip}
+      class={['readout', { visible: hovered, flip: readoutFlip }]}
       style="left: {readoutLeft}%"
       aria-live="polite"
     >
@@ -215,8 +214,9 @@
         {:else if typeof hovered.ndl === 'number'}
           <span>NDL {hovered.ndl >= 99 ? '99+' : hovered.ndl} min</span>
         {/if}
-        {#if typeof hovered.tts === 'number' && hovered.tts > 0}<span>TTS {hovered.tts} min</span
-          >{/if}
+        {#if typeof hovered.tts === 'number' && hovered.tts > 0}<span>
+            TTS {hovered.tts} min
+          </span>{/if}
       {/if}
     </div>
   </div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { NodeType, ObjectKind } from '$lib/core/dive/sitemap';
+  import type { NodeType, ObjectKind } from '#lib/core/dive/sitemap.js';
 
   /** One marker symbol, drawn around (0,0); `k` is map units per screen pixel. */
   let {
@@ -23,9 +23,8 @@
 </script>
 
 <g
-  class:object={isObject}
   style:color
-  class={isObject ? kindClass : ''}
+  class={[isObject ? kindClass : '', { object: isObject }]}
   transform={isObject ? 'scale(1.35)' : undefined}
 >
   {#if type === 'entrance'}

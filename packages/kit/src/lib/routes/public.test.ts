@@ -17,11 +17,11 @@ import {
   tripRoute,
   tripsRoute,
 } from './public.js';
-import { DEFAULT_CONFIG } from '$lib/core/dive/config.js';
+import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
 import { fakeDivelog, fakeEvent, thrown } from '../testing/fake.js';
 import { ApiError } from '../server/api.js';
 import { error } from '@sveltejs/kit';
-import type { Region, Site } from '$lib/core/dive/types.js';
+import type { Region, Site } from '#lib/core/dive/types.js';
 
 const API = '/api/v1/dive';
 

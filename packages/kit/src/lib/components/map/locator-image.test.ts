@@ -48,8 +48,8 @@ vi.mock('@protomaps/basemaps', async (original) => ({
 }));
 
 import { renderLocatorImage, LocatorImageError } from './locator-image.js';
-import { setMapWorkerUrl } from '$lib/components/map-worker.js';
-import type { LocatorFrame } from '$lib/core/map/trace.js';
+import { setMapWorkerUrl } from '#lib/components/map-worker.js';
+import type { LocatorFrame } from '#lib/core/map/trace.js';
 
 const frame: LocatorFrame = {
   center: { lat: 52.1, lon: 5.1 },
