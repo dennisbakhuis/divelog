@@ -20,7 +20,14 @@ export function followWithState(event: MouseEvent, href: string, state: FollowSt
 /** Navigate to a log URL with shallow history state. */
 export function gotoWithState(href: string, state: FollowState): void {
   // eslint-disable-next-line svelte/no-navigation-without-resolve -- hrefs come from getDivelog().urls, already under the base path
-  void goto(href, { state: state as App.PageState });
+  void goto(href, { state: state as App.PageState }).catch(() => window.location.assign(href));
+}
+
+/** Carry out a navigation a guard had cancelled; `goto` only takes routes of this app. */
+export async function resumeNavigation(nav: { willUnload: boolean }, to: URL): Promise<void> {
+  if (nav.willUnload) window.location.assign(to);
+  // eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL the visitor was going to
+  else await goto(to);
 }
 
 /** The `from` of the current history state, when a list left one. */

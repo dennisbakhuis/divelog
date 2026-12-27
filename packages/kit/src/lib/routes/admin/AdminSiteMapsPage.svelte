@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { beforeNavigate, goto, invalidateAll, replaceState } from '$app/navigation';
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import SiteMapEditor, { type UnderlayOption } from '$lib/components/map/SiteMapEditor.svelte';
-  import type { MapRef, Site } from '$lib/core/dive/types';
+  import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
+  import { resumeNavigation } from '#lib/components/dive/follow.js';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import SiteMapEditor, { type UnderlayOption } from '#lib/components/map/SiteMapEditor.svelte';
+  import type { MapRef, Site } from '#lib/core/dive/types.js';
   import {
     defaultTitle,
     emptySiteMap,
@@ -16,19 +17,18 @@
     type SiteMapOut,
     type SiteMapSeedIn,
     type SiteMapSeedOut,
-  } from '$lib/core/dive/sitemap';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import { announce } from '$lib/core/ui/announce.js';
-  import ChangeList from '$lib/components/shell/ChangeList.svelte';
+  } from '#lib/core/dive/sitemap.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import ChangeList from '#lib/components/shell/ChangeList.svelte';
 
   let {
     site,
     unsavedWork = $bindable(false),
-  }: {
-    site: Site;
+
     /** Mirrors whether a map holds unsaved work, so the workspace can ask before a tab switch. */
-    unsavedWork?: boolean;
-  } = $props();
+  }: { site: Site; unsavedWork?: boolean } = $props();
+
   const drawn = $derived(
     site.maps.flatMap((m: MapRef) => (m.collection === 'drawn' && m.drawn ? [m.drawn] : [])),
   );
@@ -37,7 +37,11 @@
     const all = [...site.maps, ...(site.private?.reference_maps ?? [])];
     const fromMaps = all
       .filter((m) => m.collection !== 'drawn' && m.url)
-      .map((m) => ({ ref: m.ref, label: `${m.title} (${m.collection})`, href: m.url! }));
+      .map((m) => ({
+        ref: m.ref,
+        label: `${m.title} (${m.collection})`,
+        href: m.url!,
+      }));
     const uploads = site.attachments
       .filter((a) => a.kind === 'map' || a.kind === 'photo')
       .map((a) => ({
@@ -62,16 +66,19 @@
   let blank = $state(false);
 
   const isNew = $derived(openId === NEW);
+
   const openMap = $derived(
     openId
       ? (drawn.find((m) => m.id === openId) ?? (lastSaved?.id === openId ? lastSaved : undefined))
       : undefined,
   );
+
   const shownMap = $derived(
     lastSaved && openMap && lastSaved.id === openMap.id && lastSaved.revision > openMap.revision
       ? lastSaved
       : openMap,
   );
+
   const shownFirst = $derived(
     site.default_map
       ? site.default_map.startsWith('drawn:')
@@ -79,6 +86,7 @@
         : null
       : (drawn[0]?.id ?? null),
   );
+
   /** A new draft holds unsaved work from the start (it exists nowhere else), unless blank. */
   const unsaved = $derived(dirty || (isNew && !blank));
 
@@ -123,22 +131,30 @@
     announce(`New ${defaultTitle(kind).toLowerCase()} open in the editor, not saved yet`);
   }
 
+  function draftKind(): MapKind | null {
+    const kind = new URLSearchParams(window.location.search).get('draft');
+    return kind === 'sitemap' || kind === 'stickmap' ? kind : null;
+  }
+
   /** `?draft=sitemap|stickmap` (from "Create & draw a map") opens a blank map straight away. */
   onMount(() => {
-    const search = window.location.search;
-    const kind = new URLSearchParams(search).get('draft');
-    if (kind !== 'sitemap' && kind !== 'stickmap') return;
-    const rest = search
+    const kind = draftKind();
+    if (kind) void startBlank(kind);
+  });
+
+  // `draft` leaves the address only once the navigation that brought it has finished:
+  // a shallow `goto` before that would abort it.
+  afterNavigate(({ shallow, type }) => {
+    if ((shallow && type === 'goto') || !draftKind()) return;
+    const rest = window.location.search
       .slice(1)
       .split('&')
       .filter((part) => part && !part.startsWith('draft='))
       .join('&');
-    try {
-      replaceState(`${window.location.pathname}${rest ? `?${rest}` : ''}`, {});
-    } catch {
-      // before the router is ready the address keeps its query; the draft opens all the same
-    }
-    void startBlank(kind);
+    void goto(`${window.location.pathname}${rest ? `?${rest}` : ''}`, {
+      shallow: true,
+      replace: true,
+    });
   });
 
   /** Ask the server for a starter site map from OpenStreetMap and open it as an unsaved draft. */
@@ -197,7 +213,7 @@
       }
       dirty = false;
       note = '';
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       toast.show({
         kind: 'error',
@@ -217,6 +233,7 @@
       }))
     )
       return;
+
     try {
       await adminJson(`/admin/maps/${map.id}`, 'DELETE');
     } catch (err) {
@@ -227,7 +244,7 @@
       return;
     }
     if (openId === map.id) show(null, null, false);
-    await invalidateAll();
+    await refreshAll();
   }
 
   async function move(i: number, delta: number) {
@@ -244,7 +261,7 @@
         message: err instanceof AdminApiError ? err.message : 'Could not reorder',
       });
     }
-    await invalidateAll();
+    await refreshAll();
   }
 
   async function makeFirst(map: SiteMapOut) {
@@ -262,7 +279,7 @@
         message: err instanceof AdminApiError ? err.message : 'Could not change the first map',
       });
     }
-    await invalidateAll();
+    await refreshAll();
   }
 
   function noteKeydown(e: KeyboardEvent) {
@@ -272,12 +289,13 @@
   }
 
   function beforeUnload(e: BeforeUnloadEvent) {
-    if (unsaved) e.preventDefault();
+    if (unsaved && !leaving) e.preventDefault();
   }
 
   let leaving = false;
 
   beforeNavigate((nav) => {
+    if (nav.shallow && nav.type === 'goto') return;
     if (!unsaved || leaving || nav.type === 'leave') return;
     nav.cancel();
     const to = nav.to?.url;
@@ -289,9 +307,9 @@
       if (!ok || !to) return;
       leaving = true;
       try {
-        await goto(to);
+        await resumeNavigation(nav, to);
       } finally {
-        leaving = false;
+        leaving = nav.willUnload;
       }
     });
   });
@@ -310,18 +328,24 @@
         disabled={seeding || !origin}
         aria-busy={seeding}
         aria-describedby={origin ? undefined : 'dl-maps-no-origin'}
-        >{seeding ? 'Fetching from OpenStreetMap…' : 'Start from OpenStreetMap'}</button
       >
+        {seeding ? 'Fetching from OpenStreetMap…' : 'Start from OpenStreetMap'}
+      </button>
+
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
-        onclick={() => startBlank('sitemap')}>Blank site map</button
+        onclick={() => startBlank('sitemap')}
       >
+        Blank site map
+      </button>
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
-        onclick={() => startBlank('stickmap')}>Blank stick map</button
+        onclick={() => startBlank('stickmap')}
       >
+        Blank stick map
+      </button>
     </div>
   </div>
   {#if !origin}
@@ -334,8 +358,8 @@
   {#if drawn.length || isNew}
     <ul class="map-list">
       {#each drawn as m, i (m.id)}
-        {@const title = m.title || defaultTitle(m.kind)}
-        <li class="map-row" class:open={openId === m.id}>
+        {const title = $derived(m.title || defaultTitle(m.kind))}
+        <li class={['map-row', { open: openId === m.id }]}>
           <span class="badge">{defaultTitle(m.kind)}</span>
           <span class="map-title">{title}</span>
           <span class="muted dl-num">{mapSummary(m)} · revision {m.revision}</span>
@@ -357,29 +381,37 @@
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 onclick={() => move(i, -1)}
                 disabled={i === 0}
-                aria-label="Move {title} up">↑</button
+                aria-label="Move {title} up"
               >
+                ↑
+              </button>
               <button
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 onclick={() => move(i, 1)}
                 disabled={i === drawn.length - 1}
-                aria-label="Move {title} down">↓</button
+                aria-label="Move {title} down"
               >
+                ↓
+              </button>
             {/if}
             <button
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm"
               aria-label="{openId === m.id ? 'Close' : 'Edit'} {title}"
               onclick={() => (openId === m.id ? close() : open(m))}
-              >{openId === m.id ? 'Close' : 'Edit'}</button
             >
+              {openId === m.id ? 'Close' : 'Edit'}
+            </button>
+
             <button
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm danger"
               aria-label="Delete {title}"
-              onclick={() => remove(m)}>Delete</button
+              onclick={() => remove(m)}
             >
+              Delete
+            </button>
           </span>
         </li>
       {/each}
@@ -389,9 +421,9 @@
           <span class="map-title">{draft.title || defaultTitle(draft.kind)}</span>
           <span class="unsaved">new · not saved yet</span>
           <span class="row-actions">
-            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}
-              >Discard</button
-            >
+            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
+              Discard
+            </button>
           </span>
         </li>
       {/if}
@@ -419,10 +451,10 @@
         />
       {/key}
       <div class="save-row">
-        <span class="muted" role="status"
-          >{isNew ? 'New map, not saved yet' : dirty ? 'Unsaved changes' : 'Saved'} · every save is one
-          git commit</span
-        >
+        <span class="muted" role="status">
+          {isNew ? 'New map, not saved yet' : dirty ? 'Unsaved changes' : 'Saved'} · every save is one
+          git commit
+        </span>
         <span class="save-controls">
           <input
             type="text"
@@ -439,8 +471,10 @@
             type="button"
             class="dl-btn dl-btn-solid dl-btn-sm"
             disabled={!(unsaved || isNew) || saving}
-            onclick={save}>{saving ? 'Saving…' : 'Save map'}</button
+            onclick={save}
           >
+            {saving ? 'Saving…' : 'Save map'}
+          </button>
         </span>
       </div>
       {#if shownMap}

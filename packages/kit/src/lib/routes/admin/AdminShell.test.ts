@@ -3,11 +3,11 @@ import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 
 const location = vi.hoisted(() => ({ url: new URL('http://localhost/admin') }));
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), refreshAll: vi.fn() }));
 vi.mock('$app/state', () => ({ page: location }));
 
 import AdminShell from './AdminShell.svelte';
-import { fakeRepoStatus } from '$lib/testing/sharing.js';
+import { fakeRepoStatus } from '#lib/testing/sharing.js';
 
 const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
 

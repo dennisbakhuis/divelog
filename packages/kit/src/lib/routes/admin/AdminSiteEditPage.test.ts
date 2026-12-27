@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 
 const navigation = vi.hoisted(() => ({
-  goto: vi.fn(),
-  invalidateAll: vi.fn(),
-  replaceState: vi.fn(),
+  goto: vi.fn(async () => {}),
+  refreshAll: vi.fn(),
   beforeNavigate: vi.fn(),
+  afterNavigate: vi.fn(),
 }));
 vi.mock('$app/navigation', () => navigation);
 
 import AdminSiteEditPage from './AdminSiteEditPage.svelte';
-import { fakeSite } from '$lib/testing/sharing.js';
-import type { Site } from '$lib/core/dive/types.js';
+import { fakeSite } from '#lib/testing/sharing.js';
+import type { Site } from '#lib/core/dive/types.js';
 
 function render(site: Site, page: 'site-edit' | 'site-maps' = 'site-edit') {
   const target = document.createElement('div');
@@ -145,12 +145,18 @@ describe('AdminSiteEditPage workspace', () => {
       .click();
     flushSync();
     expect(selected()?.textContent?.trim()).toBe('Maps');
-    expect(navigation.replaceState).toHaveBeenLastCalledWith('/admin/sites/nld-example/maps', {});
+    expect(navigation.goto).toHaveBeenLastCalledWith('/admin/sites/nld-example/maps', {
+      shallow: true,
+      replace: true,
+    });
     tabs()
       .find((t) => t.textContent?.trim() === 'Photos')!
       .click();
     flushSync();
-    expect(navigation.replaceState).toHaveBeenLastCalledWith('/admin/sites/nld-example#photos', {});
+    expect(navigation.goto).toHaveBeenLastCalledWith('/admin/sites/nld-example#photos', {
+      shallow: true,
+      replace: true,
+    });
     expect(target.textContent).toContain('Photos & uploaded maps');
     unmount(app);
   });
@@ -230,7 +236,47 @@ describe('AdminSiteEditPage workspace', () => {
     tabNamed(tabs, 'Details').click();
     await settle();
     expect(selected()?.textContent?.trim()).toBe('Details');
-    expect(navigation.replaceState).toHaveBeenLastCalledWith('/admin/sites/nld-example', {});
+    expect(navigation.goto).toHaveBeenLastCalledWith('/admin/sites/nld-example', {
+      shallow: true,
+      replace: true,
+    });
+    unmount(app);
+  });
+});
+
+describe('AdminSiteEditPage unsaved-changes guard', () => {
+  function dirtyPage() {
+    const rendered = render(fakeSite());
+    const area = [...rendered.target.querySelectorAll('label')].find((l) =>
+      l.textContent?.trim().startsWith('Area / town'),
+    )?.control as HTMLInputElement;
+    area.value = 'Maarssen';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    return rendered;
+  }
+
+  const to = { url: new URL('http://localhost/admin/sites/nld-example/maps') };
+
+  it('lets the shallow navigation of a tab switch pass', () => {
+    const { app } = dirtyPage();
+    const guard = navigation.beforeNavigate.mock.calls[0][0];
+    const cancel = vi.fn();
+    guard({ type: 'goto', shallow: true, to, cancel });
+    expect(cancel).not.toHaveBeenCalled();
+    unmount(app);
+  });
+
+  it('still stops a history step onto a page reached by a shallow navigation', () => {
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => false),
+    );
+    const { app } = dirtyPage();
+    const guard = navigation.beforeNavigate.mock.calls[0][0];
+    const cancel = vi.fn();
+    guard({ type: 'popstate', delta: -1, shallow: true, to, cancel });
+    expect(cancel).toHaveBeenCalled();
     unmount(app);
   });
 });

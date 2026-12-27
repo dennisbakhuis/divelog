@@ -3,8 +3,8 @@
   import { onMount } from 'svelte';
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
-  import OwnerBar, { type OwnerAction } from '$lib/components/shell/OwnerBar.svelte';
-  import { backHref } from '$lib/core/dive/back';
+  import OwnerBar, { type OwnerAction } from '#lib/components/shell/OwnerBar.svelte';
+  import { backHref } from '#lib/core/dive/back.js';
   import { stateFrom } from './follow';
 
   let {
@@ -13,19 +13,24 @@
     owner = null,
     onBackTo,
     children,
-  }: {
+
     /** The link back to the list this page belongs to. */
-    back: { href: string; label: string };
     /** Accessible name of the navigation landmark; unique on the page. */
-    label?: string;
     /** Owner links, rendered inline after the back link; null for visitors. */
-    owner?: { edit: OwnerAction; actions?: OwnerAction[]; note?: string | null } | null;
     /**
      * Told where the back link points: `back.href` or the filtered list the
      * visitor came from, to hand the same list on to the next page.
      */
-    onBackTo?: (href: string) => void;
     /** Whatever sits on the right, e.g. a prev / next pager. */
+  }: {
+    back: { href: string; label: string };
+    label?: string;
+    owner?: {
+      edit: OwnerAction;
+      actions?: OwnerAction[];
+      note?: string | null;
+    } | null;
+    onBackTo?: (href: string) => void;
     children?: Snippet;
   } = $props();
 
@@ -33,7 +38,9 @@
   let referrer = $state<string | null>(null);
   let mounted = $state(false);
 
-  afterNavigate(({ from }) => {
+  afterNavigate(({ from, shallow, type }) => {
+    if (shallow && type === 'goto') return;
+
     navigatedFrom = from?.url ?? null;
   });
 

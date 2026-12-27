@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 
-vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(async () => {}) }));
+vi.mock('$app/navigation', () => ({ refreshAll: vi.fn(async () => {}) }));
 
-import { invalidateAll } from '$app/navigation';
+import { refreshAll } from '$app/navigation';
 import AdminImportPage from './AdminImportPage.svelte';
-import { CLOUD_EXPORT_HELP } from '$lib/core/admin/cloud-import.js';
-import type { ImportDive, ImportPart, ImportResult } from '$lib/core/dive/types.js';
-import { registerLiveRegion, resetAnnouncer } from '$lib/core/ui/announce.js';
+import { CLOUD_EXPORT_HELP } from '#lib/core/admin/cloud-import.js';
+import type { ImportDive, ImportPart, ImportResult } from '#lib/core/dive/types.js';
+import { registerLiveRegion, resetAnnouncer } from '#lib/core/ui/announce.js';
 
 function report(overrides: Partial<ImportResult> = {}): ImportResult {
   return {
@@ -31,7 +31,7 @@ const calls: { url: string; files: string[] }[] = [];
 
 beforeEach(() => {
   calls.length = 0;
-  vi.mocked(invalidateAll).mockClear();
+  vi.mocked(refreshAll).mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -112,7 +112,7 @@ describe('AdminImportPage', () => {
     expect(preview.textContent).toContain('3 dives in the file from 2026-02-07 to 2026-02-08');
     expect(preview.textContent).toContain('2 new drafts would be created');
     expect(preview.textContent).toContain('#651, #652');
-    expect(invalidateAll).not.toHaveBeenCalled();
+    expect(refreshAll).not.toHaveBeenCalled();
 
     const commit = [...preview.querySelectorAll('button')].find((b) => b.textContent === 'Import')!;
     commit.click();
@@ -129,7 +129,7 @@ describe('AdminImportPage', () => {
     expect(done.querySelector('a[href="/admin/dives?status=draft"]')?.textContent).toBe(
       'Review drafts',
     );
-    expect(invalidateAll).toHaveBeenCalledOnce();
+    expect(refreshAll).toHaveBeenCalledOnce();
     unmount(app);
   });
 
@@ -480,7 +480,7 @@ describe('AdminImportPage', () => {
         '/admin/dives/652',
       ]);
       expect(done.querySelector('a[href="/admin/dives?status=draft"]')).not.toBeNull();
-      expect(invalidateAll).toHaveBeenCalledOnce();
+      expect(refreshAll).toHaveBeenCalledOnce();
       unmount(app);
     });
 

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { formatDepth, formatTemp, gasLabel, modeLabel } from '$lib/core/dive/format';
-  import { profileSpark } from '$lib/core/dive/dive-page';
-  import type { Dive } from '$lib/core/dive/types';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { formatDepth, formatTemp, gasLabel, modeLabel } from '#lib/core/dive/format.js';
+  import { profileSpark } from '#lib/core/dive/dive-page.js';
+  import type { Dive } from '#lib/core/dive/types.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
   import Cartouche from './Cartouche.svelte';
   import Jargon from './Jargon.svelte';
 
@@ -169,7 +169,7 @@
     {#each kit as fact (fact.label)}
       <div>
         <dt><Jargon text={fact.label} /></dt>
-        <dd class:num={fact.numeric}><Jargon text={fact.value} /></dd>
+        <dd class={{ num: fact.numeric }}><Jargon text={fact.value} /></dd>
       </div>
     {/each}
     {#if dive.gear_setup}<div>
@@ -179,9 +179,9 @@
     {#if dive.rating}<div>
         <dt>Rating</dt>
         <dd>
-          <span role="img" aria-label="{dive.rating} out of 5"
-            >{'★'.repeat(dive.rating)}{'☆'.repeat(5 - dive.rating)}</span
-          >
+          <span role="img" aria-label="{dive.rating} out of 5">
+            {'★'.repeat(dive.rating)}{'☆'.repeat(5 - dive.rating)}
+          </span>
         </dd>
       </div>{/if}
     {#if dive.conditions}<div class="wide">

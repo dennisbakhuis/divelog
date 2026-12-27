@@ -5,8 +5,8 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { SITE_ID } from '$lib/core/admin/slug';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { SITE_ID } from '#lib/core/admin/slug.js';
   import {
     draftSiteId,
     emptySiteDraft,
@@ -20,22 +20,27 @@
     validateDraft,
     type PickedPoint,
     type SiteDraft,
-  } from '$lib/core/admin/site-create';
-  import { countryOptions, fetchCountries } from '$lib/core/admin/lookups';
-  import { siteTypeOptions, waterDefault } from '$lib/core/dive/site-types';
-  import { countryAt, countryByIso3, countrySpanKm, regionNearest } from '$lib/core/map/countries';
-  import type { LatLon } from '$lib/core/map/coords';
-  import type { CountryOut, NearbySitesOut, Region, Site } from '$lib/core/dive/types';
-  import type { ComboOption } from '$lib/core/ui/combobox';
-  import { announce } from '$lib/core/ui/announce';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
-  import Combobox from '$lib/components/ui/Combobox.svelte';
-  import Dialog from '$lib/components/ui/Dialog.svelte';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
-  import OriginBadge from '$lib/components/shell/OriginBadge.svelte';
+  } from '#lib/core/admin/site-create.js';
+  import { countryOptions, fetchCountries } from '#lib/core/admin/lookups.js';
+  import { siteTypeOptions, waterDefault } from '#lib/core/dive/site-types.js';
+  import {
+    countryAt,
+    countryByIso3,
+    countrySpanKm,
+    regionNearest,
+  } from '#lib/core/map/countries.js';
+  import type { LatLon } from '#lib/core/map/coords.js';
+  import type { CountryOut, NearbySitesOut, Region, Site } from '#lib/core/dive/types.js';
+  import type { ComboOption } from '#lib/core/ui/combobox.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import Combobox from '#lib/components/ui/Combobox.svelte';
+  import Dialog from '#lib/components/ui/Dialog.svelte';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
+  import OriginBadge from '#lib/components/shell/OriginBadge.svelte';
   import LocationPicker, { type PickerMarker } from './LocationPicker.svelte';
-  import RegionForm from '$lib/routes/admin/RegionForm.svelte';
+  import RegionForm from '#lib/routes/admin/RegionForm.svelte';
 
   const ID_DELAY_MS = 350;
   const NEARBY_DELAY_MS = 400;
@@ -350,8 +355,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form
-  class="dl-site-create"
-  class:compact
+  class={['dl-site-create', { compact }]}
   onsubmit={onSubmit}
   onkeydown={guardEnter}
   novalidate
@@ -420,11 +424,11 @@
               <div class="hit-text">
                 <strong>{hit.name}</strong>
                 <OriginBadge origin={hit.origin} />
-                <span class="muted"
-                  >{nearbyReason(hit)}{hit.dives
+                <span class="muted">
+                  {nearbyReason(hit)}{hit.dives
                     ? ` · ${hit.dives} dive${hit.dives === 1 ? '' : 's'}`
-                    : ''}</span
-                >
+                    : ''}
+                </span>
               </div>
               {#if onUse}
                 <button
@@ -432,9 +436,10 @@
                   class="dl-btn dl-btn-ghost dl-btn-sm"
                   disabled={!!usingId}
                   onclick={() => use(hit.site_id)}
-                  aria-label="Use {hit.name} instead"
-                  >{usingId === hit.site_id ? 'Opening…' : 'Use this site'}</button
+                  aria-label="Use this site: {hit.name}"
                 >
+                  {usingId === hit.site_id ? 'Opening…' : 'Use this site'}
+                </button>
               {/if}
             </li>
           {/each}
@@ -452,8 +457,9 @@
                   disabled={!!usingId}
                   onclick={() => use(hit.site_id)}
                   aria-label="Adopt {hit.name} from the commons"
-                  >{usingId === hit.site_id ? 'Opening…' : 'Adopt'}</button
                 >
+                  {usingId === hit.site_id ? 'Opening…' : 'Adopt'}
+                </button>
               {/if}
             </li>
           {/each}
@@ -540,8 +546,10 @@
   <button
     type="button"
     class="dl-btn dl-btn-ghost dl-btn-sm new-region"
-    onclick={() => (regionDialog = true)}>+ New region</button
+    onclick={() => (regionDialog = true)}
   >
+    + New region
+  </button>
 
   <Disclosure summary="More details" persistKey="site-create-more">
     <div class="grid">
@@ -585,8 +593,9 @@
       {/snippet}
     </Field>
     <div class="halocline">
-      <label class="check"><input type="checkbox" bind:checked={draft.halocline} /> Halocline</label
-      >
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.halocline} /> Halocline
+      </label>
       {#if draft.halocline}
         <Field label="Halocline depth (m)" id={fid('halocline_m')} error={errors.halocline_m}>
           {#snippet children(control)}
@@ -611,26 +620,29 @@
 
   <div class="actions">
     {#if compact}
-      <button type="submit" class="dl-btn dl-btn-solid" disabled={!!busy}
-        >{busy ? 'Creating…' : 'Create & use'}</button
-      >
+      <button type="submit" class="dl-btn dl-btn-solid" disabled={!!busy}>
+        {busy ? 'Creating…' : 'Create & use'}
+      </button>
     {:else}
-      <button type="submit" class="dl-btn dl-btn-solid" disabled={!!busy}
-        >{busy === 'create' ? 'Creating…' : 'Create'}</button
-      >
+      <button type="submit" class="dl-btn dl-btn-solid" disabled={!!busy}>
+        {busy === 'create' ? 'Creating…' : 'Create'}
+      </button>
       <button
         type="button"
         class="dl-btn dl-btn-ghost"
         disabled={!!busy}
         onclick={() => submit('log')}
-        >{busy === 'log' ? 'Creating…' : 'Create & log a dive here'}</button
       >
+        {busy === 'log' ? 'Creating…' : 'Create & log a dive here'}
+      </button>
       <button
         type="button"
         class="dl-btn dl-btn-ghost"
         disabled={!!busy}
-        onclick={() => submit('map')}>{busy === 'map' ? 'Creating…' : 'Create & draw a map'}</button
+        onclick={() => submit('map')}
       >
+        {busy === 'map' ? 'Creating…' : 'Create & draw a map'}
+      </button>
     {/if}
     {#if onCancel}
       <button type="button" class="dl-btn dl-btn-ghost" onclick={onCancel}>Cancel</button>

@@ -1,4 +1,4 @@
-import { announce } from '$lib/core/ui/announce.js';
+import { announce } from '#lib/core/ui/announce.js';
 
 export type ToastKind = 'success' | 'error' | 'info';
 

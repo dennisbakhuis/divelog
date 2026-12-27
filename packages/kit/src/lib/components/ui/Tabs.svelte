@@ -114,7 +114,7 @@
     {onkeydown}
   >
     {#each tabs as t (t.id)}
-      {@const selected = t.id === current}
+      {const selected = $derived(t.id === current)}
       <button
         bind:this={buttons[t.id]}
         type="button"
@@ -124,8 +124,7 @@
         aria-controls={panelId(t.id)}
         tabindex={selected ? 0 : -1}
         disabled={t.disabled}
-        class="dl-tab {t.class ?? ''}"
-        class:active={selected}
+        class={[`dl-tab ${t.class ?? ''}`, { active: selected }]}
         onclick={() => select(t.id)}
       >
         {#if tab}{@render tab(t, selected)}{:else}{t.label}{/if}
@@ -134,7 +133,7 @@
   </div>
 {/if}
 {#each tabs as t (t.id)}
-  {@const selected = t.id === current}
+  {const selected = $derived(t.id === current)}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="dl-tabpanel"

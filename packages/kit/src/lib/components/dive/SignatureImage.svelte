@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SIGNATURE_VIEWBOX, signaturePath } from '$lib/core/dive/signature';
+  import { SIGNATURE_VIEWBOX, signaturePath } from '#lib/core/dive/signature.js';
 
   let {
     strokes,

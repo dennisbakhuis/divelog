@@ -27,7 +27,7 @@ import {
   forkSite,
   staleAnnotation,
   stalePinSite,
-} from '$lib/testing/sharing.js';
+} from '#lib/testing/sharing.js';
 
 describe('attribution helpers', () => {
   it('shortens commit hashes and leaves other refs alone', () => {

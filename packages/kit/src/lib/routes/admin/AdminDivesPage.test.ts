@@ -3,14 +3,14 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 
 vi.mock('$app/navigation', () => ({
   goto: vi.fn(async () => {}),
-  invalidateAll: vi.fn(async () => {}),
+  refreshAll: vi.fn(async () => {}),
 }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin') } }));
 
-import { goto, invalidateAll } from '$app/navigation';
+import { goto, refreshAll } from '$app/navigation';
 import AdminDivesPage from './AdminDivesPage.svelte';
-import { DEFAULT_LIST_QUERY, type DiveListQuery } from '$lib/core/admin/dive-list.js';
-import type { AdminDiveRow } from '$lib/core/dive/types.js';
+import { DEFAULT_LIST_QUERY, type DiveListQuery } from '#lib/core/admin/dive-list.js';
+import type { AdminDiveRow } from '#lib/core/dive/types.js';
 
 function row(overrides: Partial<AdminDiveRow>): AdminDiveRow {
   return {
@@ -90,7 +90,7 @@ const calls: { url: string; method: string; body?: unknown }[] = [];
 beforeEach(() => {
   calls.length = 0;
   vi.mocked(goto).mockClear();
-  vi.mocked(invalidateAll).mockClear();
+  vi.mocked(refreshAll).mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -154,7 +154,7 @@ describe('AdminDivesPage', () => {
     vi.advanceTimersByTime(300);
     expect(goto).toHaveBeenLastCalledWith(
       '/admin?q=cabouy',
-      expect.objectContaining({ keepFocus: true, replaceState: true }),
+      expect.objectContaining({ reset: false, replace: true }),
     );
     button(target, 'Drafts').click();
     expect(goto).toHaveBeenLastCalledWith('/admin?status=draft', expect.anything());
@@ -200,7 +200,7 @@ describe('AdminDivesPage', () => {
       method: 'POST',
       body: { numbers: [11] },
     });
-    expect(invalidateAll).toHaveBeenCalled();
+    expect(refreshAll).toHaveBeenCalled();
     unmount(app);
   });
 

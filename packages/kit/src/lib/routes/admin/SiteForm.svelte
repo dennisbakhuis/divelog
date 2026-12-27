@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Icon from '$lib/components/ui/Icon.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import { onMount, tick } from 'svelte';
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { countryOptions, fetchCountries, fetchSiteFields } from '$lib/core/admin/lookups';
-  import { geoSourceText, type PickedPoint } from '$lib/core/admin/site-create';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { countryOptions, fetchCountries, fetchSiteFields } from '#lib/core/admin/lookups.js';
+  import { geoSourceText, type PickedPoint } from '#lib/core/admin/site-create.js';
   import {
     formDirty,
     lockedFields,
@@ -12,17 +12,17 @@
     siteFormFrom,
     validateSiteForm,
     type SiteFormState,
-  } from '$lib/core/admin/site-form';
-  import { siteTypeOptions } from '$lib/core/dive/site-types';
-  import { countryByIso3 } from '$lib/core/map/countries';
-  import type { CountryOut, Region, Site, SiteFieldsOut } from '$lib/core/dive/types';
-  import type { ComboOption } from '$lib/core/ui/combobox';
-  import { announce } from '$lib/core/ui/announce';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
-  import Field from '$lib/components/ui/Field.svelte';
-  import Combobox from '$lib/components/ui/Combobox.svelte';
-  import LocationPicker from '$lib/components/admin/LocationPicker.svelte';
+  } from '#lib/core/admin/site-form.js';
+  import { siteTypeOptions } from '#lib/core/dive/site-types.js';
+  import { countryByIso3 } from '#lib/core/map/countries.js';
+  import type { CountryOut, Region, Site, SiteFieldsOut } from '#lib/core/dive/types.js';
+  import type { ComboOption } from '#lib/core/ui/combobox.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import Combobox from '#lib/components/ui/Combobox.svelte';
+  import LocationPicker from '#lib/components/admin/LocationPicker.svelte';
 
   const { urls } = getDivelog();
 
@@ -191,13 +191,11 @@
 </script>
 
 {#snippet lockChip(key: keyof SiteFormState)}
-  {#if isLocked(key)}<span class="chip lock"
-      ><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
-        ><rect x="2.5" y="5.5" width="7" height="5" /><path
-          d="M4 5.5 V4 a2 2 0 0 1 4 0 V5.5"
-        /></svg
-      > commons</span
-    >
+  {#if isLocked(key)}<span class="chip lock">
+      <svg class="icon" viewBox="0 0 12 12" aria-hidden="true">
+        <rect x="2.5" y="5.5" width="7" height="5" /><path d="M4 5.5 V4 a2 2 0 0 1 4 0 V5.5" />
+      </svg> commons
+    </span>
   {:else if yours.has(key)}<span class="chip yours">yours</span>{/if}
 {/snippet}
 
@@ -227,19 +225,17 @@
   {#if site.origin === 'commons' && locked.size}
     <div class="notice" id={lockNote}>
       <p>
-        <svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
-          ><rect x="2.5" y="5.5" width="7" height="5" /><path
-            d="M4 5.5 V4 a2 2 0 0 1 4 0 V5.5"
-          /></svg
-        >
+        <svg class="icon" viewBox="0 0 12 12" aria-hidden="true">
+          <rect x="2.5" y="5.5" width="7" height="5" /><path d="M4 5.5 V4 a2 2 0 0 1 4 0 V5.5" />
+        </svg>
         This site comes from the shared commons. The fields marked <strong>commons</strong> belong to
         the shared record; what you change here (notes, prices, aliases, summary, maps and photos) is
         kept as your own overlay. To change the record itself, fork it: you get a full personal copy that
         shadows the commons record.
       </p>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={startFork}
-        >Fork to edit</button
-      >
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={startFork}>
+        Fork to edit
+      </button>
     </div>
   {:else if site.origin === 'commons' && f.fork}
     <div class="notice forking" role="status">
@@ -247,9 +243,9 @@
         Forking: every field is editable now. <strong>Fork & save</strong> makes your own copy with these
         values; it keeps the commons history and tells you when the commons moves on.
       </p>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={cancelFork}
-        >Cancel fork</button
-      >
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={cancelFork}>
+        Cancel fork
+      </button>
     </div>
   {/if}
 
@@ -421,13 +417,14 @@
             class="dl-btn dl-btn-ghost dl-btn-sm"
             aria-label="Remove price {i + 1}"
             onclick={() => (f.prices = f.prices.filter((_, j) => j !== i))}
-            ><Icon name="close" /></button
           >
+            <Icon name="close" />
+          </button>
         </div>
       {/each}
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm add" onclick={addPrice}
-        >+ Price</button
-      >
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm add" onclick={addPrice}>
+        + Price
+      </button>
     </fieldset>
 
     <fieldset class="group">
@@ -435,11 +432,11 @@
       <div class="grid">
         <div class="readonly">
           <span class="label">Map shown first</span>
-          <span
-            >{defaultMap
+          <span>
+            {defaultMap
               ? `${defaultMap.title} (${defaultMap.collection})`
-              : 'automatic (drawn → sketch → locator)'}</span
-          >
+              : 'automatic (drawn → sketch → locator)'}
+          </span>
           <a class="hint" href={urls.admin.siteMaps(site.id)}>set on the Maps tab</a>
         </div>
         {@render text('verified', 'Verified', 'web, inferred…')}
@@ -494,8 +491,10 @@
           class="dl-btn dl-btn-ghost dl-btn-sm osm"
           href="https://www.openstreetmap.org/?mlat={point.lat}&mlon={point.lon}#map=15/{point.lat}/{point.lon}"
           target="_blank"
-          rel="noopener">Check on OpenStreetMap <Icon name="external" /></a
+          rel="noopener"
         >
+          Check on OpenStreetMap <Icon name="external" />
+        </a>
       {/if}
     </section>
 
@@ -531,8 +530,10 @@
                 f.access_lat = null;
                 f.access_lon = null;
                 f.access_note = '';
-              }}>Remove entry point</button
+              }}
             >
+              Remove entry point
+            </button>
           {/if}
         </div>
       {/if}
@@ -554,9 +555,9 @@
       {/snippet}
     </Field>
     <span class="status" aria-live="polite">{dirty ? 'Unsaved changes' : 'All saved'}</span>
-    <button type="submit" class="dl-btn dl-btn-solid" disabled={saving}
-      >{saving ? 'Saving…' : f.fork ? 'Fork & save' : 'Save'}</button
-    >
+    <button type="submit" class="dl-btn dl-btn-solid" disabled={saving}>
+      {saving ? 'Saving…' : f.fork ? 'Fork & save' : 'Save'}
+    </button>
   </div>
 </form>
 

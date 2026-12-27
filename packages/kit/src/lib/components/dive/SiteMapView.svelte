@@ -20,7 +20,7 @@
     type MapNode,
     type MapPoint,
     type SiteMap,
-  } from '$lib/core/dive/sitemap';
+  } from '#lib/core/dive/sitemap.js';
   import {
     IDENTITY,
     angleOf,
@@ -37,8 +37,8 @@
     zoomOf,
     type Point,
     type View,
-  } from '$lib/core/map/viewport';
-  import { screenAngle, underlayCentre, underlayPoint } from '$lib/core/map/trace';
+  } from '#lib/core/map/viewport.js';
+  import { screenAngle, underlayCentre, underlayPoint } from '#lib/core/map/trace.js';
   import {
     PRIORITY,
     around,
@@ -53,7 +53,7 @@
     type PlacedLabel,
     type Segment,
     withinPolygon,
-  } from '$lib/core/map/labels';
+  } from '#lib/core/map/labels.js';
 
   type Selection = {
     node?: string;
@@ -1274,8 +1274,7 @@
 {/snippet}
 
 <div
-  class="frame"
-  class:fill
+  class={['frame', { fill }]}
   bind:this={frame}
   style:aspect-ratio={fullscreen || fill ? undefined : aspect}
 >
@@ -1284,11 +1283,7 @@
     bind:this={svg}
     bind:clientWidth
     bind:clientHeight
-    class="sitemap"
-    class:editable
-    class:aligning={editable && alignUnderlay}
-    class:active
-    class:routed
+    class={['sitemap', { editable, aligning: editable && alignUnderlay, active, routed }]}
     viewBox="{box.minX} {box.minY} {width} {height}"
     role={editable ? 'application' : 'img'}
     aria-label={title}
@@ -1355,12 +1350,11 @@
 
       <g class="areas">
         {#each areas as area (area.id)}
-          {@const c = area.kind === 'depth' ? bandLabelAt(area) : centroid(area.points)}
-          {@const shift = areaShift(`a:${area.id}`, c)}
+          {const c = $derived(area.kind === 'depth' ? bandLabelAt(area) : centroid(area.points))}
+          {const shift = $derived(areaShift(`a:${area.id}`, c))}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
-            class="area {area.kind}"
-            class:selected={selection?.area === area.id}
+            class={[`area ${area.kind ?? ''}`, { selected: selection?.area === area.id }]}
             data-hit="area"
             data-id={area.id}
             role={editable ? 'button' : undefined}
@@ -1379,11 +1373,12 @@
           >
             <polygon points={polygon(area.points)} style:fill={areaFill(area)} />
             {#if shift}
-              {@const size = area.label ? NAME : SOUNDING}
+              {const size = $derived(area.label ? NAME : SOUNDING)}
               <text
-                class="area-label"
-                class:band={area.kind === 'depth'}
-                class:land={area.kind === 'outline'}
+                class={[
+                  'area-label',
+                  { band: area.kind === 'depth', land: area.kind === 'outline' },
+                ]}
                 x={c.x}
                 y={c.y}
                 dx={shift.dx}
@@ -1392,8 +1387,9 @@
                 dominant-baseline="central"
                 text-anchor="middle"
                 transform="rotate({-rotation} {c.x} {c.y})"
-                >{area.label || depthLabel(area.depth)}</text
               >
+                {area.label || depthLabel(area.depth)}
+              </text>
             {/if}
             {#if editable && selection?.area === area.id}
               {#each area.points as p, i (i)}
@@ -1414,18 +1410,17 @@
         {#if draft.length}
           <polyline class="draft" points={polygon(draft)} />
           {#each draft as p, i (i)}
-            <circle class="draft-point" class:first={i === 0} cx={p.x} cy={p.y} r={4 * k} />
+            <circle class={['draft-point', { first: i === 0 }]} cx={p.x} cy={p.y} r={4 * k} />
           {/each}
         {/if}
       </g>
 
       <g class="lines">
         {#each map.lines as line (line.id)}
-          {@const at = lineLabelAt(line)}
+          {const at = $derived(lineLabelAt(line))}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
-            class="line {line.kind}"
-            class:selected={selection?.line === line.id}
+            class={[`line ${line.kind ?? ''}`, { selected: selection?.line === line.id }]}
             data-hit="line"
             data-id={line.id}
             role={editable ? 'button' : undefined}
@@ -1464,15 +1459,16 @@
             {/if}
             {#if layout.has(`l:${line.id}`)}
               <text
-                class="line-label"
-                class:land={line.kind === 'shoreline'}
+                class={['line-label', { land: line.kind === 'shoreline' }]}
                 x={at.x}
                 y={at.y}
                 font-size={(line.label ? NAME - 1 : SOUNDING) * k}
                 dominant-baseline="central"
                 text-anchor="middle"
-                transform="rotate({upright(at.angle)} {at.x} {at.y})">{lineText(line)}</text
+                transform="rotate({upright(at.angle)} {at.x} {at.y})"
               >
+                {lineText(line)}
+              </text>
             {/if}
             {#if editable && selection?.line === line.id}
               {#each line.points as p, i (i)}
@@ -1494,17 +1490,18 @@
 
       <g class="edges">
         {#each map.edges as edge (`${edge.from}-${edge.to}`)}
-          {@const ends = edgeEndpoints(map, edge)}
+          {const ends = $derived(edgeEndpoints(map, edge))}
           {#if ends}
-            {@const mid = midpoint(edge)}
-            {@const way = travel(edge)}
+            {const mid = $derived(midpoint(edge))}
+            {const way = $derived(travel(edge))}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <g
-              class="edge {edge.style}"
-              class:selected={isSelectedEdge(edge)}
+              class={[
+                `edge ${edge.style ?? ''}`,
+                { selected: isSelectedEdge(edge), 'on-route': onRoute(edge) },
+              ]}
               data-hit="edge"
               data-id="{edge.from}|{edge.to}"
-              class:on-route={onRoute(edge)}
               role={editable ? 'button' : undefined}
               tabindex={editable ? 0 : undefined}
               onclick={(e) => {
@@ -1521,10 +1518,14 @@
             >
               <line class="hit" x1={ends.a.x} y1={ends.a.y} x2={ends.b.x} y2={ends.b.y} />
               <line
-                class="line"
-                class:way-in={way.in && !way.out}
-                class:way-out={way.out && !way.in}
-                class:way-both={way.in && way.out}
+                class={[
+                  'line',
+                  {
+                    'way-in': way.in && !way.out,
+                    'way-out': way.out && !way.in,
+                    'way-both': way.in && way.out,
+                  },
+                ]}
                 x1={ends.a.x}
                 y1={ends.a.y}
                 x2={ends.b.x}
@@ -1551,8 +1552,9 @@
                   dominant-baseline="central"
                   text-anchor="middle"
                   transform="rotate({upright(mid.angle)} {mid.x} {mid.y})"
-                  >{distanceText(edge)}</text
                 >
+                  {distanceText(edge)}
+                </text>
               {/if}
             </g>
           {/if}
@@ -1561,15 +1563,19 @@
 
       <g class="nodes">
         {#each map.nodes as node (node.id)}
-          {@const name = nodeText(`n:${node.id}`, node, node.label ? NAME : SOUNDING)}
+          {const name = $derived(nodeText(`n:${node.id}`, node, node.label ? NAME : SOUNDING))}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
-            class="node {node.type}"
-            class:selected={selection?.node === node.id}
+            class={[
+              `node ${node.type ?? ''}`,
+              {
+                selected: selection?.node === node.id,
+                'off-route': !nodeOnRoute(node.id),
+                turn: turn === node.id,
+              },
+            ]}
             data-hit="node"
             data-id={node.id}
-            class:off-route={!nodeOnRoute(node.id)}
-            class:turn={turn === node.id}
             transform="translate({node.x} {node.y})"
             role={editable ? 'button' : undefined}
             tabindex={editable ? 0 : undefined}
@@ -1592,7 +1598,7 @@
               <circle class="turn-ring" r={13 * k} />
             {/if}
             {#if node.left !== null || node.right !== null}
-              {@const a = passageAngle(node) + Math.PI / 2}
+              {const a = $derived(passageAngle(node) + Math.PI / 2)}
               <line
                 class="passage"
                 x1={Math.cos(a) * (node.left ?? 0)}
@@ -1604,24 +1610,28 @@
             <g class="upright" transform="rotate({-rotation})">
               <MapGlyph type={node.type} objectKind={node.object_kind} color={node.color} {k} />
               {#if name}
-                {@const sounding = node.label ? nodeText(`d:${node.id}`, node, SOUNDING) : null}
+                {const sounding = $derived(
+                  node.label ? nodeText(`d:${node.id}`, node, SOUNDING) : null,
+                )}
                 <text
-                  class={node.label ? 'label' : 'depth'}
-                  class:land={LAND_TYPES.has(node.type)}
+                  class={[node.label ? 'label' : 'depth', { land: LAND_TYPES.has(node.type) }]}
                   x={name.x}
                   y={name.y}
                   text-anchor={name.anchor}
                   font-size={(node.label ? NAME : SOUNDING) * k}
-                  >{node.label || depthLabel(node.depth)}</text
                 >
+                  {node.label || depthLabel(node.depth)}
+                </text>
                 {#if sounding}
                   <text
                     class="depth"
                     x={sounding.x}
                     y={sounding.y}
                     text-anchor={sounding.anchor}
-                    font-size={SOUNDING * k}>{depthLabel(node.depth)}</text
+                    font-size={SOUNDING * k}
                   >
+                    {depthLabel(node.depth)}
+                  </text>
                 {/if}
               {/if}
             </g>
@@ -1633,7 +1643,7 @@
         <g class="track tracks" aria-label="Tracks of the dives">
           {#each tracks as t, n (n)}
             {#each t.path.slice(1) as p, i (i)}
-              {@const a = t.path[i]}
+              {const a = $derived(t.path[i])}
               <line class="track-leg all" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
             {/each}
           {/each}
@@ -1649,8 +1659,8 @@
             {/each}
           {/if}
           {#each path.slice(1) as p, i (i)}
-            {@const a = path[i]}
-            {@const phase = pathTurn !== null && i >= pathTurn ? 'out' : 'in'}
+            {const a = $derived(path[i])}
+            {const phase = $derived(pathTurn !== null && i >= pathTurn ? 'out' : 'in')}
             <line class="track-leg {phase}" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
             <path
               class="route-arrow {phase}"
@@ -1668,8 +1678,7 @@
         {#each pins as pin, i (pin.id)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
-            class="pin"
-            class:selected={selection?.pin === pin.id}
+            class={['pin', { selected: selection?.pin === pin.id }]}
             transform="translate({pin.x} {pin.y})"
             role={editable ? 'button' : undefined}
             tabindex={editable ? 0 : undefined}
@@ -1696,18 +1705,22 @@
                 y={-15.5 * k}
                 font-size={11 * k}
                 dominant-baseline="central"
-                text-anchor="middle">{i + 1}</text
+                text-anchor="middle"
               >
+                {i + 1}
+              </text>
               {#if pin.note}
-                {@const note = nodeText(`p:${pin.id}`, pin, NOTE)}
+                {const note = $derived(nodeText(`p:${pin.id}`, pin, NOTE))}
                 {#if note}
                   <text
                     class="pin-note"
                     x={note.x}
                     y={note.y}
                     text-anchor={note.anchor}
-                    font-size={NOTE * k}>{pin.note}</text
+                    font-size={NOTE * k}
                   >
+                    {pin.note}
+                  </text>
                 {/if}
               {/if}
             </g>
@@ -1716,11 +1729,11 @@
       </g>
 
       {#if alignUnderlay && underlay && underlaySize}
-        {@const c = underlayCentre(underlay, underlaySize)}
-        {@const top = underlayPoint(underlay, { x: underlaySize.w / 2, y: 0 })}
-        {@const len = Math.hypot(top.x - c.x, top.y - c.y) || 1}
-        {@const hx = top.x + ((top.x - c.x) / len) * 24 * k}
-        {@const hy = top.y + ((top.y - c.y) / len) * 24 * k}
+        {const c = $derived(underlayCentre(underlay, underlaySize))}
+        {const top = $derived(underlayPoint(underlay, { x: underlaySize.w / 2, y: 0 }))}
+        {const len = $derived(Math.hypot(top.x - c.x, top.y - c.y) || 1)}
+        {const hx = $derived(top.x + ((top.x - c.x) / len) * 24 * k)}
+        {const hy = $derived(top.y + ((top.y - c.y) / len) * 24 * k)}
         <g class="align">
           <circle class="align-centre" cx={c.x} cy={c.y} r={4 * k} />
           <line class="align-arm" x1={c.x} y1={c.y} x2={hx} y2={hy} />
@@ -1749,8 +1762,10 @@
           y={-24 * hk}
           text-anchor="middle"
           transform="rotate({map.north - rotation} 0 {-24 * hk})"
-          dominant-baseline="middle">N</text
+          dominant-baseline="middle"
         >
+          N
+        </text>
       </g>
     </g>
     {#if map.to_scale}
@@ -1769,59 +1784,66 @@
         class="not-to-scale"
         x={box.minX + scaleInset * hk}
         y={box.maxY - 14 * hk}
-        font-size={12 * hk}>not to scale</text
+        font-size={12 * hk}
       >
+        not to scale
+      </text>
     {/if}
   </svg>
   <div class="view-controls" role="group" aria-label="Map view" bind:this={controls}>
     {#if zoomControls}
-      <button type="button" onclick={() => zoomIn()} title="Zoom in (+)" aria-label="Zoom in"
-        >{@render icon('M8 3v10M3 8h10')}</button
-      >
-      <button type="button" onclick={() => zoomOut()} title="Zoom out (−)" aria-label="Zoom out"
-        >{@render icon('M3 8h10')}</button
-      >
+      <button type="button" onclick={() => zoomIn()} title="Zoom in (+)" aria-label="Zoom in">
+        {@render icon('M8 3v10M3 8h10')}
+      </button>
+      <button type="button" onclick={() => zoomOut()} title="Zoom out (−)" aria-label="Zoom out">
+        {@render icon('M3 8h10')}
+      </button>
     {/if}
     <button
       type="button"
       class="turn"
       onclick={() => rotate(-15)}
       title="Rotate left ([)"
-      aria-label="Rotate left">{@render icon('M4.5 4.5A5 5 0 1 1 3 8M4.5 1.5v3h3')}</button
+      aria-label="Rotate left"
     >
+      {@render icon('M4.5 4.5A5 5 0 1 1 3 8M4.5 1.5v3h3')}
+    </button>
     <button
       type="button"
       class="turn"
       onclick={() => rotate(15)}
       title="Rotate right (])"
-      aria-label="Rotate right">{@render icon('M11.5 4.5A5 5 0 1 0 13 8M11.5 1.5v3h-3')}</button
+      aria-label="Rotate right"
     >
+      {@render icon('M11.5 4.5A5 5 0 1 0 13 8M11.5 1.5v3h-3')}
+    </button>
     {#if map.to_scale}
       <button
         type="button"
-        class="toggle"
-        class:off={!showDistances}
+        class={['toggle', { off: !showDistances }]}
         aria-pressed={showDistances}
         onclick={() => (distanceChoice = !showDistances)}
         title={showDistances ? 'Hide line lengths' : 'Show line lengths'}
-        aria-label="Line lengths">{@render icon('M2 10h12M2 7v6M14 7v6M6 10v-2M10 10v-2')}</button
+        aria-label="Line lengths"
       >
+        {@render icon('M2 10h12M2 7v6M14 7v6M6 10v-2M10 10v-2')}
+      </button>
     {/if}
     {#if canFullscreen && !editable}
       <button
         type="button"
-        class="fullscreen"
-        class:on={fullscreen}
+        class={['fullscreen', { on: fullscreen }]}
         aria-pressed={fullscreen}
         onclick={toggleFullscreen}
         title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
         aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
-        >{@render icon(
+      >
+        {@render icon(
           fullscreen
             ? 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4'
             : 'M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4',
-        )}</button
-      >
+        )}
+      </button>
     {/if}
     {#if moved}
       <button
@@ -1830,10 +1852,11 @@
         onclick={resetView}
         title="Back to the opening view (0)"
         aria-label="Reset view"
-        >{@render icon(
-          'M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5',
-        )}</button
       >
+        {@render icon(
+          'M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5',
+        )}
+      </button>
     {/if}
   </div>
   {#if hint}

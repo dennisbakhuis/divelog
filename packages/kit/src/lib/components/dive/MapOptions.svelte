@@ -5,7 +5,7 @@
     type ColourMode,
     type MapOptionsPatch,
     type SizeMode,
-  } from '$lib/core/dive/stats-view';
+  } from '#lib/core/dive/stats-view.js';
 
   let {
     size,

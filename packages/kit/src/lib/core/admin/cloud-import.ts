@@ -10,8 +10,8 @@ import type {
   ImportDive,
   ImportPart,
   ImportResult,
-} from '$lib/core/dive/types.js';
-import { formatDate, formatDepth, pluralize } from '$lib/core/dive/format.js';
+} from '#lib/core/dive/types.js';
+import { formatDate, formatDepth, pluralize } from '#lib/core/dive/format.js';
 import { AdminApiError } from './client.js';
 
 /** How to get the export, under the card's button. */

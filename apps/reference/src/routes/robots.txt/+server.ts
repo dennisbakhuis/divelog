@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.ts';
 
 export const GET: RequestHandler = () => {
   const { config, urls } = divelog;

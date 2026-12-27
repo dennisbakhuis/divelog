@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { escapeRegExp } from '$lib/core/dive/config';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { escapeRegExp } from '#lib/core/dive/config.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
   const base = escapeRegExp(urls.base);
@@ -24,13 +24,15 @@
   const detail = $derived(DETAIL.test(page.url.pathname));
 </script>
 
-<nav class="dive-nav dl-container" class:detail aria-label="Dive log sections">
+<nav class={['dive-nav dl-container', { detail }]} aria-label="Dive log sections">
   {#each items as item (item.href)}
     <a
       href={item.href}
-      class:active={item.match(page.url.pathname)}
-      aria-current={item.match(page.url.pathname) ? 'page' : undefined}>{item.label}</a
+      class={{ active: item.match(page.url.pathname) }}
+      aria-current={item.match(page.url.pathname) ? 'page' : undefined}
     >
+      {item.label}
+    </a>
   {/each}
 </nav>
 

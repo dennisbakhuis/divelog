@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Icon from '$lib/components/ui/Icon.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto } from '$app/navigation';
-  import { formatDate } from '$lib/core/dive/format';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -20,8 +20,10 @@
   <button
     type="button"
     class="dl-btn dl-btn-solid dl-btn-sm"
-    onclick={() => goto(urls.admin.newTrip())}>+ New trip</button
+    onclick={() => goto(urls.admin.newTrip())}
   >
+    + New trip
+  </button>
 </div>
 <p class="muted">
   Derived trips are built automatically from runs of dives abroad. An override (marked “custom”)
@@ -35,30 +37,31 @@
 <div class="table-wrap">
   <table>
     <caption class="dl-visually-hidden">Trips</caption>
-    <thead
-      ><tr
-        ><th scope="col">Name</th><th scope="col">Dates</th><th scope="col">Kind</th><th scope="col"
-          ><span class="dl-visually-hidden">Public page</span></th
-        ></tr
-      ></thead
-    >
+    <thead>
+      <tr>
+        <th scope="col">Name</th><th scope="col">Dates</th><th scope="col">Kind</th><th scope="col">
+          <span class="dl-visually-hidden">Public page</span>
+        </th>
+      </tr>
+    </thead>
     <tbody>
       {#each rows as t (t.slug)}
         <tr>
           <td><a href={urls.admin.trip(t.slug)}>{t.name}</a></td>
           <td class="dl-num">{formatDate(t.start_date)} – {formatDate(t.end_date)}</td>
-          <td
-            >{#if t.custom}<span class="badge">custom</span>{/if}</td
-          >
+          <td>
+            {#if t.custom}<span class="badge">custom</span>{/if}
+          </td>
           <td class="row-actions">
             <a
               class="dl-btn dl-btn-ghost dl-btn-sm"
               href={urls.trip(t.slug)}
               target="_blank"
               rel="noopener"
-              >view<span class="dl-visually-hidden"> {t.name} (new tab)</span>
-              <Icon name="external" /></a
             >
+              view<span class="dl-visually-hidden"> {t.name} (new tab)</span>
+              <Icon name="external" />
+            </a>
           </td>
         </tr>
       {/each}

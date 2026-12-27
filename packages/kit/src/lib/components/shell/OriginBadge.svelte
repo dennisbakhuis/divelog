@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { SiteOrigin } from '$lib/core/dive/types';
-  import { ORIGIN_LABEL } from '$lib/core/dive/sharing';
+  import type { SiteOrigin } from '#lib/core/dive/types.js';
+  import { ORIGIN_LABEL } from '#lib/core/dive/sharing.js';
 
   let {
     origin,
@@ -15,9 +15,9 @@
   } = $props();
 </script>
 
-<span class="dl-tag origin" data-origin={origin} {title}
-  >{ORIGIN_LABEL[origin]}{#if detail}<span class="detail">· {detail}</span>{/if}</span
->
+<span class="dl-tag origin" data-origin={origin} {title}>
+  {ORIGIN_LABEL[origin]}{#if detail}<span class="detail">· {detail}</span>{/if}
+</span>
 
 <style>
   .origin {

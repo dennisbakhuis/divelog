@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { DiveStats } from '$lib/core/dive/types';
-  import { headlineTiles, recordTiles } from '$lib/core/dive/stats-view';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { counter } from '$lib/components/anim/counter';
-  import { reveal } from '$lib/components/anim/reveal';
+  import { fromAction } from 'svelte/attachments';
+  import type { DiveStats } from '#lib/core/dive/types.js';
+  import { headlineTiles, recordTiles } from '#lib/core/dive/stats-view.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { counter } from '#lib/components/anim/counter.js';
+  import { reveal } from '#lib/components/anim/reveal.js';
 
   let { stats }: { stats: DiveStats } = $props();
 
@@ -21,24 +22,26 @@
   }
 </script>
 
-<section class="band" use:reveal={{ stagger: 50 }}>
+<section class="band" {@attach fromAction(reveal, () => ({ stagger: 50 }))}>
   <div class="dl-container">
     <dl class="cartouche">
       {#each headline as tile (tile.label)}
-        {@const num = numeric(tile.value)}
+        {const num = $derived(numeric(tile.value))}
         <div class="cell" data-reveal>
           <dt>{tile.label}</dt>
           <dd class="dl-num">
             {#if num}
               <span
                 aria-hidden="true"
-                use:counter={{
+                {@attach fromAction(counter, () => ({
                   value: num.n,
                   decimals: num.decimals,
                   suffix: num.suffix,
                   group: tile.group,
-                }}>{tile.value}</span
-              ><span class="dl-visually-hidden">{tile.value}</span>
+                }))}
+              >
+                {tile.value}
+              </span><span class="dl-visually-hidden">{tile.value}</span>
             {:else}
               {tile.value}
             {/if}

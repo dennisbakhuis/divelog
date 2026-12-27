@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { PublicDataFor } from '../public';
-  import { flagEmoji, formatDateRange, formatDepth, pluralize } from '$lib/core/dive/format';
-  import type { TripSummary } from '$lib/core/dive/types';
-  import { reveal } from '$lib/components/anim/reveal';
-  import { getDivelog } from '$lib/core/dive/context';
-  import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
+  import { flagEmoji, formatDateRange, formatDepth, pluralize } from '#lib/core/dive/format.js';
+  import type { TripSummary } from '#lib/core/dive/types.js';
+  import { reveal } from '#lib/components/anim/reveal.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
 
   const { urls } = getDivelog();
 
@@ -44,7 +45,7 @@
   {/if}
 
   {#each years as group (group.year)}
-    <section class="year" use:reveal={{ stagger: 30 }}>
+    <section class="year" {@attach fromAction(reveal, () => ({ stagger: 30 }))}>
       <h2 data-reveal class="dl-num">{group.year}</h2>
       <ul class="trips">
         {#each group.trips as trip (trip.slug)}
@@ -64,9 +65,9 @@
                 <span class="trip-foot">
                   <span class="num">{pluralize(trip.stats.dives, 'dive')}</span>
                   <span class="num">{pluralize(trip.stats.sites, 'site')}</span>
-                  {#if trip.stats.max_depth_m}<span class="num"
-                      >max {formatDepth(trip.stats.max_depth_m)}</span
-                    >{/if}
+                  {#if trip.stats.max_depth_m}<span class="num">
+                      max {formatDepth(trip.stats.max_depth_m)}
+                    </span>{/if}
                 </span>
               </span>
               <span class="dots" aria-hidden="true">

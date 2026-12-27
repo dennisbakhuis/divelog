@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import DiveRouteEditor from './DiveRouteEditor.svelte';
-import { fakeMap } from '$lib/testing/sharing.js';
-import type { DiveMapAnnotation, SiteMapOut } from '$lib/core/dive/sitemap.js';
+import { fakeMap } from '#lib/testing/sharing.js';
+import type { DiveMapAnnotation, SiteMapOut } from '#lib/core/dive/sitemap.js';
 
 const stick = fakeMap();
 const lake = fakeMap({ id: 'lake-1', kind: 'sitemap', title: 'Lake', edges: [] });

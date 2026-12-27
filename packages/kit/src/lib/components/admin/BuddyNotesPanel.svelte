@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { signedOn, signRequestsMessage, type BuddyRow } from '$lib/core/dive/buddy-notes';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { signedOn, signRequestsMessage, type BuddyRow } from '#lib/core/dive/buddy-notes.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
   import type {
     BuddyNoteInput,
     SignRequest,
     SignRequestsIn,
     SignRequestsOut,
-  } from '$lib/core/dive/types';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
-  import SignatureImage from '$lib/components/dive/SignatureImage.svelte';
+  } from '#lib/core/dive/types.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
+  import SignatureImage from '#lib/components/dive/SignatureImage.svelte';
 
   let {
     number,
@@ -172,9 +172,9 @@
             <a href={urls.admin.person(encodeURIComponent(row.id))}>{row.name}</a>
             <span class="state">{stateLine(row)}</span>
             {#if row.state === 'no_email'}
-              <a class="add" href={urls.admin.person(encodeURIComponent(row.id))}
-                >Add an e-mail address <span class="dl-visually-hidden">for {row.name}</span></a
-              >
+              <a class="add" href={urls.admin.person(encodeURIComponent(row.id))}>
+                Add an e-mail address <span class="dl-visually-hidden">for {row.name}</span>
+              </a>
             {/if}
           </div>
           {#if row.note}
@@ -198,34 +198,36 @@
                   disabled={busy === row.slug}
                   onchange={(e) => onpublic(row.slug, e.currentTarget.checked)}
                 />
-                Public<span class="dl-visually-hidden"
-                  >: show {row.name}'s note on the dive page</span
-                >
+                Public<span class="dl-visually-hidden">
+                  : show {row.name}'s note on the dive page
+                </span>
               </label>
               <button
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm danger"
                 disabled={busy === row.slug}
                 onclick={() => remove(row)}
-                >Delete <span class="dl-visually-hidden">{row.name}'s note</span></button
               >
+                Delete <span class="dl-visually-hidden">{row.name}'s note</span>
+              </button>
             {:else if row.state === 'open' || row.state === 'expired'}
               <button
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 disabled={busy === row.slug || draft}
                 onclick={() => resend(row)}
-                >Resend <span class="dl-visually-hidden">to {row.name}</span></button
               >
+                Resend <span class="dl-visually-hidden">to {row.name}</span>
+              </button>
               {#if row.state === 'open'}
                 <button
                   type="button"
                   class="dl-btn dl-btn-ghost dl-btn-sm"
                   disabled={busy === row.slug}
                   onclick={() => withdraw(row)}
-                  >Withdraw <span class="dl-visually-hidden">the request to {row.name}</span
-                  ></button
                 >
+                  Withdraw <span class="dl-visually-hidden">the request to {row.name}</span>
+                </button>
               {/if}
             {/if}
           </div>

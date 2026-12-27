@@ -25,21 +25,21 @@
 </script>
 
 <script lang="ts">
-  import SiteMapView from '$lib/components/dive/SiteMapView.svelte';
+  import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
   import ObjectPicker from './ObjectPicker.svelte';
-  import Toolbar, { type ToolItem } from '$lib/components/ui/Toolbar.svelte';
-  import Popover from '$lib/components/ui/Popover.svelte';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import { getDivelog } from '$lib/core/dive/context';
+  import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
+  import Popover from '#lib/components/ui/Popover.svelte';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
   import {
     locatorFrame,
     moveUnderlay,
     rescaleUnderlay,
     rotateUnderlay,
     underlayCentre,
-  } from '$lib/core/map/trace';
+  } from '#lib/core/map/trace.js';
   import { renderLocatorImage, LocatorImageError, type TileSource } from './locator-image';
-  import { chartPalette } from '$lib/core/map/locator';
+  import { chartPalette } from '#lib/core/map/locator.js';
   import { tick } from 'svelte';
   import {
     addArea,
@@ -80,7 +80,7 @@
     type NodeType,
     type ObjectKind,
     type SiteMap,
-  } from '$lib/core/dive/sitemap';
+  } from '#lib/core/dive/sitemap.js';
 
   const { urls } = getDivelog();
 
@@ -801,10 +801,10 @@
       </select>
     </label>
     {#if map.underlay || locator}
-      <label class="inline"
-        ><input type="checkbox" bind:checked={showUnderlay} /> underlay{#if shortcutsOn}
-          <kbd>U</kbd>{/if}</label
-      >
+      <label class="inline">
+        <input type="checkbox" bind:checked={showUnderlay} /> underlay{#if shortcutsOn}
+          <kbd>U</kbd>{/if}
+      </label>
     {/if}
     <span class="spacer"></span>
     <span class="tool-actions">
@@ -812,24 +812,32 @@
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         onclick={undo}
-        disabled={!history.length}>Undo</button
+        disabled={!history.length}
       >
+        Undo
+      </button>
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         onclick={deleteSelection}
-        disabled={!hasSelection}>Delete</button
+        disabled={!hasSelection}
       >
+        Delete
+      </button>
       <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={openJson}>JSON</button>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={clear}
-        >Clear</button
-      >
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={clear}>
+        Clear
+      </button>
       <span class="help-wrap">
         <Popover bind:open={helpOpen} label="Keyboard shortcuts" focus="first" class="help">
           {#snippet trigger(props)}
-            <button {...props} class="dl-btn dl-btn-ghost dl-btn-sm" aria-label="Keyboard shortcuts"
-              >?</button
+            <button
+              {...props}
+              class="dl-btn dl-btn-ghost dl-btn-sm"
+              aria-label="Keyboard shortcuts"
             >
+              ?
+            </button>
           {/snippet}
           <label class="switch">
             <input
@@ -858,8 +866,7 @@
     <div class="canvas">
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div
-        class="canvas-focus"
-        class:focused={canvasFocus}
+        class={['canvas-focus', { focused: canvasFocus }]}
         bind:this={canvasEl}
         tabindex="0"
         role="group"
@@ -907,29 +914,35 @@
               <button
                 type="button"
                 role="menuitem"
-                onclick={() => menuAction(() => (sheetOpen = true))}>Edit details</button
+                onclick={() => menuAction(() => (sheetOpen = true))}
               >
-              <button type="button" role="menuitem" onclick={() => menuAction(deleteSelection)}
-                >Delete</button
-              >
+                Edit details
+              </button>
+              <button type="button" role="menuitem" onclick={() => menuAction(deleteSelection)}>
+                Delete
+              </button>
             {:else}
               {#if draft.length}
                 <button
                   type="button"
                   role="menuitem"
-                  onclick={() => menuAction(() => finishDraft())}>Finish shape</button
+                  onclick={() => menuAction(() => finishDraft())}
                 >
+                  Finish shape
+                </button>
               {/if}
               <button
                 type="button"
                 role="menuitem"
                 disabled={!history.length}
-                onclick={() => menuAction(undo)}>Undo</button
+                onclick={() => menuAction(undo)}
               >
+                Undo
+              </button>
             {/if}
-            <button type="button" role="menuitem" onclick={() => menuAction(() => {})}
-              >Cancel</button
-            >
+            <button type="button" role="menuitem" onclick={() => menuAction(() => {})}>
+              Cancel
+            </button>
           </div>
         {/if}
       </div>
@@ -973,46 +986,38 @@
       </p>
     </div>
 
-    <aside class="panel" class:closed={!sheetOpen} aria-label="Map details">
+    <aside class={['panel', { closed: !sheetOpen }]} aria-label="Map details">
       <button
         type="button"
         class="sheet-toggle"
         aria-expanded={sheetOpen}
         onclick={() => (sheetOpen = !sheetOpen)}
-        >{sheetOpen ? 'Hide details' : 'Show details'}</button
       >
+        {sheetOpen ? 'Hide details' : 'Show details'}
+      </button>
       <div class="sheet-body">
         {#if tool === 'survey' && node}
           <h3>Shot from <span class="dl-num">{node.label || node.id}</span></h3>
           <div class="xy">
-            <label
-              >Distance (m)<input
-                type="number"
-                step="0.1"
-                min="0"
-                bind:value={survey.distance}
-              /></label
-            >
-            <label
-              >Bearing (°)<input
+            <label>
+              Distance (m)<input type="number" step="0.1" min="0" bind:value={survey.distance} />
+            </label>
+            <label>
+              Bearing (°)<input
                 type="number"
                 step="1"
                 min="0"
                 max="359"
                 bind:value={survey.azimuth}
-              /></label
-            >
+              />
+            </label>
           </div>
-          <label
-            >Depth at new station (m)<input
-              type="number"
-              step="0.1"
-              bind:value={survey.depth}
-            /></label
-          >
-          <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={addShot}
-            >Add station</button
-          >
+          <label>
+            Depth at new station (m)<input type="number" step="0.1" bind:value={survey.depth} />
+          </label>
+          <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={addShot}>
+            Add station
+          </button>
           <p class="muted">
             Compass bearings are true to the drawing's north ({map.north}°). Each shot becomes a
             station and a surveyed line with its distance and azimuth stored.
@@ -1052,8 +1057,10 @@
                 <button
                   type="button"
                   class="dl-btn dl-btn-ghost dl-btn-sm"
-                  onclick={() => patchNode({ color: null })}>default</button
+                  onclick={() => patchNode({ color: null })}
                 >
+                  default
+                </button>
               {/if}
             </label>
           {/if}
@@ -1152,9 +1159,9 @@
               value={edge.style}
               onchange={(e) => patchEdge({ style: e.currentTarget.value as MapEdge['style'] })}
             >
-              {#each edgeStylesFor(map.kind) as s (s.style)}<option value={s.style}
-                  >{s.label}</option
-                >{/each}
+              {#each edgeStylesFor(map.kind) as s (s.style)}<option value={s.style}>
+                  {s.label}
+                </option>{/each}
             </select>
           </label>
           <label>
@@ -1303,8 +1310,7 @@
               rows="3"
               value={map.notes}
               maxlength="2000"
-              onchange={(e) => commit({ ...map, notes: e.currentTarget.value })}
-            ></textarea>
+              onchange={(e) => commit({ ...map, notes: e.currentTarget.value })}></textarea>
           </label>
         </details>
 
@@ -1320,21 +1326,22 @@
                     aria-busy={locatorBusy}
                     disabled={locatorBusy}
                     onclick={traceLocator}
-                    >{locatorBusy
+                  >
+                    {locatorBusy
                       ? 'Drawing the locator map…'
                       : locator
                         ? 'Re-render the locator map'
-                        : 'Trace over the locator map'}</button
-                  >
+                        : 'Trace over the locator map'}
+                  </button>
                   {#if locator}
-                    <label class="inline"
-                      ><input type="checkbox" bind:checked={locatorShown} /> show</label
-                    >
+                    <label class="inline">
+                      <input type="checkbox" bind:checked={locatorShown} /> show
+                    </label>
                   {/if}
                 </div>
                 <div class="xy">
-                  <label
-                    >Detail (zoom)<input
+                  <label>
+                    Detail (zoom)<input
                       type="number"
                       min="10"
                       max="19"
@@ -1342,18 +1349,18 @@
                       value={locatorZoom ?? ''}
                       placeholder="auto"
                       onchange={(e) => (locatorZoom = numberOrNull(e.currentTarget.value))}
-                    /></label
-                  >
+                    />
+                  </label>
                   {#if locator}
-                    <label
-                      >Opacity<input
+                    <label>
+                      Opacity<input
                         type="range"
                         min="0"
                         max="1"
                         step="0.05"
                         bind:value={locatorOpacity}
-                      /></label
-                    >
+                      />
+                    </label>
                   {/if}
                 </div>
                 {#if locatorError}<p class="error" role="alert">{locatorError}</p>{/if}
@@ -1380,25 +1387,30 @@
               <div class="trace-actions">
                 <button
                   type="button"
-                  class="dl-btn dl-btn-sm"
-                  class:dl-btn-solid={aligning}
-                  class:dl-btn-ghost={!aligning}
+                  class={[
+                    'dl-btn dl-btn-sm',
+                    { 'dl-btn-solid': aligning, 'dl-btn-ghost': !aligning },
+                  ]}
                   aria-pressed={aligning}
                   onclick={() => {
                     aligning = !aligning;
                     measure = null;
                     showUnderlay = true;
-                  }}>Drag to align</button
+                  }}
                 >
+                  Drag to align
+                </button>
                 <button
                   type="button"
-                  class="dl-btn dl-btn-sm"
-                  class:dl-btn-solid={!!measure}
-                  class:dl-btn-ghost={!measure}
+                  class={[
+                    'dl-btn dl-btn-sm',
+                    { 'dl-btn-solid': !!measure, 'dl-btn-ghost': !measure },
+                  ]}
                   aria-pressed={!!measure}
                   onclick={() => (measure ? (measure = null) : startMeasure())}
-                  >Scale by two points</button
                 >
+                  Scale by two points
+                </button>
               </div>
               {#if measure}
                 <div class="measure">
@@ -1422,8 +1434,10 @@
                       type="button"
                       class="dl-btn dl-btn-solid dl-btn-sm"
                       disabled={measure.length < 2 || !(Number(measureDistance) > 0)}
-                      onclick={applyMeasure}>Apply scale</button
+                      onclick={applyMeasure}
                     >
+                      Apply scale
+                    </button>
                   </div>
                   <p class="muted">
                     {measure.length < 2
@@ -1435,53 +1449,53 @@
             {/if}
             {#if map.underlay}
               <div class="xy">
-                <label
-                  >Scale (m/px)<input
+                <label>
+                  Scale (m/px)<input
                     type="number"
                     step="0.001"
                     min="0.001"
                     value={map.underlay.scale}
                     onchange={(e) => patchUnderlay({ scale: Number(e.currentTarget.value) || 0.1 })}
-                  /></label
-                >
-                <label
-                  >Rotation (°)<input
+                  />
+                </label>
+                <label>
+                  Rotation (°)<input
                     type="number"
                     step="1"
                     value={map.underlay.rotation}
                     onchange={(e) =>
                       patchUnderlay({ rotation: Number(e.currentTarget.value) || 0 })}
-                  /></label
-                >
+                  />
+                </label>
               </div>
               <div class="xy">
-                <label
-                  >Shift east (m)<input
+                <label>
+                  Shift east (m)<input
                     type="number"
                     step="1"
                     value={map.underlay.dx}
                     onchange={(e) => patchUnderlay({ dx: Number(e.currentTarget.value) || 0 })}
-                  /></label
-                >
-                <label
-                  >Shift south (m)<input
+                  />
+                </label>
+                <label>
+                  Shift south (m)<input
                     type="number"
                     step="1"
                     value={map.underlay.dy}
                     onchange={(e) => patchUnderlay({ dy: Number(e.currentTarget.value) || 0 })}
-                  /></label
-                >
+                  />
+                </label>
               </div>
-              <label
-                >Opacity<input
+              <label>
+                Opacity<input
                   type="range"
                   min="0"
                   max="1"
                   step="0.05"
                   value={map.underlay.opacity}
                   oninput={(e) => patchUnderlay({ opacity: Number(e.currentTarget.value) })}
-                /></label
-              >
+                />
+              </label>
               <p class="muted">
                 The underlay is a tracing aid only — it is never part of the published drawing, so a
                 copyrighted map is fine to trace over.
@@ -1498,14 +1512,16 @@
       <textarea rows="10" bind:value={jsonText} spellcheck="false"></textarea>
       {#if jsonError}<p class="error" role="alert">{jsonError}</p>{/if}
       <div class="json-actions">
-        <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={applyJson}
-          >Apply JSON</button
-        >
+        <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={applyJson}>
+          Apply JSON
+        </button>
         <button
           type="button"
           class="dl-btn dl-btn-ghost dl-btn-sm"
-          onclick={() => (showJson = false)}>Close</button
+          onclick={() => (showJson = false)}
         >
+          Close
+        </button>
         <span class="muted">Paste a map exported from survey software, or copy this one out.</span>
       </div>
     </div>

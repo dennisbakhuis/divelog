@@ -4,7 +4,7 @@ A dive log you can add to your own website: a FastAPI server over a git reposito
 and JSON files, a SvelteKit kit with the public pages, the admin and the map tooling, and a
 reference app that doubles as the standalone deployment.
 
-**Status:** 0.7.2 (`divelog-server` and `@divelog/kit`; commons search, near me and the
+**Status:** 0.8.0 (`divelog-server` and `@divelog/kit`; commons search, near me and the
 optional atlas, see [CHANGELOG.md](CHANGELOG.md)), not yet published to PyPI, npm or a
 public registry; consumers build the server image from `packages/server` and vendor the kit as a
 packed tarball (`pnpm --filter @divelog/kit build && pnpm pack`). API major 1, data format 1.
@@ -15,7 +15,7 @@ instance layers under its own log.
 | Package | What | Where |
 | --- | --- | --- |
 | `packages/server` | `divelog_server`: API, store, importers, CLI (`divelog`), container image | Python 3.13, uv |
-| `packages/kit` | `@divelog/kit`: pages, components, server helpers, styles | Svelte 5, SvelteKit 2 |
+| `packages/kit` | `@divelog/kit`: pages, components, server helpers, styles | Svelte 5, SvelteKit 3 |
 | `apps/reference` | Minimal SvelteKit app mounting the kit; dev playground and standalone image | |
 | `schema/v1` | JSON Schema of the data formats, exported from the server models | |
 | `docs/` | `FORMAT.md` data format, `SHEARWATER.md` Shearwater records, `KIT.md` mounting the kit, `DEPLOY.md`, `CONTRIBUTING.md` | |

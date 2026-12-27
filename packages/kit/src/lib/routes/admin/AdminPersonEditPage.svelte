@@ -1,13 +1,13 @@
 <script lang="ts">
-  import Icon from '$lib/components/ui/Icon.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
-  import { goto, invalidateAll } from '$app/navigation';
-  import { adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import type { PersonPrivate } from '$lib/core/dive/types';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { goto, refreshAll } from '$app/navigation';
+  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import type { PersonPrivate } from '#lib/core/dive/types.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -57,7 +57,7 @@
     try {
       await adminJson(`/admin/people/${data.person.id}`, 'PUT', body());
       toast.show({ kind: 'success', message: `${form.first_name} saved` });
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       error = err instanceof AdminApiError ? err.message : 'Save failed';
       fieldErrors = err instanceof AdminApiError ? err.fieldErrors : {};
@@ -69,7 +69,7 @@
     try {
       await adminUpload(`/admin/people/${data.person.id}/avatar`, files[0]);
       toast.show({ kind: 'success', message: 'Avatar updated' });
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       error = err instanceof AdminApiError ? err.message : 'Upload failed';
     }
@@ -95,8 +95,10 @@
     class="dl-btn dl-btn-ghost dl-btn-sm"
     href={urls.person(data.person.slug)}
     target="_blank"
-    rel="noopener">View <Icon name="external" /></a
+    rel="noopener"
   >
+    View <Icon name="external" />
+  </a>
 </div>
 
 <form class="dl-card form" onsubmit={save}>
@@ -178,10 +180,11 @@
       ? `Named on ${data.person.dives} ${data.person.dives === 1 ? 'dive' : 'dives'}`
       : ''}
     onclick={remove}
-    >{data.person.dives
-      ? `Named on ${data.person.dives} ${data.person.dives === 1 ? 'dive' : 'dives'}`
-      : 'Delete'}</button
   >
+    {data.person.dives
+      ? `Named on ${data.person.dives} ${data.person.dives === 1 ? 'dive' : 'dives'}`
+      : 'Delete'}
+  </button>
 </section>
 
 <style>

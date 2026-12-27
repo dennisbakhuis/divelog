@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DiveListItem } from '$lib/core/dive/types';
+  import type { DiveListItem } from '#lib/core/dive/types.js';
   import {
     dayAtX,
     dayScale,
@@ -12,8 +12,8 @@
     xOfDay,
     yearTicks,
     type DateRange,
-  } from '$lib/core/dive/timeline';
-  import { formatDate, pluralize } from '$lib/core/dive/format';
+  } from '#lib/core/dive/timeline.js';
+  import { formatDate, pluralize } from '#lib/core/dive/format.js';
 
   let {
     dives,
@@ -165,7 +165,7 @@
 </script>
 
 <div class="timeline" bind:clientWidth={width}>
-  <div class="strip" class:dragging={drag !== null}>
+  <div class={['strip', { dragging: drag !== null }]}>
     <svg
       bind:this={svg}
       viewBox="0 0 {width} {HEIGHT}"
@@ -182,8 +182,7 @@
 
       {#each marks as mark (mark.number)}
         <line
-          class="mark"
-          class:dim={dimmed && !visible?.has(mark.number)}
+          class={['mark', { dim: dimmed && !visible?.has(mark.number) }]}
           x1={mark.x}
           x2={mark.x}
           y1={TRACK - 5}
@@ -200,8 +199,9 @@
           y2={TRACK + (tick.labelled ? 15 : 12)}
         />
         {#if tick.labelled}
-          <text class="year dl-num" x={tick.x} y={HEIGHT - 6} text-anchor="middle">{tick.year}</text
-          >
+          <text class="year dl-num" x={tick.x} y={HEIGHT - 6} text-anchor="middle">
+            {tick.year}
+          </text>
         {/if}
       {/each}
 
@@ -213,23 +213,24 @@
       <line class="stem" x1={toX} x2={toX} y1={LABEL_Y + 5} y2={TRACK} />
 
       <text
-        class="label dl-num"
-        class:hot={drag?.kind === 'from' || drag?.kind === 'band'}
+        class={['label dl-num', { hot: drag?.kind === 'from' || drag?.kind === 'band' }]}
         x={fromX >= 110 ? fromX - 10 : fromX + 10}
         y={LABEL_Y}
-        text-anchor={fromX >= 110 ? 'end' : 'start'}>{labelOf(days[0], 'from')}</text
+        text-anchor={fromX >= 110 ? 'end' : 'start'}
       >
+        {labelOf(days[0], 'from')}
+      </text>
       <text
-        class="label dl-num"
-        class:hot={drag?.kind === 'to' || drag?.kind === 'band'}
+        class={['label dl-num', { hot: drag?.kind === 'to' || drag?.kind === 'band' }]}
         x={toX <= width - 110 ? toX + 10 : toX - 10}
         y={LABEL_Y}
-        text-anchor={toX <= width - 110 ? 'start' : 'end'}>{labelOf(days[1], 'to')}</text
+        text-anchor={toX <= width - 110 ? 'start' : 'end'}
       >
+        {labelOf(days[1], 'to')}
+      </text>
 
       <circle
-        class="handle"
-        class:hot={drag?.kind === 'from' || drag?.kind === 'band'}
+        class={['handle', { hot: drag?.kind === 'from' || drag?.kind === 'band' }]}
         cx={fromX}
         cy={TRACK}
         r={HANDLE_R}
@@ -243,8 +244,7 @@
         onkeydown={(e) => nudge(e, 'from')}
       />
       <circle
-        class="handle"
-        class:hot={drag?.kind === 'to' || drag?.kind === 'band'}
+        class={['handle', { hot: drag?.kind === 'to' || drag?.kind === 'band' }]}
         cx={toX}
         cy={TRACK}
         r={HANDLE_R}
@@ -265,9 +265,9 @@
       <strong>{count} of {dives.length}</strong> dives between {formatDate(from ?? start)} and
       {to ? formatDate(to) : 'today'}.
       {#if onRange}
-        <button type="button" class="link" onclick={() => onRange?.({ from: null, to: null })}
-          >Show all years</button
-        >
+        <button type="button" class="link" onclick={() => onRange?.({ from: null, to: null })}>
+          Show all years
+        </button>
       {/if}
     {:else if dimmed}
       <strong>{count} of {dives.length}</strong> dives match the filters below. Drag the handles to narrow

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import SiteForm from './SiteForm.svelte';
-import { resetLookups } from '$lib/core/admin/lookups.js';
-import { siteFormFrom, type SiteFormState } from '$lib/core/admin/site-form.js';
-import type { Site } from '$lib/core/dive/types.js';
-import { commonsSite, fakeSite, forkSite } from '$lib/testing/sharing.js';
+import { resetLookups } from '#lib/core/admin/lookups.js';
+import { siteFormFrom, type SiteFormState } from '#lib/core/admin/site-form.js';
+import type { Site } from '#lib/core/dive/types.js';
+import { commonsSite, fakeSite, forkSite } from '#lib/testing/sharing.js';
 
 type Call = { url: string; method: string; body: unknown };
 

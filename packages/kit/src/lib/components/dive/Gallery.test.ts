@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import Gallery from './Gallery.svelte';
-import type { Attachment } from '$lib/core/dive/types';
+import type { Attachment } from '#lib/core/dive/types.js';
 
 function photo(id: string, caption: string): Attachment {
   return {

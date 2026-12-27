@@ -2,12 +2,12 @@
   import MapLegend from './MapLegend.svelte';
   import SiteMapView from './SiteMapView.svelte';
   import SiteAttribution from './SiteAttribution.svelte';
-  import type { Attribution, MapRef, SiteDiveRoute, SiteOrigin } from '$lib/core/dive/types';
-  import { mapFromCommons } from '$lib/core/dive/sharing';
-  import { formatDate } from '$lib/core/dive/format';
-  import { defaultTitle, mapSummary, normalizeSiteMap, routeKeys } from '$lib/core/dive/sitemap';
-  import { getDivelog } from '$lib/core/dive/context';
-  import Tabs from '$lib/components/ui/Tabs.svelte';
+  import type { Attribution, MapRef, SiteDiveRoute, SiteOrigin } from '#lib/core/dive/types.js';
+  import { mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { defaultTitle, mapSummary, normalizeSiteMap, routeKeys } from '#lib/core/dive/sitemap.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import Tabs from '#lib/components/ui/Tabs.svelte';
 
   const { urls } = getDivelog();
 
@@ -83,7 +83,7 @@
       tablistAlways={owner}
     >
       {#snippet tab(t)}
-        {@const m = maps.find((x) => x.ref === t.id)}
+        {const m = $derived(maps.find((x) => x.ref === t.id))}
         {#if m}
           <span class="coll">{LABEL[m.collection]}</span>
           {m.title}
@@ -112,30 +112,35 @@
           <button
             type="button"
             aria-pressed={shown === 'all' || (typeof shown === 'number' && !selected)}
-            class:active={shown === 'all' || (typeof shown === 'number' && !selected)}
-            onclick={() => (shown = 'all')}>All dived lines</button
+            class={{ active: shown === 'all' || (typeof shown === 'number' && !selected) }}
+            onclick={() => (shown = 'all')}
           >
+            All dived lines
+          </button>
           {#each dived as r (r.number)}
             <button
               type="button"
               aria-pressed={selected?.number === r.number}
-              class:active={selected?.number === r.number}
+              class={{ active: selected?.number === r.number }}
               title={r.title}
               onclick={() => (shown = r.number)}
-              >{formatDate(r.date)} · #{r.number}{#if r.title}<span class="dl-visually-hidden"
-                  >, {r.title}</span
-                >{/if}</button
             >
+              {formatDate(r.date)} · #{r.number}{#if r.title}<span class="dl-visually-hidden">
+                  , {r.title}
+                </span>{/if}
+            </button>
           {/each}
           <button
             type="button"
             aria-pressed={shown === 'none'}
-            class:active={shown === 'none'}
-            onclick={() => (shown = 'none')}>Map only</button
+            class={{ active: shown === 'none' }}
+            onclick={() => (shown = 'none')}
           >
-          {#if selected}<a class="open" href={urls.dive(selected.number)}
-              >Open dive <span class="dl-num">#{selected.number}</span></a
-            >{/if}
+            Map only
+          </button>
+          {#if selected}<a class="open" href={urls.dive(selected.number)}>
+              Open dive <span class="dl-num">#{selected.number}</span>
+            </a>{/if}
         </div>
       {/if}
       <SiteMapView
@@ -156,7 +161,7 @@
       </div>
       {#if drawn.notes}<p class="muted prose">{drawn.notes}</p>{/if}
     {:else if active.url}
-      <figure class="image" class:reference={active.collection === 'reference'}>
+      <figure class={['image', { reference: active.collection === 'reference' }]}>
         <img src={active.url} alt="{active.title} of {siteName}" loading="lazy" />
         {#if active.credit}<figcaption>{active.credit}</figcaption>{/if}
       </figure>

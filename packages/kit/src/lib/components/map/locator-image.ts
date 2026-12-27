@@ -4,15 +4,15 @@
  * canvas becomes a data URL once the tiles have drawn. Nothing is stored; the picture is redrawn
  * on demand.
  */
-import type { LocatorFrame } from '$lib/core/map/trace.js';
+import type { LocatorFrame } from '#lib/core/map/trace.js';
 import {
   absoluteTilesBase,
   archiveFor,
   siteFlavor,
   type ChartPalette,
   type TileIndex,
-} from '$lib/core/map/locator.js';
-import { mapWorkerUrl } from '$lib/components/map-worker.js';
+} from '#lib/core/map/locator.js';
+import { mapWorkerUrl } from '#lib/components/map-worker.js';
 
 export type LocatorImage = { href: string; attribution: string };
 

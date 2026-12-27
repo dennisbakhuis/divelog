@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import LayoutProbe from './__fixtures__/LayoutProbe.svelte';
 import { render } from './__fixtures__/test-utils.js';
-import { announce } from '$lib/core/ui/announce.js';
+import { announce } from '#lib/core/ui/announce.js';
 
 afterEach(() => (document.body.innerHTML = ''));
 

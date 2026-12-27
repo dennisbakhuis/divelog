@@ -2,7 +2,7 @@
  * The device position, as a promise: the "Use my location" of the location
  * picker and the "Near me" of the commons search.
  */
-import type { LatLon } from '$lib/core/map/coords.js';
+import type { LatLon } from '#lib/core/map/coords.js';
 
 /** Why the device gave no position. */
 export type LocateFailure = 'unsupported' | 'denied' | 'unavailable';

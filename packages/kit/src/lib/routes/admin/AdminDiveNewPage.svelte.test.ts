@@ -3,18 +3,18 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 
 const navigation = vi.hoisted(() => ({
   beforeNavigate: vi.fn(),
-  goto: vi.fn<(url: string, opts?: { invalidateAll?: boolean }) => Promise<void>>(async () => {}),
-  invalidateAll: vi.fn(async () => {}),
+  goto: vi.fn<(url: string, opts?: { refreshAll?: boolean }) => Promise<void>>(async () => {}),
+  refreshAll: vi.fn(async () => {}),
 }));
 vi.mock('$app/navigation', () => navigation);
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/dives/new') } }));
 
 import AdminDiveNewPage from './AdminDiveNewPage.svelte';
 import type { AdminDataFor } from '../admin';
-import type { DiveTemplateOut } from '$lib/core/dive/types.js';
-import { fakeDiveAdmin } from '$lib/components/admin/__fixtures__/dive.js';
-import { backupKey, emptyDiveInput, serializeBackup } from '$lib/core/admin/dive-input.js';
-import { fakeSite } from '$lib/testing/sharing.js';
+import type { DiveTemplateOut } from '#lib/core/dive/types.js';
+import { fakeDiveAdmin } from '#lib/components/admin/__fixtures__/dive.js';
+import { backupKey, emptyDiveInput, serializeBackup } from '#lib/core/admin/dive-input.js';
+import { fakeSite } from '#lib/testing/sharing.js';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -106,8 +106,8 @@ describe('AdminDiveNewPage', () => {
   it('starts a blank form after every Save & new, also on the same link', async () => {
     const { target, app, props } = render(8);
     let next = 8;
-    navigation.goto.mockImplementation(async (_url: string, opts?: { invalidateAll?: boolean }) => {
-      if (opts?.invalidateAll) props.data = pageData(next);
+    navigation.goto.mockImplementation(async (_url: string, opts?: { refreshAll?: boolean }) => {
+      if (opts?.refreshAll) props.data = pageData(next);
     });
     for (next of [9, 9]) {
       type(field(target, 'duration_min'), '45');
@@ -122,7 +122,7 @@ describe('AdminDiveNewPage', () => {
     }
     expect(navigation.goto).toHaveBeenCalledTimes(2);
     expect(navigation.goto).toHaveBeenLastCalledWith('/admin/dives/new?date=2026-02-08', {
-      invalidateAll: true,
+      refreshAll: true,
     });
     unmount(app);
   });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import '@divelog/kit/styles/tokens.css';
   import '@divelog/kit/styles/divelog.css';
-  import '$lib/theme.css';
+  import '#lib/theme.css';
   import { page } from '$app/state';
   import { setMapWorkerUrl, Toast } from '@divelog/kit';
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';

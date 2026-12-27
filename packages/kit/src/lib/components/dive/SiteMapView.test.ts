@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import SiteMapView from './SiteMapView.svelte';
 import { render } from '../ui/__fixtures__/test-utils.js';
-import { edgeKey, type MapNode, type SiteMap } from '$lib/core/dive/sitemap.js';
+import { edgeKey, type MapNode, type SiteMap } from '#lib/core/dive/sitemap.js';
 
 function node(id: string, x: number): MapNode {
   return {

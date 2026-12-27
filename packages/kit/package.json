@@ -1,57 +1,56 @@
 {
   "name": "@divelog/kit",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "SvelteKit components, page routes and server helpers for a divelog server",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": [
     "**/*.css"
   ],
-  "svelte": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/types/index.d.ts",
   "files": [
     "dist",
     "scripts/og-fonts.mjs",
     "!dist/**/*.test.*",
     "!dist/**/*.spec.*",
     "!dist/**/__fixtures__",
-    "!dist/og/fonts/*.ttf"
+    "!dist/src/og/fonts/*.ttf"
   ],
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "svelte": "./dist/index.js",
-      "default": "./dist/index.js"
+      "types": "./dist/types/index.d.ts",
+      "svelte": "./dist/src/index.js",
+      "default": "./dist/src/index.js"
     },
     "./core": {
-      "types": "./dist/core/index.d.ts",
-      "default": "./dist/core/index.js"
+      "types": "./dist/types/core/index.d.ts",
+      "default": "./dist/src/core/index.js"
     },
     "./routes": {
-      "types": "./dist/routes/index.d.ts",
-      "svelte": "./dist/routes/index.js",
-      "default": "./dist/routes/index.js"
+      "types": "./dist/types/routes/index.d.ts",
+      "svelte": "./dist/src/routes/index.js",
+      "default": "./dist/src/routes/index.js"
     },
     "./server": {
-      "types": "./dist/server/index.d.ts",
-      "default": "./dist/server/index.js"
+      "types": "./dist/types/server/index.d.ts",
+      "default": "./dist/src/server/index.js"
     },
     "./og": {
-      "types": "./dist/og/index.d.ts",
-      "default": "./dist/og/index.js"
+      "types": "./dist/types/og/index.d.ts",
+      "default": "./dist/src/og/index.js"
     },
     "./widgets": {
-      "types": "./dist/widgets/index.d.ts",
-      "svelte": "./dist/widgets/index.js",
-      "default": "./dist/widgets/index.js"
+      "types": "./dist/types/widgets/index.d.ts",
+      "svelte": "./dist/src/widgets/index.js",
+      "default": "./dist/src/widgets/index.js"
     },
     "./testing": {
-      "types": "./dist/testing/index.d.ts",
-      "default": "./dist/testing/index.js"
+      "types": "./dist/types/testing/index.d.ts",
+      "default": "./dist/src/testing/index.js"
     },
-    "./styles/tokens.css": "./dist/styles/tokens.css",
-    "./styles/divelog.css": "./dist/styles/divelog.css",
-    "./styles/maplibre.css": "./dist/styles/maplibre.css",
+    "./styles/tokens.css": "./dist/src/styles/tokens.css",
+    "./styles/divelog.css": "./dist/src/styles/divelog.css",
+    "./styles/maplibre.css": "./dist/src/styles/maplibre.css",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -72,9 +71,9 @@
   },
   "peerDependencies": {
     "@resvg/resvg-js": "^2.6.2",
-    "@sveltejs/kit": "^2.61.0",
-    "maplibre-gl": "^6.11.2",
-    "svelte": "^5.55.0"
+    "@sveltejs/kit": "^3.0.0",
+    "maplibre-gl": "^6.23.1",
+    "svelte": "^5.57.1"
   },
   "peerDependenciesMeta": {
     "@resvg/resvg-js": {
@@ -86,10 +85,10 @@
   },
   "dependencies": {
     "@protomaps/basemaps": "^5.7.2",
-    "@types/d3-geo": "^3.1.0",
-    "animejs": "^4.5.0",
-    "d3-geo": "^3.1.1",
-    "minisearch": "^7.2.0",
+    "@types/d3-geo": "^3.1.1",
+    "animejs": "^5.1.0",
+    "d3-geo": "^3.1.2",
+    "minisearch": "^7.3.0",
     "pmtiles": "^4.5.0",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"
@@ -97,32 +96,36 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@resvg/resvg-js": "^2.6.2",
-    "@sveltejs/adapter-node": "^5.5.7",
-    "@sveltejs/kit": "^2.70.3",
-    "@sveltejs/package": "^2.5.0",
-    "@sveltejs/vite-plugin-svelte": "^7.3.0",
-    "@types/node": "^22.20.2",
+    "@sveltejs/adapter-node": "^6.0.8",
+    "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/package": "^4.0.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^26.6.12",
     "@types/topojson-client": "^3.1.5",
     "@types/topojson-specification": "^1.0.5",
-    "@vitest/coverage-v8": "^4.1.11",
-    "eslint": "^10.10.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-svelte": "^3.17.1",
-    "globals": "^17.6.0",
-    "jsdom": "^29.1.1",
-    "maplibre-gl": "^6.11.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.1",
+    "jsdom": "^31.3.0",
+    "maplibre-gl": "^6.23.1",
     "openapi-typescript": "^7.13.0",
-    "prettier": "^3.8.3",
-    "prettier-plugin-svelte": "^3.5.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
     "publint": "^0.3.25",
-    "svelte": "^5.57.0",
-    "svelte-check": "^4.7.6",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.59.4",
-    "vite": "^8.3.0",
-    "vitest": "^4.1.11"
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26.9.0"
+  },
+  "imports": {
+    "#lib": "./src/lib/index.js",
+    "#lib/*": "./src/lib/*"
   }
 }

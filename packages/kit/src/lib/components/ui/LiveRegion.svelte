@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { registerLiveRegion } from '$lib/core/ui/announce.js';
+  import { registerLiveRegion } from '#lib/core/ui/announce.js';
 
   let polite = $state('');
   let assertive = $state('');

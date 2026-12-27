@@ -1,13 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
-  import type { components } from '$lib/core/dive/api';
-  import type { Site } from '$lib/core/dive/types';
-  import { formatDate } from '$lib/core/dive/format';
-  import { getDivelog } from '$lib/core/dive/context';
-
-  type DivePage = components['schemas']['AdminDivePage'];
-  type DiveRow = components['schemas']['AdminDiveRow'];
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import type { AdminDivePage as DivePage, AdminDiveRow as DiveRow } from '#lib/core/dive/types.js';
+  import type { Site } from '#lib/core/dive/types.js';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 

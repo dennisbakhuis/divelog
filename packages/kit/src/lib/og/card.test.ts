@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Dive, DiveListItem, Site } from '$lib/core/dive/types.js';
+import type { Dive, DiveListItem, Site } from '#lib/core/dive/types.js';
 import {
   depthBars,
   diveCardSvg,

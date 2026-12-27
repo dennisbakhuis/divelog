@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { NOT_DIVED } from '$lib/core/dive/sites-filter';
+  import { NOT_DIVED } from '#lib/core/dive/sites-filter.js';
 </script>
 
 <span class="dl-tag not-dived" data-dived="no">{NOT_DIVED}</span>

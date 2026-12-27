@@ -1,7 +1,7 @@
-import type { BuddyNoteInput, DiveAdmin, Tank, TankGas } from '$lib/core/dive/types.js';
-import type { DiveMapAnnotation } from '$lib/core/dive/sitemap.js';
-import type { CylinderPreset, DivelogConfig, GasPreset } from '$lib/core/dive/config.js';
-import { todayLocal } from '$lib/core/dive/format.js';
+import type { BuddyNoteInput, DiveAdmin, Tank, TankGas } from '#lib/core/dive/types.js';
+import type { DiveMapAnnotation } from '#lib/core/dive/sitemap.js';
+import type { CylinderPreset, DivelogConfig, GasPreset } from '#lib/core/dive/config.js';
+import { todayLocal } from '#lib/core/dive/format.js';
 
 /** Canonical tags a dive can carry; the paper log's own words stay in `types_raw`. */
 export const DIVE_TAGS = [

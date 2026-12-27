@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { registerConfirmHost, type ConfirmRequest } from '$lib/core/ui/confirm.js';
+  import { registerConfirmHost, type ConfirmRequest } from '#lib/core/ui/confirm.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   let queue = $state<ConfirmRequest[]>([]);

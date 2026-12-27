@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BuddyNotes from './BuddyNotes.svelte';
-import type { Buddy, BuddyNote } from '$lib/core/dive/types.js';
-import { render } from '$lib/components/ui/__fixtures__/test-utils.js';
+import type { Buddy, BuddyNote } from '#lib/core/dive/types.js';
+import { render } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 const alex = { slug: 'alex', name: 'Alex' } as Buddy;
 const kim = { slug: 'kim', name: 'Kim' } as Buddy;

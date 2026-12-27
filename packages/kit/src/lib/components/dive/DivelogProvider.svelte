@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { DivelogConfig } from '$lib/core/dive/config';
-  import { setDivelog } from '$lib/core/dive/context';
-  import { configureAdminClient } from '$lib/core/admin/client';
-  import SkipLink from '$lib/components/ui/SkipLink.svelte';
-  import LiveRegion from '$lib/components/ui/LiveRegion.svelte';
-  import ConfirmHost from '$lib/components/ui/ConfirmHost.svelte';
+  import type { DivelogConfig } from '#lib/core/dive/config.js';
+  import { setDivelog } from '#lib/core/dive/context.js';
+  import { configureAdminClient } from '#lib/core/admin/client.js';
+  import SkipLink from '#lib/components/ui/SkipLink.svelte';
+  import LiveRegion from '#lib/components/ui/LiveRegion.svelte';
+  import ConfirmHost from '#lib/components/ui/ConfirmHost.svelte';
 
   let {
     config,

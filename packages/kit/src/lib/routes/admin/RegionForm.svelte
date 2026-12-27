@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { slugify } from '$lib/core/admin/slug';
-  import type { Region, RegionIn } from '$lib/core/dive/types';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { slugify } from '#lib/core/admin/slug.js';
+  import type { Region, RegionIn } from '#lib/core/dive/types.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Field from '#lib/components/ui/Field.svelte';
 
   let {
     region = null,
@@ -95,9 +95,9 @@
   </Field>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="actions">
-    <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm" disabled={saving}
-      >{saving ? 'Saving…' : region ? 'Save' : 'Create'}</button
-    >
+    <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm" disabled={saving}>
+      {saving ? 'Saving…' : region ? 'Save' : 'Create'}
+    </button>
   </div>
 </form>
 

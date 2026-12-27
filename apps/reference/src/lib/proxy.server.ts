@@ -1,9 +1,10 @@
+import type { Handle } from '@sveltejs/kit/hooks';
+
 /**
  * Forwards the browser's same-origin `/api/v1/*` and `/media/*` requests to
  * the divelog server, so the app needs no reverse proxy in front of it. A
  * site behind Caddy or nginx can route those paths there instead.
  */
-import type { Handle } from '@sveltejs/kit';
 import type { Divelog } from '@divelog/kit/server';
 
 const HOP_BY_HOP = ['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'host'];

@@ -1,20 +1,20 @@
 <script lang="ts">
   import type { PublicDataFor } from '../public';
-  import DiveTable from '$lib/components/dive/DiveTable.svelte';
-  import WorldMap from '$lib/components/dive/WorldMap.svelte';
-  import DiveGlobe from '$lib/components/dive/DiveGlobe.svelte';
-  import { boundsOf } from '$lib/core/map/globe';
-  import DetailTop from '$lib/components/dive/DetailTop.svelte';
+  import DiveTable from '#lib/components/dive/DiveTable.svelte';
+  import WorldMap from '#lib/components/dive/WorldMap.svelte';
+  import DiveGlobe from '#lib/components/dive/DiveGlobe.svelte';
+  import { boundsOf } from '#lib/core/map/globe.js';
+  import DetailTop from '#lib/components/dive/DetailTop.svelte';
   import {
     flagEmoji,
     formatDateRange,
     formatDepth,
     formatHours,
     pluralize,
-  } from '$lib/core/dive/format';
-  import { listScale } from '$lib/core/dive/list-view';
-  import Cartouche from '$lib/components/dive/Cartouche.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  } from '#lib/core/dive/format.js';
+  import { listScale } from '#lib/core/dive/list-view.js';
+  import Cartouche from '#lib/components/dive/Cartouche.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -101,9 +101,9 @@
       <h2>With</h2>
       <div class="chips">
         {#each trip.buddies as buddy (buddy.slug)}
-          <a class="chip" href={urls.person(buddy.slug)}
-            >{buddy.name} <span class="faint num">{buddy.dives}</span></a
-          >
+          <a class="chip" href={urls.person(buddy.slug)}>
+            {buddy.name} <span class="faint num">{buddy.dives}</span>
+          </a>
         {/each}
       </div>
     </section>

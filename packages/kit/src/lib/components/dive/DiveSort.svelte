@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
-  import type { DiveFilter, SortKey } from '$lib/core/dive/filter';
+  import type { DiveFilter, SortKey } from '#lib/core/dive/filter.js';
 
   let {
     filter,

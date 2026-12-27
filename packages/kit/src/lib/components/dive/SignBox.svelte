@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { signedOn } from '$lib/core/dive/buddy-notes';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { SIGNATURE_LIMITS } from '$lib/core/dive/signature';
-  import type { BuddyNote, SignIn, Signer } from '$lib/core/dive/types';
-  import { announce } from '$lib/core/ui/announce.js';
-  import Field from '$lib/components/ui/Field.svelte';
-  import SignaturePad from '$lib/components/ui/SignaturePad.svelte';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { signedOn } from '#lib/core/dive/buddy-notes.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { SIGNATURE_LIMITS } from '#lib/core/dive/signature.js';
+  import type { BuddyNote, SignIn, Signer } from '#lib/core/dive/types.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import SignaturePad from '#lib/components/ui/SignaturePad.svelte';
 
   let {
     token,
@@ -131,8 +131,7 @@
             enterkeyhint="done"
             autocomplete="off"
             disabled={busy}
-            onkeydown={onCommentKey}
-          ></textarea>
+            onkeydown={onCommentKey}></textarea>
         {/snippet}
       </Field>
       <SignaturePad
@@ -146,9 +145,9 @@
         Show my note on the dive page
       </label>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <button type="submit" class="dl-btn dl-btn-solid sign" disabled={busy}
-        >{busy ? 'Signing…' : 'Sign the dive'}</button
-      >
+      <button type="submit" class="dl-btn dl-btn-solid sign" disabled={busy}>
+        {busy ? 'Signing…' : 'Sign the dive'}
+      </button>
     </form>
   {/if}
 </section>

@@ -1,7 +1,7 @@
 # Mounting `@divelog/kit` in a SvelteKit site
 
 The kit renders the public dive log, the editor and the Open Graph cards of a divelog server
-inside an existing SvelteKit 2 / Svelte 5 site. `apps/reference` is a complete, minimal example
+inside an existing SvelteKit 3 / Svelte 5 site (Svelte 5.57.1 or newer). `apps/reference` is a complete, minimal example
 of everything below.
 
 ```sh
@@ -31,7 +31,7 @@ is. Bind it to the server once, in a server-only module:
 
 ```ts
 // src/lib/divelog.server.ts
-import { env } from '$env/dynamic/private';
+import { DIVELOG_BACKEND_URL } from '$app/env/private';
 import { DEFAULT_CONFIG, type DivelogConfig } from '@divelog/kit/core';
 import { createDivelog } from '@divelog/kit/server';
 
@@ -46,8 +46,20 @@ export const divelogConfig: DivelogConfig = {
 };
 
 export const divelog = createDivelog({
-  backendUrl: () => env.DIVELOG_BACKEND_URL ?? 'http://localhost:8300',
+  backendUrl: () => DIVELOG_BACKEND_URL ?? 'http://localhost:8300',
   config: divelogConfig,
+});
+```
+
+`#lib` is the app's own subpath import (`"imports": { "#lib/*": "./src/lib/*" }` in its
+`package.json`), and the variable is declared in `src/env.ts`:
+
+```ts
+// src/env.ts
+import { defineEnvVars } from '@sveltejs/kit/env';
+
+export const variables = defineEnvVars({
+  DIVELOG_BACKEND_URL: { schema: (value: string | undefined) => value },
 });
 ```
 
@@ -72,7 +84,7 @@ visitors of the editor to its login page, marks the editor `noindex` and the own
 // src/hooks.server.ts
 import { sequence } from '@sveltejs/kit/hooks';
 import { handleDivelog } from '@divelog/kit/server';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.js';
 
 export const handle = sequence(
   handleDivelog(divelog, { skip: (pathname) => pathname === '/health' }),
@@ -100,7 +112,7 @@ Declare the local in `src/app.d.ts`: `interface Locals { owner: string | null }`
 ```ts
 // src/routes/dive/[...path]/+page.server.ts
 import { divePublicLoad } from '@divelog/kit/server';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.js';
 export const load = (event) => divePublicLoad(divelog, event.params.path, event);
 
 // src/routes/dive/[...path]/+page.ts
@@ -161,7 +173,7 @@ A rest parameter would swallow `.png`, so the cards get their own route:
 ```ts
 // src/routes/dive/og/[kind]/[id].png/+server.ts
 import { diveOg } from '@divelog/kit/og';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.js';
 export const GET = (event) => diveOg(divelog, event.params.kind, event.params.id, event);
 ```
 
@@ -183,6 +195,19 @@ library cannot ship a Vite `?worker&url` import; the consumer's pre-bundler fail
 `maplibre.css` is imported by the map components themselves. Map tiles are self-hosted
 PMTiles under `tilesBase` (default `/media/tiles`); without an `index.json` there the maps fall
 back to the SVG world map.
+
+## Navigation hooks
+
+The kit keeps tabs and list filters in the address with shallow navigations
+(`goto(url, { shallow: true })`), which run the app's `beforeNavigate`, `onNavigate` and
+`afterNavigate` too. A layout that animates page changes, counts page views or guards unsaved
+work should skip them:
+
+```ts
+afterNavigate(({ shallow, type }) => {
+  if (shallow && type === 'goto') return;
+});
+```
 
 ## Sitemap and home tile
 
@@ -376,7 +401,7 @@ route for it and render your own component, or the kit's with your own wrapper:
 ```ts
 // src/routes/dive/gear/+page.server.ts
 import { divePublicLoad } from '@divelog/kit/server';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.js';
 export const load = (event) => divePublicLoad(divelog, 'gear', event);
 ```
 

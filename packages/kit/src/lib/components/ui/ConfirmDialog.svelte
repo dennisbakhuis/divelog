@@ -52,14 +52,19 @@
     <button
       type="button"
       class="dl-btn dl-btn-ghost dl-btn-sm dl-confirm-cancel"
-      onclick={() => (open = false)}>{cancelLabel}</button
+      onclick={() => (open = false)}
     >
+      {cancelLabel}
+    </button>
     <button
       type="button"
-      class="dl-btn dl-btn-sm dl-confirm-ok"
-      class:dl-btn-danger={danger}
-      class:dl-btn-solid={!danger}
-      onclick={confirm}>{confirmLabel || (danger ? 'Delete' : 'Confirm')}</button
+      class={[
+        'dl-btn dl-btn-sm dl-confirm-ok',
+        { 'dl-btn-danger': danger, 'dl-btn-solid': !danger },
+      ]}
+      onclick={confirm}
     >
+      {confirmLabel || (danger ? 'Delete' : 'Confirm')}
+    </button>
   {/snippet}
 </Dialog>

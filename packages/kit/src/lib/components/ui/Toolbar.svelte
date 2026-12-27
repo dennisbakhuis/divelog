@@ -83,8 +83,7 @@
 </script>
 
 <div
-  class="dl-toolbar {className}"
-  class:dl-toolbar--vertical={orientation === 'vertical'}
+  class={[`dl-toolbar ${className ?? ''}`, { 'dl-toolbar--vertical': orientation === 'vertical' }]}
   role={mode === 'radio' ? 'radiogroup' : 'toolbar'}
   aria-label={label}
   aria-orientation={mode === 'pressed' ? orientation : undefined}
@@ -92,13 +91,12 @@
   {onkeydown}
 >
   {#each items as t, i (t.value)}
-    {@const selected = t.value === value}
+    {const selected = $derived(t.value === value)}
     <button
       bind:this={buttons[t.value]}
       type="button"
       data-value={t.value}
-      class={itemClass ? itemClass(t, selected) : 'dl-tool'}
-      class:selected
+      class={[itemClass ? itemClass(t, selected) : 'dl-tool', { selected }]}
       role={mode === 'radio' ? 'radio' : undefined}
       aria-checked={mode === 'radio' ? selected : undefined}
       aria-pressed={mode === 'pressed' ? selected : undefined}
@@ -113,9 +111,9 @@
         {@render itemSnippet(t, selected)}
       {:else}
         <span>{t.label}</span>
-        {#if t.shortcut && showShortcuts}<kbd class="dl-tool-key" aria-hidden="true"
-            >{t.shortcut}</kbd
-          >{/if}
+        {#if t.shortcut && showShortcuts}<kbd class="dl-tool-key" aria-hidden="true">
+            {t.shortcut}
+          </kbd>{/if}
       {/if}
     </button>
   {/each}

@@ -5,7 +5,7 @@ const location = vi.hoisted(() => ({ url: new URL('http://localhost/dive') }));
 vi.mock('$app/state', () => ({ page: location }));
 
 import DiveNav from './DiveNav.svelte';
-import { render } from '$lib/components/ui/__fixtures__/test-utils.js';
+import { render } from '#lib/components/ui/__fixtures__/test-utils.js';
 
 let destroy: (() => void) | undefined;
 afterEach(() => destroy?.());

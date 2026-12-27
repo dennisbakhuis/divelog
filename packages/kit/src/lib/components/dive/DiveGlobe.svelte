@@ -2,7 +2,7 @@
   import Icon from '../ui/Icon.svelte';
   import { onMount, tick, type Snippet } from 'svelte';
   import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
-  import type { CountryStat, DiveListItem, MapSite } from '$lib/core/dive/types';
+  import type { CountryStat, DiveListItem, MapSite } from '#lib/core/dive/types.js';
   import {
     absoluteTilesBase,
     archiveForTile,
@@ -11,7 +11,7 @@
     detailMaxZoom,
     siteFlavor,
     type TileIndex,
-  } from '$lib/core/map/locator';
+  } from '#lib/core/map/locator.js';
   import {
     HOME_VIEW,
     jumpTargets,
@@ -22,23 +22,23 @@
     type GlobeView,
     type SiteFeature,
     type SiteProperties,
-  } from '$lib/core/map/globe';
+  } from '#lib/core/map/globe.js';
   import {
     colourScale,
     SIZE_MODES,
     type ColourMode,
     type MapOptionsPatch,
     type SizeMode,
-  } from '$lib/core/dive/stats-view';
-  import { flagEmoji, formatDate, formatMinutes, pluralize } from '$lib/core/dive/format';
-  import { reducedMotion } from '$lib/components/anim/motion';
+  } from '#lib/core/dive/stats-view.js';
+  import { flagEmoji, formatDate, formatMinutes, pluralize } from '#lib/core/dive/format.js';
+  import { reducedMotion } from '#lib/components/anim/motion.js';
   import MapKey from './MapKey.svelte';
   import MapOptions from './MapOptions.svelte';
   import 'maplibre-gl/dist/maplibre-gl.css';
-  import '$lib/styles/maplibre.css';
-  import { mapWorkerUrl } from '$lib/components/map-worker';
-  import { getDivelog } from '$lib/core/dive/context';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
+  import '#lib/styles/maplibre.css';
+  import { mapWorkerUrl } from '#lib/components/map-worker.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
 
   const { urls } = getDivelog();
 
@@ -573,31 +573,29 @@
   }}
 />
 
-<div class="globe ml" class:ready>
+<div class={['globe ml', { ready }]}>
   <div class="stage">
     <div class="canvas" bind:this={container}></div>
     {#if !ready}
       <div class="fallback">{@render children?.()}</div>
     {/if}
     <div
-      class="tooltip"
-      class:visible={hovered}
-      class:flip={pointer.flip}
+      class={['tooltip', { visible: hovered, flip: pointer.flip }]}
       style="left: {pointer.x}px; top: {pointer.y}px"
       aria-hidden="true"
     >
       {#if hovered}
         <strong>{flagEmoji(hovered.country_code)} {hovered.name}</strong>
-        <span class="dl-num"
-          >{hovered.dives}
+        <span class="dl-num">
+          {hovered.dives}
           {hovered.dives === 1 ? 'dive' : 'dives'} · {formatMinutes(hovered.minutes)} · max {hovered.max_depth_m}
-          m</span
-        >
-        <span class="dl-num faint"
-          >{hovered.first_year === hovered.last_year
+          m
+        </span>
+        <span class="dl-num faint">
+          {hovered.first_year === hovered.last_year
             ? hovered.last_year
-            : `${hovered.first_year}–${hovered.last_year}`} · {hovered.site_type}</span
-        >
+            : `${hovered.first_year}–${hovered.last_year}`} · {hovered.site_type}
+        </span>
       {/if}
     </div>
     {#if ready && !selected}
@@ -608,21 +606,21 @@
       </p>
     {/if}
     {#if selected}
-      {@const site = selected.properties}
+      {const site = $derived(selected.properties)}
       <div class="popup" role="dialog" aria-label={site.name} tabindex="-1" bind:this={popupEl}>
-        <button type="button" class="close" aria-label="Close" onclick={() => closePopup(true)}
-          ><Icon name="close" /></button
-        >
+        <button type="button" class="close" aria-label="Close" onclick={() => closePopup(true)}>
+          <Icon name="close" />
+        </button>
         <header>
-          <strong
-            >{flagEmoji(site.country_code)}
-            <a href={urls.site(site.slug)}>{site.name}</a></strong
-          >
-          <span class="dl-num faint"
-            >{site.site_type} · {site.first_year === site.last_year
+          <strong>
+            {flagEmoji(site.country_code)}
+            <a href={urls.site(site.slug)}>{site.name}</a>
+          </strong>
+          <span class="dl-num faint">
+            {site.site_type} · {site.first_year === site.last_year
               ? site.last_year
-              : `${site.first_year}–${site.last_year}`}</span
-          >
+              : `${site.first_year}–${site.last_year}`}
+          </span>
         </header>
         <p class="dl-num stats">
           {#if site.dim && tally && !tally.has(site.slug)}
@@ -639,11 +637,11 @@
                 <a href={urls.dive(dive.number)}>
                   <span class="dl-num no">#{dive.number}</span>
                   {#if dive.title}<span class="title">{dive.title}</span>{/if}
-                  <span class="dl-num faint"
-                    >{formatDate(dive.date)} · {dive.max_depth_m} m · {formatMinutes(
+                  <span class="dl-num faint">
+                    {formatDate(dive.date)} · {dive.max_depth_m} m · {formatMinutes(
                       dive.duration_min,
-                    )}</span
-                  >
+                    )}
+                  </span>
                 </a>
               </li>
             {/each}
@@ -653,8 +651,7 @@
           {#if onSelect}
             <button
               type="button"
-              class="chip"
-              class:active={activeSite === site.slug}
+              class={['chip', { active: activeSite === site.slug }]}
               onclick={() => select(site.slug)}
             >
               {#if activeSite === site.slug}
@@ -677,15 +674,16 @@
       {#if canSpin}
         <button
           type="button"
-          class="chip"
-          class:active={!spinning}
+          class={['chip', { active: !spinning }]}
           aria-pressed={!spinning}
-          onclick={toggleSpin}>Pause rotation</button
+          onclick={toggleSpin}
         >
+          Pause rotation
+        </button>
       {/if}
-      <button type="button" class="chip" onclick={flyHome}
-        >{fit ? 'Whole trip' : 'Whole world'}</button
-      >
+      <button type="button" class="chip" onclick={flyHome}>
+        {fit ? 'Whole trip' : 'Whole world'}
+      </button>
       {#if targets.length}<span class="chips-divider" aria-hidden="true"></span>{/if}
       {#each targets as target (target.code)}
         <button type="button" class="chip" onclick={() => flyTo(target.bounds)}>

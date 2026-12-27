@@ -18,8 +18,8 @@
     pickerStyle,
     startZoom,
     type TileIndex,
-  } from '$lib/core/map/locator';
-  import { countryBounds, loadCountries } from '$lib/core/map/countries';
+  } from '#lib/core/map/locator.js';
+  import { countryBounds, loadCountries } from '#lib/core/map/countries.js';
   import {
     boundsContain,
     formatDistance,
@@ -27,14 +27,19 @@
     nudge,
     parseLatLon,
     type LatLon,
-  } from '$lib/core/map/coords';
-  import type { GeoSource, PickedPoint } from '$lib/core/admin/site-create';
-  import { canLocate, LocateError, locateDevice, ROUGH_FIX_M } from '$lib/core/admin/geolocation';
-  import { announce } from '$lib/core/ui/announce';
-  import { mapWorkerUrl } from '$lib/components/map-worker';
-  import { getDivelog } from '$lib/core/dive/context';
+  } from '#lib/core/map/coords.js';
+  import type { GeoSource, PickedPoint } from '#lib/core/admin/site-create.js';
+  import {
+    canLocate,
+    LocateError,
+    locateDevice,
+    ROUGH_FIX_M,
+  } from '#lib/core/admin/geolocation.js';
+  import { announce } from '#lib/core/ui/announce.js';
+  import { mapWorkerUrl } from '#lib/components/map-worker.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
   import 'maplibre-gl/dist/maplibre-gl.css';
-  import '$lib/styles/maplibre.css';
+  import '#lib/styles/maplibre.css';
 
   const { urls } = getDivelog();
 
@@ -390,7 +395,7 @@
   });
 </script>
 
-<div class="dl-picker" class:compact>
+<div class={['dl-picker', { compact }]}>
   {#if mapState !== 'off'}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="dl-picker-map ml" onkeydown={onMapKeydown}>
@@ -435,9 +440,9 @@
           onpaste={onPaste}
           onkeydown={onTextKeydown}
         />
-        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => applyText()}
-          >Set</button
-        >
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => applyText()}>
+          Set
+        </button>
       </div>
       {#if shownError}<p class="dl-picker-error" id={errorId}>{shownError}</p>{/if}
       {#if notice}<p class="dl-picker-notice" id={noticeId}>{notice}</p>{/if}
@@ -451,18 +456,20 @@
           type="button"
           class="dl-btn dl-btn-ghost dl-btn-sm"
           disabled={locating}
-          onclick={locate}>{locating ? 'Locating…' : 'Use my location'}</button
+          onclick={locate}
         >
+          {locating ? 'Locating…' : 'Use my location'}
+        </button>
       {/if}
       {#if country && mapState === 'ready'}
-        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => frameCountry()}
-          >Zoom to country</button
-        >
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => frameCountry()}>
+          Zoom to country
+        </button>
       {/if}
       {#if value && mapState === 'ready'}
-        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => flyTo(value!)}
-          >Show the pin</button
-        >
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => flyTo(value!)}>
+          Show the pin
+        </button>
       {/if}
     </div>
   </div>

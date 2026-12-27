@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
-  import DiveForm from '$lib/components/admin/DiveForm.svelte';
-  import Attachments from '$lib/components/admin/Attachments.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import DiveForm from '#lib/components/admin/DiveForm.svelte';
+  import Attachments from '#lib/components/admin/Attachments.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -11,13 +11,14 @@
 
 <p class="crumbs">
   <a href={urls.admin.dives()}>Dives</a>
-  {#if data.dive.visibility === 'draft'}› <a href={urls.admin.dives({ status: 'draft' })}>Drafts</a
-    >{/if} › #{data.dive.number}
+  {#if data.dive.visibility === 'draft'}› <a href={urls.admin.dives({ status: 'draft' })}>
+      Drafts
+    </a>{/if} › #{data.dive.number}
 </p>
 <h1>
   Dive #{data.dive.number}{#if data.dive.title || data.dive.site}<span class="sub">
-      {data.dive.title || data.dive.site?.name}</span
-    >{/if}
+      {data.dive.title || data.dive.site?.name}
+    </span>{/if}
 </h1>
 {#key data.dive.number}
   <DiveForm

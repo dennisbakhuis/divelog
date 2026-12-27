@@ -2,19 +2,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { flushSync } from 'svelte';
 
 const navigation = vi.hoisted(() => ({
-  goto: vi.fn(),
-  invalidateAll: vi.fn(async () => {}),
+  goto: vi.fn(async () => {}),
+  afterNavigate: vi.fn(),
+  refreshAll: vi.fn(async () => {}),
   beforeNavigate: vi.fn(),
-  replaceState: vi.fn(),
 }));
 vi.mock('$app/navigation', () => navigation);
 
 import AdminSiteMapsPage from './AdminSiteMapsPage.svelte';
-import { toast } from '$lib/components/stores/toast.svelte';
-import { drawnRef, fakeMap, fakeSite } from '$lib/testing/sharing.js';
-import { render, settle } from '$lib/components/ui/__fixtures__/test-utils.js';
-import type { Site } from '$lib/core/dive/types.js';
-import type { SiteMapOut, SiteMapSeedOut } from '$lib/core/dive/sitemap.js';
+import { toast } from '#lib/components/stores/toast.svelte.js';
+import { drawnRef, fakeMap, fakeSite } from '#lib/testing/sharing.js';
+import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
+import type { Site } from '#lib/core/dive/types.js';
+import type { SiteMapOut, SiteMapSeedOut } from '#lib/core/dive/sitemap.js';
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -135,7 +135,7 @@ describe('AdminSiteMapsPage drafts', () => {
     expect(sent.data.origin).toEqual({ lat: 52.09, lon: 5.12 });
     expect(sent.data.north).toBe(0);
     expect(sent.note).toBe('Created');
-    expect(navigation.invalidateAll).toHaveBeenCalled();
+    expect(navigation.refreshAll).toHaveBeenCalled();
     expect(target.textContent).not.toContain('not saved yet');
     expect(button('Save map')!.disabled).toBe(true);
     expect(target.textContent).toContain('Revision 1');
@@ -217,7 +217,13 @@ describe('AdminSiteMapsPage drafts', () => {
     const { target, destroy } = mountPage();
     await settle();
     expect(target.querySelector('.map-row.open .badge')?.textContent).toBe('Stick map');
-    expect(navigation.replaceState).toHaveBeenCalledWith('/admin/sites/nld-example/maps', {});
+    expect(navigation.goto).not.toHaveBeenCalled();
+    const arrived = navigation.afterNavigate.mock.lastCall![0];
+    arrived({ type: 'enter', shallow: false });
+    expect(navigation.goto).toHaveBeenCalledWith('/admin/sites/nld-example/maps', {
+      shallow: true,
+      replace: true,
+    });
     window.history.replaceState({}, '', '/');
     destroy();
   });
@@ -289,6 +295,24 @@ describe('AdminSiteMapsPage list', () => {
     await settle();
     expect(calls[0]).toMatchObject({ method: 'PUT', body: { data: { title: 'Shore and pier' } } });
     expect(toast.items.at(-1)?.message).toBe('Map saved');
+    destroy();
+  });
+});
+
+describe('AdminSiteMapsPage unsaved-changes guard', () => {
+  it('asks before leaving an unsaved draft, but not on a shallow navigation', async () => {
+    fakeFetch({ [POST_SEED]: () => [200, SEED] });
+    navigation.beforeNavigate.mockClear();
+    const { button, destroy } = mountPage();
+    button('Start from OpenStreetMap')!.click();
+    await settle();
+    const guard = navigation.beforeNavigate.mock.calls[0][0];
+    const to = { url: new URL('http://localhost/admin/sites/nld-example') };
+    const cancel = vi.fn();
+    guard({ type: 'goto', shallow: true, to, cancel });
+    expect(cancel).not.toHaveBeenCalled();
+    guard({ type: 'link', shallow: false, to, cancel });
+    expect(cancel).toHaveBeenCalled();
     destroy();
   });
 });

@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
-  import { goto, invalidateAll } from '$app/navigation';
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import type { TripAdmin, TripIn } from '$lib/core/dive/types';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { goto, refreshAll } from '$app/navigation';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import type { TripAdmin, TripIn } from '#lib/core/dive/types.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -46,7 +46,7 @@
         await adminJson('/admin/trips', 'POST', body);
       }
       toast.show({ kind: 'success', message: `${form.name} saved` });
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       error = err instanceof AdminApiError ? err.message : 'Save failed';
       fieldErrors = err instanceof AdminApiError ? err.fieldErrors : {};
@@ -83,8 +83,10 @@
     class="dl-btn dl-btn-ghost dl-btn-sm"
     href={urls.trip(data.trip.slug)}
     target="_blank"
-    rel="noopener">View ↗</a
+    rel="noopener"
   >
+    View ↗
+  </a>
 </div>
 
 <form class="dl-card form" onsubmit={save}>
@@ -122,9 +124,9 @@
       The derived trip stays — built automatically from the logged dives — only this name, dates and
       description go away.
     </p>
-    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={removeOverride}
-      >Remove override</button
-    >
+    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={removeOverride}>
+      Remove override
+    </button>
   </section>
 {/if}
 

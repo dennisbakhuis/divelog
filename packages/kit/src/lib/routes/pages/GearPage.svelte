@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { PublicDataFor } from '../public';
-  import OwnerBar from '$lib/components/shell/OwnerBar.svelte';
-  import { formatDate, pluralize } from '$lib/core/dive/format';
-  import { reveal } from '$lib/components/anim/reveal';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { copyFor } from '$lib/core/dive/config';
+  import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
+  import { formatDate, pluralize } from '#lib/core/dive/format.js';
+  import { reveal } from '#lib/components/anim/reveal.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { copyFor } from '#lib/core/dive/config.js';
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
@@ -38,15 +39,15 @@
   {/if}
 
   {#if data.gear.setups.length}
-    <div class="setups" use:reveal={{ stagger: 90 }}>
+    <div class="setups" {@attach fromAction(reveal, () => ({ stagger: 90 }))}>
       {#each data.gear.setups as setup (setup.id)}
         <article class="dl-card setup" id={setup.slug} data-reveal>
           <header>
             <h2>{setup.name}</h2>
             {#if setup.dive_count}
-              <a class="count num" href={urls.filter({ setup: setup.slug })}
-                >{pluralize(setup.dive_count, 'dive')} →</a
-              >
+              <a class="count num" href={urls.filter({ setup: setup.slug })}>
+                {pluralize(setup.dive_count, 'dive')} →
+              </a>
             {:else}
               <span class="count none">not in the log yet</span>
             {/if}
@@ -58,9 +59,9 @@
           <ul class="setup-items">
             {#each setup.items as item (item.id)}
               <li>
-                <a href="#item-{item.id}">{item.name}</a><span class="muted"
-                  >&nbsp;·&nbsp;{[item.brand, item.model].filter(Boolean).join(' ')}</span
-                >
+                <a href="#item-{item.id}">{item.name}</a><span class="muted">
+                  &nbsp;·&nbsp;{[item.brand, item.model].filter(Boolean).join(' ')}
+                </span>
               </li>
             {/each}
           </ul>
@@ -71,7 +72,7 @@
 
   {#if current.length}<h2 class="section-title">Items</h2>{/if}
   {#each categories as group (group.category)}
-    <section class="category" use:reveal={{ stagger: 60 }}>
+    <section class="category" {@attach fromAction(reveal, () => ({ stagger: 60 }))}>
       <h3>{group.category}</h3>
       <div class="items">
         {#each group.items as item (item.id)}
@@ -84,9 +85,9 @@
               <p class="muted">{item.brand} {item.model}</p>
               <p class="facts">
                 {#if item.acquired}<span class="num">since {formatDate(item.acquired)}</span> ·
-                {/if}{#if item.dive_count}<span class="num"
-                    >{pluralize(item.dive_count, 'dive')}</span
-                  >{:else}not in the log yet{/if}
+                {/if}{#if item.dive_count}<span class="num">
+                    {pluralize(item.dive_count, 'dive')}
+                  </span>{:else}not in the log yet{/if}
               </p>
               {#if item.notes_html}
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
@@ -106,12 +107,12 @@
         {#each retired as item (item.id)}
           <li>
             <strong>{item.name}</strong>
-            <span class="muted"
-              >{item.brand}
+            <span class="muted">
+              {item.brand}
               {item.model} · {formatDate(item.acquired)} – {formatDate(
                 item.retired,
-              )}{item.dive_count ? ` · ${pluralize(item.dive_count, 'dive')}` : ''}</span
-            >
+              )}{item.dive_count ? ` · ${pluralize(item.dive_count, 'dive')}` : ''}
+            </span>
           </li>
         {/each}
       </ul>

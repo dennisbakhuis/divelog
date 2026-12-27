@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import type { LayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
-  import type { NearbySite } from '$lib/core/dive/types';
+  import type { NearbySite } from '#lib/core/dive/types.js';
   import {
     absoluteTilesBase,
     archiveFor,
@@ -10,11 +10,11 @@
     siteFlavor,
     startZoom,
     type TileIndex,
-  } from '$lib/core/map/locator';
+  } from '#lib/core/map/locator.js';
   import 'maplibre-gl/dist/maplibre-gl.css';
-  import '$lib/styles/maplibre.css';
-  import { mapWorkerUrl } from '$lib/components/map-worker';
-  import { getDivelog } from '$lib/core/dive/context';
+  import '#lib/styles/maplibre.css';
+  import { mapWorkerUrl } from '#lib/components/map-worker.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -227,7 +227,7 @@
   });
 </script>
 
-<div class="locator ml" class:ready>
+<div class={['locator ml', { ready }]}>
   <div class="canvas" bind:this={container} role="region" aria-label="Map of {name}"></div>
   {#if !ready}
     <div class="fallback">{@render children?.()}</div>

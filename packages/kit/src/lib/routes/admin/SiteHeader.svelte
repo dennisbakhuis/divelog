@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { adminApi, adminJson, AdminApiError } from '$lib/core/admin/client';
-  import type { Site } from '$lib/core/dive/types';
-  import { pinMessage } from '$lib/core/dive/revision';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
-  import OriginBadge from '$lib/components/shell/OriginBadge.svelte';
-  import ChangeList from '$lib/components/shell/ChangeList.svelte';
-  import Disclosure from '$lib/components/ui/Disclosure.svelte';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import type { Site } from '#lib/core/dive/types.js';
+  import { pinMessage } from '#lib/core/dive/revision.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import OriginBadge from '#lib/components/shell/OriginBadge.svelte';
+  import ChangeList from '#lib/components/shell/ChangeList.svelte';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
 
   const { urls } = getDivelog();
 
@@ -78,29 +78,30 @@
       detail={site.forked_from ? `from ${site.forked_from}` : undefined}
     />
     {#if pin}
-      <span class="chip pin" class:stale={pin.stale} data-pin={pin.stale ? 'stale' : 'current'}
-        >{pin.stale
+      <span class={['chip pin', { stale: pin.stale }]} data-pin={pin.stale ? 'stale' : 'current'}>
+        {pin.stale
           ? `commons moved: r${pin.pinned_revision ?? '–'} → r${pin.current_revision}`
-          : `commons r${pin.current_revision}`}</span
-      >
+          : `commons r${pin.current_revision}`}
+      </span>
     {/if}
     <a
       class="dl-btn dl-btn-ghost dl-btn-sm view"
       href={urls.site(site.slug)}
       target="_blank"
       rel="noopener"
-      >View <span aria-hidden="true">↗</span><span class="dl-visually-hidden">
-        (opens in a new tab)</span
-      ></a
     >
+      View <span aria-hidden="true">↗</span><span class="dl-visually-hidden">
+        (opens in a new tab)
+      </span>
+    </a>
   </div>
   <Disclosure count={site.changelog.length || null} persistKey="site-revision">
-    {#snippet label()}Revision {site.revision}{#if pin?.stale}<span class="warn"
-          >· review needed</span
-        >{/if}{/snippet}
+    {#snippet label()}Revision {site.revision}{#if pin?.stale}<span class="warn">
+          · review needed
+        </span>{/if}{/snippet}
     <div class="revision">
       {#if pin}
-        <div class="pin-row" class:stale={pin.stale}>
+        <div class={['pin-row', { stale: pin.stale }]}>
           <span>{pinMessage(pin)}</span>
           {#if pin.stale}
             <button
@@ -108,26 +109,26 @@
               class="dl-btn dl-btn-ghost dl-btn-sm"
               disabled={busy}
               onclick={markReviewed}
-              >{busy
-                ? 'Marking…'
-                : `Mark as reviewed against revision ${pin.current_revision}`}</button
             >
+              {busy ? 'Marking…' : `Mark as reviewed against revision ${pin.current_revision}`}
+            </button>
           {/if}
         </div>
       {/if}
       {#if site.origin === 'fork'}
         <div class="pin-row">
-          <span
-            >Your fork shadows the commons record. Dropping it deletes your copy and the commons
-            record takes its place again.</span
-          >
+          <span>
+            Your fork shadows the commons record. Dropping it deletes your copy and the commons
+            record takes its place again.
+          </span>
           <button
             type="button"
             class="dl-btn dl-btn-danger dl-btn-sm"
             disabled={busy}
             onclick={dropFork}
-            >{busy ? 'Dropping…' : 'Drop fork, back to the commons record'}</button
           >
+            {busy ? 'Dropping…' : 'Drop fork, back to the commons record'}
+          </button>
         </div>
       {/if}
       <ChangeList entries={site.changelog} />

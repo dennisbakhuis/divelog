@@ -44,7 +44,7 @@ import type {
   ImportDive,
   ImportPart,
   ImportResult,
-} from '$lib/core/dive/types.js';
+} from '#lib/core/dive/types.js';
 
 function dive(overrides: Partial<ImportDive> = {}): ImportDive {
   return {

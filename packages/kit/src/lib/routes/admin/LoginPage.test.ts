@@ -4,8 +4,8 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/login') } }));
 
 import LoginPage from './LoginPage.svelte';
-import { DEFAULT_CONFIG } from '$lib/core/dive/config.js';
-import { divelogContext } from '$lib/core/dive/context.js';
+import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
+import { divelogContext } from '#lib/core/dive/context.js';
 
 async function signIn(
   devHints?: boolean,

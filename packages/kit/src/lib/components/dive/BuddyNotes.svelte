@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { signedOn } from '$lib/core/dive/buddy-notes';
-  import { getDivelog } from '$lib/core/dive/context';
-  import type { Buddy, BuddyNote } from '$lib/core/dive/types';
+  import { signedOn } from '#lib/core/dive/buddy-notes.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import type { Buddy, BuddyNote } from '#lib/core/dive/types.js';
   import SignatureImage from './SignatureImage.svelte';
 
   let {
@@ -28,7 +28,7 @@
     <h2 id="dl-buddy-notes-title">Buddy notes</h2>
     <ul class="notes">
       {#each shown as { note, buddy } (note.person)}
-        {@const name = buddy?.name ?? note.person}
+        {const name = $derived(buddy?.name ?? note.person)}
         <li class="note">
           <figure>
             {#if note.strokes?.length}

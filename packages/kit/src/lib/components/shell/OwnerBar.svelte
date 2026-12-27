@@ -25,28 +25,31 @@
   } = $props();
 </script>
 
-<div class="owner-bar" class:compact role="group" aria-label="Owner actions">
+<div class={['owner-bar', { compact }]} role="group" aria-label="Owner actions">
   <a
     class={compact ? 'owner-link' : 'dl-btn dl-btn-ghost dl-btn-sm'}
     href={edit.href}
     target={edit.external ? '_blank' : undefined}
     rel={edit.external ? 'noopener' : undefined}
-    ><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"
-      ><path d="M2 10 L2.5 7.5 L8 2 L10 4 L4.5 9.5 Z M7 3 L9 5" /></svg
-    >{edit.label}</a
   >
+    <svg class="icon" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2 10 L2.5 7.5 L8 2 L10 4 L4.5 9.5 Z M7 3 L9 5" />
+    </svg>{edit.label}
+  </a>
   {#each actions as action (action.href)}
     <a
       class={compact ? 'owner-link' : 'dl-btn dl-btn-ghost dl-btn-sm'}
       href={action.href}
       target={action.external ? '_blank' : undefined}
-      rel={action.external ? 'noopener' : undefined}>{action.label}</a
+      rel={action.external ? 'noopener' : undefined}
     >
+      {action.label}
+    </a>
   {/each}
   {#if newDiveHref}
-    <a class={compact ? 'owner-link' : 'dl-btn dl-btn-ghost dl-btn-sm'} href={newDiveHref}
-      >+ New dive</a
-    >
+    <a class={compact ? 'owner-link' : 'dl-btn dl-btn-ghost dl-btn-sm'} href={newDiveHref}>
+      + New dive
+    </a>
   {/if}
   {#if note}<span class="note">{note}</span>{/if}
   {#if children}{@render children()}{/if}

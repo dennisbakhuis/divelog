@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import ObjectPicker from './ObjectPicker.svelte';
-import { OBJECT_KINDS } from '$lib/core/dive/sitemap';
+import { OBJECT_KINDS } from '#lib/core/dive/sitemap.js';
 
 describe('ObjectPicker', () => {
   it('is a radio group with roving focus that reports the picked kind', async () => {

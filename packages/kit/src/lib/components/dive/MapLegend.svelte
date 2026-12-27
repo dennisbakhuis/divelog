@@ -1,6 +1,6 @@
 <script lang="ts">
   import MapGlyph from './MapGlyph.svelte';
-  import { legendFor, legendKey, type SiteMap } from '$lib/core/dive/sitemap';
+  import { legendFor, legendKey, type SiteMap } from '#lib/core/dive/sitemap.js';
 
   let { map }: { map: SiteMap } = $props();
   const entries = $derived(legendFor(map));
@@ -11,9 +11,9 @@
     {#each entries as entry (legendKey(entry))}
       <li>
         {#if entry.kind === 'text'}
-          <span class="sample" class:depth={entry.text.startsWith('↓')} aria-hidden="true"
-            >{entry.text}</span
-          >
+          <span class={['sample', { depth: entry.text.startsWith('↓') }]} aria-hidden="true">
+            {entry.text}
+          </span>
         {:else}
           <svg class="sym" viewBox="-12 -12 24 24" aria-hidden="true">
             {#if entry.kind === 'node'}

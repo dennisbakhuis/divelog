@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
-  import DiveForm from '$lib/components/admin/DiveForm.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import DiveForm from '#lib/components/admin/DiveForm.svelte';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
 
@@ -14,9 +14,9 @@
 <p class="crumbs"><a href={urls.admin.dives()}>Dives</a> › new</p>
 <div class="head">
   <h1>New dive</h1>
-  <a class="dl-btn dl-btn-ghost dl-btn-sm" href={`${urls.admin.import()}#shearwater-cloud`}
-    >Import from Shearwater</a
-  >
+  <a class="dl-btn dl-btn-ghost dl-btn-sm" href={`${urls.admin.import()}#shearwater-cloud`}>
+    Import from Shearwater
+  </a>
 </div>
 {#key formKey}
   <DiveForm

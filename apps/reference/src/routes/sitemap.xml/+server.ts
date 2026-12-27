@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types';
 import { diveSitemapEntries } from '@divelog/kit/server';
-import { divelog } from '$lib/divelog.server';
+import { divelog } from '#lib/divelog.server.ts';
 
 export const GET: RequestHandler = async ({ fetch }) => {
   const { urls, config } = divelog;

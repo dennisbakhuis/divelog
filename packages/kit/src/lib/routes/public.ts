@@ -20,9 +20,9 @@ import type {
   SiteDetail,
   TripDetail,
   TripSummary,
-} from '$lib/core/dive/types.js';
-import { formatDateRange } from '$lib/core/dive/format.js';
-import { titleSuffix } from '$lib/core/dive/config.js';
+} from '#lib/core/dive/types.js';
+import { formatDateRange } from '#lib/core/dive/format.js';
+import { titleSuffix } from '#lib/core/dive/config.js';
 import {
   landPath,
   MAP_HEIGHT,
@@ -30,9 +30,9 @@ import {
   makeRegionMap,
   project,
   spherePath,
-} from '$lib/core/map/world.js';
-import { mapThumb, type MapThumb } from '$lib/core/map/thumb.js';
-import { normalizeSiteMap } from '$lib/core/dive/sitemap.js';
+} from '#lib/core/map/world.js';
+import { mapThumb, type MapThumb } from '#lib/core/map/thumb.js';
+import { normalizeSiteMap } from '#lib/core/dive/sitemap.js';
 import { defineRedirect, defineRoute, type PageOwner } from './table.js';
 import { ApiError } from '../server/api.js';
 import type { Divelog } from '../server/divelog.js';

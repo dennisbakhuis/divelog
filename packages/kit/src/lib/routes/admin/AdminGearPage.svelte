@@ -1,14 +1,14 @@
 <script lang="ts">
-  import Icon from '$lib/components/ui/Icon.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
-  import { invalidateAll } from '$app/navigation';
-  import { adminJson, adminUpload, AdminApiError } from '$lib/core/admin/client';
-  import { confirmDialog } from '$lib/core/ui/confirm.js';
-  import type { GearItem, GearSetup, Tank } from '$lib/core/dive/types';
-  import { emptyTank, presetsFor } from '$lib/core/admin/dive-input';
-  import Field from '$lib/components/ui/Field.svelte';
-  import { toast } from '$lib/components/stores/toast.svelte';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { refreshAll } from '$app/navigation';
+  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import type { GearItem, GearSetup, Tank } from '#lib/core/dive/types.js';
+  import { emptyTank, presetsFor } from '#lib/core/admin/dive-input.js';
+  import Field from '#lib/components/ui/Field.svelte';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { config, urls } = getDivelog();
   const presets = presetsFor(config);
@@ -103,7 +103,7 @@
       else await adminJson('/admin/gear/items', 'POST', body);
       toast.show({ kind: 'success', message: `${item.name} saved` });
       item = emptyItem();
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       error = err instanceof AdminApiError ? err.message : 'Save failed';
     }
@@ -132,7 +132,7 @@
       else await adminJson('/admin/gear/setups', 'POST', body);
       toast.show({ kind: 'success', message: `${setup.name} saved` });
       setup = emptySetup();
-      await invalidateAll();
+      await refreshAll();
     } catch (err) {
       error = err instanceof AdminApiError ? err.message : 'Save failed';
     }
@@ -141,17 +141,17 @@
   async function removeItem(i: GearItem) {
     if (!(await confirmDialog({ title: `Delete ${i.name}?`, danger: true }))) return;
     await adminJson(`/admin/gear/items/${i.id}`, 'DELETE');
-    await invalidateAll();
+    await refreshAll();
   }
   async function removeSetup(s: GearSetup) {
     if (!(await confirmDialog({ title: `Delete setup ${s.name}?`, danger: true }))) return;
     await adminJson(`/admin/gear/setups/${s.id}`, 'DELETE');
-    await invalidateAll();
+    await refreshAll();
   }
   async function photo(i: GearItem, files: FileList | null) {
     if (!files?.length) return;
     await adminUpload(`/admin/gear/items/${i.id}/photo`, files[0]);
-    await invalidateAll();
+    await refreshAll();
   }
   function mixLabel(t: Tank): string {
     if (t.gas === 'air') return 'air';
@@ -166,9 +166,9 @@
 
 <div class="head">
   <h1>Gear</h1>
-  <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.gear()} target="_blank" rel="noopener"
-    >View <Icon name="external" /></a
-  >
+  <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.gear()} target="_blank" rel="noopener">
+    View <Icon name="external" />
+  </a>
 </div>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -228,8 +228,9 @@
                   }}
                 >
                   <option value="">change…</option>
-                  {#each presets.gases as g (g.label)}<option value={g.label}>{g.label}</option
-                    >{/each}
+                  {#each presets.gases as g (g.label)}<option value={g.label}>
+                      {g.label}
+                    </option>{/each}
                 </select>
               {/snippet}
             </Field>
@@ -237,15 +238,15 @@
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm"
               onclick={() => (setup.tanks = setup.tanks.filter((_, j) => j !== i))}
-              ><Icon name="close" /> Remove tank<span class="dl-visually-hidden">
-                {i + 1}</span
-              ></button
             >
+              <Icon name="close" /> Remove tank<span class="dl-visually-hidden"> {i + 1}</span>
+            </button>
           </div>
         {/each}
         <datalist id="dl-setup-cylinders">
-          {#each presets.cylinders as p (p.name)}<option value={p.name}>{p.volume_l} L</option
-            >{/each}
+          {#each presets.cylinders as p (p.name)}<option value={p.name}>
+              {p.volume_l} L
+            </option>{/each}
         </datalist>
         <div class="actions">
           <button
@@ -253,13 +254,16 @@
             class="dl-btn dl-btn-ghost dl-btn-sm"
             onclick={() =>
               (setup.tanks = [...setup.tanks, emptyTank(setup.tanks.length ? 'stage' : 'back')])}
-            >+ Tank</button
           >
+            + Tank
+          </button>
           <button
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
-            onclick={() => (setup.tanks = [...setup.tanks, emptyTank('deco')])}>+ Deco gas</button
+            onclick={() => (setup.tanks = [...setup.tanks, emptyTank('deco')])}
           >
+            + Deco gas
+          </button>
         </div>
         <div class="field-row">
           <Field label="Suit" id="dl-setup-suit">
@@ -276,49 +280,58 @@
         {#each data.items as i (i.id)}
           <button
             type="button"
-            class="dl-tag"
-            class:active={setup.item_ids.includes(i.id)}
+            class={['dl-tag', { active: setup.item_ids.includes(i.id) }]}
             aria-pressed={setup.item_ids.includes(i.id)}
-            onclick={() => (setup.item_ids = toggle(setup.item_ids, i.id))}>{i.name}</button
+            onclick={() => (setup.item_ids = toggle(setup.item_ids, i.id))}
           >
+            {i.name}
+          </button>
         {/each}
       </div>
       <div class="actions">
-        <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm"
-          >{setup.id ? 'Save setup' : 'Create setup'}</button
-        >
+        <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm">
+          {setup.id ? 'Save setup' : 'Create setup'}
+        </button>
         {#if setup.id}<button
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
-            onclick={() => (setup = emptySetup())}>Cancel</button
-          >{/if}
+            onclick={() => (setup = emptySetup())}
+          >
+            Cancel
+          </button>{/if}
       </div>
     </form>
     <ul class="list">
       {#each data.setups as s (s.id)}
         <li class="dl-card row">
           <div>
-            <strong>{s.name}</strong><br /><span class="muted"
-              >{s.items.map((i) => i.name).join(', ') || 'no items'}</span
-            >{#if s.tanks?.length || s.suit || s.weights_kg != null}<br /><span class="muted"
-                >{[
+            <strong>{s.name}</strong><br /><span class="muted">
+              {s.items.map((i) => i.name).join(', ') || 'no items'}
+            </span>{#if s.tanks?.length || s.suit || s.weights_kg != null}<br /><span class="muted">
+                {[
                   s.tanks?.map((t) => `${t.cylinder} ${mixLabel(t)}`).join(' + '),
                   s.suit,
                   s.weights_kg != null ? `${s.weights_kg} kg` : '',
                 ]
                   .filter(Boolean)
-                  .join(' · ')}</span
-              >{/if}
+                  .join(' · ')}
+              </span>{/if}
           </div>
           <div class="row-actions">
-            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => editSetup(s)}
-              >Edit</button
-            >
             <button
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm"
-              onclick={() => removeSetup(s)}>Delete</button
+              onclick={() => editSetup(s)}
             >
+              Edit
+            </button>
+            <button
+              type="button"
+              class="dl-btn dl-btn-ghost dl-btn-sm"
+              onclick={() => removeSetup(s)}
+            >
+              Delete
+            </button>
           </div>
         </li>
       {/each}
@@ -343,14 +356,16 @@
       </div>
       <label>Notes (markdown)<textarea rows="2" bind:value={item.notes_md}></textarea></label>
       <div class="actions">
-        <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm"
-          >{item.id ? 'Save item' : 'Create item'}</button
-        >
+        <button type="submit" class="dl-btn dl-btn-solid dl-btn-sm">
+          {item.id ? 'Save item' : 'Create item'}
+        </button>
         {#if item.id}<button
             type="button"
             class="dl-btn dl-btn-ghost dl-btn-sm"
-            onclick={() => (item = emptyItem())}>Cancel</button
-          >{/if}
+            onclick={() => (item = emptyItem())}
+          >
+            Cancel
+          </button>{/if}
       </div>
     </form>
     <ul class="list">
@@ -361,26 +376,29 @@
           </div>
           <div>
             <strong>{i.name}</strong>
-            <span class="muted"
-              >{i.category} · {i.brand} {i.model}{i.retired ? ' · retired' : ''}</span
-            >
+            <span class="muted">
+              {i.category} · {i.brand}
+              {i.model}{i.retired ? ' · retired' : ''}
+            </span>
           </div>
           <div class="row-actions">
-            <label class="file dl-btn dl-btn-ghost dl-btn-sm"
-              >Photo<input
+            <label class="file dl-btn dl-btn-ghost dl-btn-sm">
+              Photo<input
                 type="file"
                 accept="image/*"
                 onchange={(e) => photo(i, e.currentTarget.files)}
-              /></label
-            >
-            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => editItem(i)}
-              >Edit</button
-            >
+              />
+            </label>
+            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => editItem(i)}>
+              Edit
+            </button>
             <button
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm"
-              onclick={() => removeItem(i)}>Delete</button
+              onclick={() => removeItem(i)}
             >
+              Delete
+            </button>
           </div>
         </li>
       {/each}

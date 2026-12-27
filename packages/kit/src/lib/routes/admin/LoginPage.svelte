@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { adminJson, AdminApiError } from '$lib/core/admin/client';
-  import { getDivelog } from '$lib/core/dive/context';
+  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
 
   const { config } = getDivelog();
 
@@ -54,8 +54,10 @@
           Running locally? The mail lands in <a
             href="http://localhost:8325"
             target="_blank"
-            rel="noopener">Mailpit</a
-          >.
+            rel="noopener"
+          >
+            Mailpit
+          </a>.
         </p>
       {/if}
     {:else}
@@ -65,9 +67,9 @@
           <input type="email" autocomplete="email" bind:value={email} required />
         </label>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
-        <button type="submit" class="dl-btn dl-btn-solid" disabled={busy}
-          >{busy ? 'Sending…' : 'Send me a link'}</button
-        >
+        <button type="submit" class="dl-btn dl-btn-solid" disabled={busy}>
+          {busy ? 'Sending…' : 'Send me a link'}
+        </button>
       </form>
     {/if}
   </div>

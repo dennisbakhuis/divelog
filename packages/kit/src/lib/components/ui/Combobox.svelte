@@ -10,7 +10,7 @@
     moveActive,
     uniqueOptions,
     type ComboOption,
-  } from '$lib/core/ui/combobox.js';
+  } from '#lib/core/ui/combobox.js';
 
   type Source = (query: string, signal: AbortSignal) => Promise<ComboOption[]>;
 
@@ -400,9 +400,7 @@
 
 <div
   bind:this={root}
-  class="dl-combobox"
-  class:dl-combobox--multi={multiple}
-  class:dl-combobox--disabled={disabled}
+  class={['dl-combobox', { 'dl-combobox--multi': multiple, 'dl-combobox--disabled': disabled }]}
   {onfocusout}
 >
   <div class="dl-combobox-control" bind:this={control}>
@@ -417,8 +415,10 @@
               aria-label="Remove {labelOf(v)}"
               {disabled}
               onmousedown={(e) => e.preventDefault()}
-              onclick={() => removeValue(v)}><Icon name="close" /></button
+              onclick={() => removeValue(v)}
             >
+              <Icon name="close" />
+            </button>
           </li>
         {/each}
       </ul>
@@ -455,8 +455,10 @@
         class="dl-combobox-clear"
         aria-label={label ? `Clear ${label}` : 'Clear'}
         onmousedown={(e) => e.preventDefault()}
-        onclick={clear}><Icon name="close" /></button
+        onclick={clear}
       >
+        <Icon name="close" />
+      </button>
     {/if}
     <button
       type="button"
@@ -471,13 +473,14 @@
         if (expanded) closeList();
         else openList();
         input?.focus();
-      }}><Icon name="chevron-down" /></button
+      }}
     >
+      <Icon name="chevron-down" />
+    </button>
   </div>
 
   <div
-    class="dl-combobox-popup"
-    class:dl-combobox-popup--above={above}
+    class={['dl-combobox-popup', { 'dl-combobox-popup--above': above }]}
     style:max-height={maxHeight === null ? undefined : `${maxHeight}px`}
     hidden={!expanded}
     onmousedown={(e) => e.preventDefault()}
@@ -530,13 +533,12 @@
 </div>
 
 {#snippet optionRow(o: ComboOption)}
-  {@const i = indexOf(o)}
+  {const i = $derived(indexOf(o))}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id={optionId(i)}
     role="option"
-    class="dl-combobox-option"
-    class:active={i === active}
+    class={['dl-combobox-option', { active: i === active }]}
     aria-selected={multiple ? values.includes(o.value) : o.value === value}
     aria-disabled={o.disabled || undefined}
     tabindex="-1"

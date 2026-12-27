@@ -1,16 +1,16 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { adminJson } from '$lib/core/admin/client';
-  import type { RepoStatus } from '$lib/core/dive/types';
-  import { escapeRegExp, titleSuffix } from '$lib/core/dive/config';
-  import { getDivelog } from '$lib/core/dive/context';
-  import { formatDate } from '$lib/core/dive/format';
-  import { shortRef } from '$lib/core/dive/sharing';
+  import { adminJson } from '#lib/core/admin/client.js';
+  import type { RepoStatus } from '#lib/core/dive/types.js';
+  import { escapeRegExp, titleSuffix } from '#lib/core/dive/config.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { formatDate } from '#lib/core/dive/format.js';
+  import { shortRef } from '#lib/core/dive/sharing.js';
   import type { Snippet } from 'svelte';
-  import CommonsStatus from '$lib/components/shell/CommonsStatus.svelte';
-  import Popover from '$lib/components/ui/Popover.svelte';
+  import CommonsStatus from '#lib/components/shell/CommonsStatus.svelte';
+  import Popover from '#lib/components/ui/Popover.svelte';
 
   let { owner, children }: { owner: string | null; children: Snippet } = $props();
 
@@ -61,7 +61,7 @@
     repoBusy = true;
     try {
       repo = await adminJson<RepoStatus>(`/admin/repo/${action}`, 'POST');
-      if (action === 'pull') await invalidateAll();
+      if (action === 'pull') await refreshAll();
     } catch {
       await refreshRepo();
     } finally {
@@ -123,7 +123,7 @@
 
   async function logout() {
     await adminJson('/auth/logout', 'POST');
-    await invalidateAll();
+    await refreshAll();
     await goto(urls.admin.login());
   }
 </script>
@@ -134,16 +134,17 @@
 </svelte:head>
 
 {#snippet repoDetails(status: RepoStatus, inMenu: boolean)}
-  <span class="anchor" class:inline={inMenu}>
+  <span class={['anchor', { inline: inMenu }]}>
     <Popover
       bind:open={repoOpen}
       label="Repository status"
       class="repo-panel{inMenu ? ' repo-panel--inline' : ''}"
     >
       {#snippet trigger(props)}
-        <button {...props} class="repo repo-{status.state}"
-          ><span class="dl-visually-hidden">Repository:</span> {repoText}</button
-        >
+        <button {...props} class="repo repo-{status.state}">
+          <span class="dl-visually-hidden">Repository:</span>
+          {repoText}
+        </button>
       {/snippet}
       {#snippet children({ close })}
         <p class="repo-line">
@@ -184,9 +185,9 @@
             {#each status.load_errors as error, i (i)}<li>{error}</li>{/each}
           </ul>
         {/if}
-        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => close()}
-          >Close</button
-        >
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => close()}>
+          Close
+        </button>
       {/snippet}
     </Popover>
   </span>
@@ -201,7 +202,7 @@
       inline={inMenu}
       onPulled={async () => {
         await refreshRepo();
-        await invalidateAll();
+        await refreshAll();
       }}
     />
     {#if canPush}
@@ -209,16 +210,20 @@
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={repoBusy}
-        onclick={() => repoAction('push')}>push</button
+        onclick={() => repoAction('push')}
       >
+        push
+      </button>
     {/if}
     {#if repo.state !== 'disabled'}
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm"
         disabled={repoBusy}
-        onclick={() => repoAction('pull')}>pull</button
+        onclick={() => repoAction('pull')}
       >
+        pull
+      </button>
     {/if}
   {/if}
   <a href={urls.log()} class="muted">view site</a>
