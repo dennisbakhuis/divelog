@@ -1936,7 +1936,7 @@
             transform="translate({pin.x} {pin.y})"
             role={editable ? 'button' : 'img'}
             tabindex={editable ? 0 : undefined}
-            aria-label={pin.note || `Note ${i + 1}`}
+            aria-label={pin.note ? `${i + 1} ${pin.note}` : `Note ${i + 1}`}
             data-id={pin.id}
             onpointerdown={(e) => pinDown(e, pin)}
             onclick={(e) => {

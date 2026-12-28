@@ -1635,7 +1635,8 @@
 {#snippet json()}
   {#if showJson}
     <div class="json">
-      <textarea rows="10" bind:value={jsonText} spellcheck="false"></textarea>
+      <textarea rows="10" aria-label="The map as JSON" bind:value={jsonText} spellcheck="false"
+      ></textarea>
       {#if jsonError}<p class="error" role="alert">{jsonError}</p>{/if}
       <div class="json-actions">
         <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={applyJson}>
