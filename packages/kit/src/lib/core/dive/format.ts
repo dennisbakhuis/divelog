@@ -116,6 +116,27 @@ export function isProvenance(body: string | null | undefined): boolean {
   return /^from dive computer\b/i.test(text) && !text.includes('\n');
 }
 
+const PROVENANCE_END = /^([\s\S]*)\n\n(from dive computer\b[^\n]*)\s*$/i;
+
+/**
+ * The text of a dive apart from the line that says where the record came from. That line is
+ * the whole body of an imported dive, and stays the last paragraph once a story is written.
+ */
+export function splitProvenance(body: string | null | undefined): {
+  story: string;
+  provenance: string | null;
+} {
+  const text = body ?? '';
+  if (isProvenance(text)) return { story: '', provenance: text.trim() };
+  const match = PROVENANCE_END.exec(text);
+  return match ? { story: match[1], provenance: match[2] } : { story: text, provenance: null };
+}
+
+export function joinProvenance(story: string, provenance: string | null): string {
+  if (!provenance) return story;
+  return story.trim() ? `${story}\n\n${provenance}` : provenance;
+}
+
 const MONTHS_SHORT = [
   'Jan',
   'Feb',

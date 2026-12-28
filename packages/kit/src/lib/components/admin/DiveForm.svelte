@@ -76,6 +76,7 @@
   import CommonsSearch from './CommonsSearch.svelte';
   import SiteCreate from './SiteCreate.svelte';
   import BuddyNotesPanel from './BuddyNotesPanel.svelte';
+  import DiaryEditor from './DiaryEditor.svelte';
   import { legLabel } from '#lib/core/dive/sharing.js';
   import type { DiveMapAnnotation, MapEdgeRef } from '#lib/core/dive/sitemap.js';
   import { getDivelog } from '#lib/core/dive/context.js';
@@ -560,7 +561,24 @@
     if (setup && setupHasTemplate(setup) && !form.tanks.length && !form.suit) useSetup();
   }
 
-  // ── Story preview ──
+  // ── Diary ──
+
+  const diaryFacts = $derived({
+    site: sites.find((s) => s.id === form.site_id)?.name ?? null,
+    buddies: form.people_ids.flatMap((id) => people.find((p) => p.id === id)?.first_name ?? []),
+    duration: form.duration_min,
+    depth: form.max_depth_m,
+    water: form.water_temp_c,
+    visibility: form.visibility_m,
+  });
+
+  /** `#map` and `#story` in the address open their section; the browser does so only on a reload. */
+  onMount(() => {
+    const section = location.hash.slice(1);
+    if (section !== 'map' && section !== 'story') return;
+    open[section] = true;
+    void tick().then(() => document.getElementById(section)?.scrollIntoView?.({ block: 'start' }));
+  });
 
   let previewing = $state(false);
   let previewHtml = $state('');
@@ -1716,7 +1734,7 @@
     count={filledCount(form, 'story') || null}
     class="section"
   >
-    <div class="stack" data-section="story">
+    <div class="stack" id="story" data-section="story">
       <div class="grid">
         <Field label="Title" id={fieldId('title')} error={err('title')} class="wide">
           {#snippet children(c)}
@@ -1733,7 +1751,7 @@
           {#snippet children(c)}<input {...c} type="text" bind:value={form.course} />{/snippet}
         </Field>
       </div>
-      <Field label="Story (markdown)" id={fieldId('body_md')} error={err('body_md')}>
+      <Field label="Diary" id={fieldId('body_md')} error={err('body_md')}>
         {#snippet children(c)}
           {#if previewing}
             <div class="preview dl-prose" aria-live="polite">
@@ -1743,10 +1761,14 @@
                 {@html previewHtml}
               {/if}
             </div>
-            <textarea {...c} hidden rows="8" bind:value={form.body_md}></textarea>
-          {:else}
-            <textarea {...c} rows="8" bind:value={form.body_md}></textarea>
           {/if}
+          <DiaryEditor
+            bind:value={form.body_md}
+            control={c}
+            facts={diaryFacts}
+            profile={dive?.profile}
+            hidden={previewing}
+          />
         {/snippet}
         {#snippet extra()}
           <button

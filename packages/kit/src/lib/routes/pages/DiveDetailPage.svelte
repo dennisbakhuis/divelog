@@ -7,7 +7,7 @@
     formatLongDate,
     formatMonthYear,
     formatTime,
-    isProvenance,
+    splitProvenance,
     ordinal,
     pluralize,
   } from '#lib/core/dive/format.js';
@@ -76,12 +76,17 @@
   const maps = $derived(dive.attachments.filter((a) => a.kind === 'map'));
   const hasProfile = $derived(!!dive.profile && dive.profile.length > 1);
   let tab = $state<string>('story');
-  const provenance = $derived.by(() => {
-    if (!isProvenance(dive.body_md)) return null;
-    const text = dive.body_md.trim();
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  });
-  const story = $derived(provenance ? '' : dive.body_md);
+  const written = $derived(splitProvenance(dive.body_md));
+  const provenance = $derived(
+    written.provenance && written.provenance.charAt(0).toUpperCase() + written.provenance.slice(1),
+  );
+  const story = $derived(written.story);
+  /** The rendered story without its last paragraph when that is the line about the source. */
+  const storyHtml = $derived(
+    provenance
+      ? dive.body_html.replace(/<p>from dive computer\b(?:(?!<p>)[\s\S])*<\/p>\s*$/i, '')
+      : dive.body_html,
+  );
 
   const title = $derived(dive.title || dive.site?.name || `Dive #${dive.number}`);
   const titleIsSite = $derived(!!dive.site && title === dive.site.name);
@@ -245,6 +250,10 @@
             ...(noRoute
               ? [{ label: 'Mark route', href: urls.admin.dive(dive.number, 'map') }]
               : []),
+            {
+              label: story.trim() ? 'Edit diary' : 'Write diary',
+              href: urls.admin.dive(dive.number, 'story'),
+            },
             { label: '+ New dive', href: urls.admin.newDive() },
           ],
           note: noRoute ? 'no route yet' : null,
@@ -530,7 +539,7 @@
         {#snippet panel(id)}
           {#if id === 'story'}
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
-            <div class="dl-prose">{@html dive.body_html}</div>
+            <div class="dl-prose">{@html storyHtml}</div>
           {:else if id === 'original'}
             <blockquote class="original">{dive.notes_nl}</blockquote>
           {:else}

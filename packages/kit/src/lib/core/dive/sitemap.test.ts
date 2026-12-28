@@ -348,6 +348,7 @@ describe('dive annotations', () => {
     site_id: 'ressel',
     sort: 0,
     updated_at: '2026-09-12T10:00:00Z',
+    from_commons: false,
   });
 
   it('toggles route legs regardless of direction and measures them', () => {
@@ -562,6 +563,7 @@ describe('route highlights', () => {
       site_id: 's',
       sort: 0,
       updated_at: null,
+      from_commons: false,
     };
     return { map: out, ids: [a.id, b.id, c.id, d.id] };
   }
