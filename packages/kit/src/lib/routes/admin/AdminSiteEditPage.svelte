@@ -200,7 +200,7 @@
   }
   :global(.site-tabs) {
     position: sticky;
-    top: 0;
+    top: var(--dl-admin-bar-h, 0px);
     z-index: 3;
     background: var(--dl-color-bg);
   }
