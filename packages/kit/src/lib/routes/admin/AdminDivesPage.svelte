@@ -215,7 +215,9 @@
   <div class="empty dl-card">
     {#if filtered}
       <p>No dives match these filters.</p>
-      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dives()}>Clear the filters</a>
+      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dives()} onclick={() => (q = '')}>
+        Clear the filters
+      </a>
     {:else}
       <p>No dives logged yet.</p>
       <a class="dl-btn dl-btn-solid dl-btn-sm" href={urls.admin.newDive()}>Log your first dive</a>
