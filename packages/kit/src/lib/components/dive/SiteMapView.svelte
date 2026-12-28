@@ -2009,7 +2009,8 @@
                 dominant-baseline="central"
                 text-anchor="middle"
               >
-                {i + 1}
+                <!-- The space keeps number and note apart where they are read as one name. -->
+                {`${i + 1} `}
               </text>
               {#if pin.note}
                 {const note = $derived(nodeText(`p:${pin.id}`, pin, NOTE))}
