@@ -97,6 +97,14 @@ def match_dive(
         ]
         if near:
             return DiveMatch(min(near, key=lambda item: item[:2])[2], "start")
+    else:
+        alike = [
+            dive
+            for dive in by_number.values()
+            if dive.date == draft.date and _same_shape(draft, dive)
+        ]
+        if len(alike) == 1:
+            return DiveMatch(alike[0], "start")
     return DiveMatch(numbered, "number") if numbered is not None else None
 
 

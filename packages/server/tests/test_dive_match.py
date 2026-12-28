@@ -1,5 +1,6 @@
 """Which logged dive a dive of a Subsurface file is, and what the import does with a doubt."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,16 @@ def test_the_same_start_goes_before_the_same_number() -> None:
     found = match_dive(in_file(), {120: other}, [other])
     assert found is not None and found.dive is other and found.agrees == "number"
     assert match_dive(in_file(None), {120: other}, [other]) is None
+
+
+def test_a_dive_without_a_time_is_found_by_its_day_and_shape() -> None:
+    draft = replace(in_file(), time_in=None)
+    other_day = logged(120, START - timedelta(days=30))
+    imported = logged(121, time_in=None)
+    by_number = {120: other_day, 121: imported}
+    found = match_dive(draft, by_number, [other_day])
+    assert found is not None
+    assert (found.dive.number, found.agrees) == (121, "start")
 
 
 def test_parse_choices() -> None:
