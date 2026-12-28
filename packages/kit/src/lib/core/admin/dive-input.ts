@@ -751,15 +751,27 @@ export function validateEssentials(form: DiveInput): Record<string, string> {
  * A form saved in `localStorage` while it has unsaved changes: a closed tab, or a sign-in link
  * that opens in another one, does not lose it.
  */
-export type DiveBackup = { v: 1; savedAt: string; form: DiveInput; computerText: string };
+export type DiveBackup = {
+  v: 1;
+  savedAt: string;
+  form: DiveInput;
+  computerText: string;
+  /** The stored dive the changes started from, as `formSnapshot`; missing in older backups. */
+  base?: string;
+};
 
 /** The storage key of the backup of dive `number`, or of the new-dive form. */
 export function backupKey(number: number | null): string {
   return `dl-dive-backup:${number ?? 'new'}`;
 }
 
-export function serializeBackup(form: DiveInput, computerText: string, now = new Date()): string {
-  const backup: DiveBackup = { v: 1, savedAt: now.toISOString(), form, computerText };
+export function serializeBackup(
+  form: DiveInput,
+  computerText: string,
+  now = new Date(),
+  base?: string,
+): string {
+  const backup: DiveBackup = { v: 1, savedAt: now.toISOString(), form, computerText, base };
   return JSON.stringify(backup);
 }
 
@@ -777,6 +789,7 @@ export function parseBackup(raw: string | null | undefined): DiveBackup | null {
       savedAt: value.savedAt,
       form: { ...emptyDiveInput(form.number), ...form },
       computerText: typeof value.computerText === 'string' ? value.computerText : '',
+      ...(typeof value.base === 'string' ? { base: value.base } : {}),
     };
   } catch {
     return null;
@@ -810,9 +823,10 @@ export function writeBackup(
   form: DiveInput,
   computerText: string,
   storage: MaybeStorage = browserStorage(),
+  base?: string,
 ): void {
   try {
-    storage?.setItem(key, serializeBackup(form, computerText));
+    storage?.setItem(key, serializeBackup(form, computerText, new Date(), base));
   } catch {
     // storage full or blocked: the form simply has no backup
   }

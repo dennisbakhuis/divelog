@@ -6,7 +6,7 @@
     PHONE_QUERY,
     type FrameTool,
   } from '#lib/components/map/EditorFrame.svelte';
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import {
@@ -346,7 +346,14 @@
 
   async function finish() {
     if (!onSave) expanded = false;
-    else if (!(await onSave())) expanded = false;
+    else if (!(await onSave())) {
+      expanded = false;
+      // The page is back where it was; the field that is wrong may be elsewhere.
+      await tick();
+      const wrong = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+      wrong?.scrollIntoView?.({ block: 'center' });
+      wrong?.focus();
+    }
   }
 </script>
 
@@ -549,7 +556,7 @@
         value={value.note}
         maxlength="500"
         placeholder="e.g. turned on thirds at the T, 42 m"
-        oninput={(e) => onChange({ ...value!, note: e.currentTarget.value })}
+        oninput={(e) => step({ ...value!, note: e.currentTarget.value }, 'note')}
       />
     </label>
   {/if}

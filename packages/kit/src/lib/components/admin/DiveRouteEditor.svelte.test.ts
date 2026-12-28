@@ -161,6 +161,24 @@ describe('DiveRouteEditor on a site map', () => {
     ed.destroy();
   });
 
+  it('keeps the steps while "What happened" is written', () => {
+    const ed = editor([lake]);
+    tap(svgOf(ed.target), 0, 0);
+    const field = [...ed.target.querySelectorAll('label')]
+      .find((label) => label.textContent?.includes('What happened'))!
+      .querySelector('input')!;
+    field.value = 'Turned at the wreck';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    ed.button('Undo').click();
+    flushSync();
+    expect(ed.current()).toMatchObject({ note: '', path: [{}] });
+    ed.button('Undo').click();
+    flushSync();
+    expect(ed.current()?.path).toEqual([]);
+    ed.destroy();
+  });
+
   it('forgets the steps when the route was changed elsewhere', () => {
     const ed = editor([lake]);
     tap(svgOf(ed.target), 0, 0);

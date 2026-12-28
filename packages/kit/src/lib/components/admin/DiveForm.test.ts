@@ -542,6 +542,17 @@ describe('DiveForm on a new dive', () => {
     unmount(app);
   });
 
+  it('says so when the dive was saved elsewhere since the backup was made', async () => {
+    fakeFetch();
+    const dive = fakeDiveAdmin();
+    const mine = { ...emptyDiveInput(dive.number), title: 'On the phone' };
+    localStorage.setItem(backupKey(dive.number), serializeBackup(mine, '', new Date(), 'older'));
+    const { target, app } = render({ dive });
+    await settle();
+    expect(target.querySelector('.notice')?.textContent).toContain('saved elsewhere since then');
+    unmount(app);
+  });
+
   it('restores an unsaved backup with a notice, and can discard it', async () => {
     fakeFetch();
     const backup = { ...emptyDiveInput(8), title: 'Half typed', max_depth_m: 12 };

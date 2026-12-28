@@ -152,6 +152,12 @@
   let fieldErrors = $state<Record<string, string>>({});
   let savedAt = $state<Date | null>(null);
   let restoredAt = $state<string | null>(null);
+  /** The stored dive the changes in the form started from. */
+  let startedFrom = untrack(() => saved);
+  /** Restored changes started from an older version of the dive than the one stored now. */
+  let outdated = $state(false);
+  /** A new dive was sent and no answer came: it may be in the log all the same. */
+  let unanswered = false;
   let leaving = false;
 
   type Queued = { file: File; kind: Attachment['kind']; public: boolean };
@@ -624,6 +630,7 @@
 
   function markSaved(snapshot = formSnapshot(form, computerText)) {
     saved = snapshot;
+    startedFrom = snapshot;
     clearBackup(storageKey);
     restoredAt = null;
   }
@@ -631,7 +638,7 @@
   /** Keep what was typed but not saved in the session backup, at once. */
   function flushBackup(): boolean {
     if (leaving || formSnapshot(form, computerText) === saved) return false;
-    writeBackup(storageKey, form, computerText);
+    writeBackup(storageKey, form, computerText, undefined, startedFrom);
     return true;
   }
 
@@ -735,9 +742,12 @@
         error = 'The server did not accept some fields.';
         await showErrors(err.fieldErrors);
       } else {
+        if (!(err instanceof AdminApiError)) unanswered = !dive;
         error =
           err instanceof AdminApiError
-            ? err.message
+            ? unanswered && err.status === 409
+              ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
+              : err.message
             : 'No connection. Your changes are kept in this browser; try again later.';
         announce(`Save failed: ${error}`, { assertive: true });
       }
@@ -851,6 +861,8 @@
       form = backup.form;
       computerText = backup.computerText;
       restoredAt = backup.savedAt;
+      startedFrom = backup.base ?? saved;
+      outdated = !isNew && startedFrom !== saved;
     } else if (backup) clearBackup(storageKey);
   });
 
@@ -858,7 +870,10 @@
     const snapshot = formSnapshot(form, computerText);
     const key = storageKey;
     if (snapshot === saved) return;
-    const timer = setTimeout(() => writeBackup(key, form, computerText), 400);
+    const timer = setTimeout(
+      () => writeBackup(key, form, computerText, undefined, startedFrom),
+      400,
+    );
     return () => clearTimeout(timer);
   });
 
@@ -871,6 +886,7 @@
     computerText = initial.computer.join(', ');
     useAutoFlags(initialAuto);
     saved = formSnapshot(form, computerText);
+    startedFrom = saved;
     clearBackup(storageKey);
     restoredAt = null;
     announce('Restored changes discarded');
@@ -1045,6 +1061,7 @@
         dateStyle: 'medium',
         timeStyle: 'short',
       })} were restored.
+      {#if outdated}The dive was saved elsewhere since then; saving these replaces that.{/if}
     </span>
 
     <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={discardRestored}>
