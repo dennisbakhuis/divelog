@@ -378,8 +378,18 @@
     });
   });
 
-  /** Typing in a derived field takes it over; emptying it hands it back to the derivation. */
-  function takeOver(e: Event & { currentTarget: HTMLInputElement }): boolean {
+  // A draft that is only opened is not changed: what it derives at once belongs to it.
+  untrack(() => {
+    if (isNew) return;
+    if (durationAuto && derivedDuration !== null) form.duration_min = derivedDuration;
+    if (intervalAuto && derivedInterval !== null) form.surface_interval = derivedInterval;
+    if (waterAuto && derivedWater !== null) form.water_temp_c = derivedWater;
+    if (tripAuto && derivedTrip !== null) form.trip_id = derivedTrip;
+    saved = formSnapshot(form, computerText);
+  });
+
+  /** A derived field that is left empty follows its derivation again. */
+  function leftEmpty(e: Event & { currentTarget: HTMLInputElement }): boolean {
     return e.currentTarget.value.trim() === '';
   }
 
@@ -574,7 +584,8 @@
 
   /** `#map` and `#story` in the address open their section; the browser does so only on a reload. */
   onMount(() => {
-    const section = location.hash.slice(1);
+    // `location` still names the page before this one when the form is reached by a link.
+    const section = (page.url.hash || location.hash).slice(1);
     if (section !== 'map' && section !== 'story') return;
     open[section] = true;
     void tick().then(() => document.getElementById(section)?.scrollIntoView?.({ block: 'start' }));
@@ -1108,7 +1119,8 @@
             step="1"
             inputmode="numeric"
             bind:value={form.duration_min}
-            oninput={(e) => (durationAuto = takeOver(e))}
+            oninputcapture={() => (durationAuto = false)}
+            onchange={(e) => (durationAuto = leftEmpty(e))}
           />
         {/snippet}
         {#snippet extra()}
@@ -1535,8 +1547,11 @@
               type="text"
               autocomplete="off"
               bind:value={form.surface_interval}
-              oninput={(e) => (intervalAuto = takeOver(e))}
-              onchange={() => (form.surface_interval = normalizeInterval(form.surface_interval))}
+              oninputcapture={() => (intervalAuto = false)}
+              onchange={(e) => {
+                intervalAuto = leftEmpty(e);
+                form.surface_interval = normalizeInterval(form.surface_interval);
+              }}
             />
           {/snippet}
           {#snippet extra()}
@@ -1595,7 +1610,8 @@
             type="number"
             step="0.5"
             bind:value={form.water_temp_c}
-            oninput={(e) => (waterAuto = takeOver(e))}
+            oninputcapture={() => (waterAuto = false)}
+            onchange={(e) => (waterAuto = leftEmpty(e))}
           />
         {/snippet}
       </Field>

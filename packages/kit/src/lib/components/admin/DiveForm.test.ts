@@ -648,6 +648,45 @@ describe('DiveForm derivations', () => {
     unmount(app);
   });
 
+  it('calls a draft that is only opened unchanged, with what it derives filled in', async () => {
+    fakeFetch();
+    const dive = fakeDiveAdmin({
+      visibility: 'draft',
+      site_id: 'mex-tortuga',
+      surface_interval: null,
+      water_temp_c: null,
+      time_in: '10:05',
+    });
+    const { target, app } = render({ dive, sites: [tortuga()], template: atTortuga(25.5) });
+    await settle();
+    expect(control(target, 'Surface interval')!.value).not.toBe('');
+    expect(target.querySelector('.save-bar .unsaved')).toBeNull();
+    unmount(app);
+  });
+
+  it('lets a derived duration be typed over, key by key, and derives again when left empty', async () => {
+    fakeFetch();
+    const { target, app } = render({ dive: null, prefill: { date: '2026-02-08' } });
+    type(control(target, 'Time in')!, '10:00');
+    type(control(target, 'Time out')!, '10:40');
+    const duration = control(target, 'Duration (min)')! as HTMLInputElement;
+    expect(duration.value).toBe('40');
+    for (const text of ['', '5', '55']) {
+      duration.value = text;
+      // As in a browser: what is waiting runs between the listeners of one event.
+      duration.addEventListener('input', () => flushSync(), { once: true });
+      duration.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      expect(duration.value).toBe(text);
+    }
+    duration.value = '';
+    duration.dispatchEvent(new Event('input', { bubbles: true }));
+    duration.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(duration.value).toBe('40');
+    unmount(app);
+  });
+
   it('keeps the values of a restored backup instead of deriving over them', async () => {
     fakeFetch();
     const backup = {
