@@ -1,15 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
-  import { resumeNavigation } from '#lib/components/dive/follow.js';
-  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { afterNavigate, goto, refreshAll } from '$app/navigation';
+  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { clearMapDraft, readMapDraft, writeMapDraft } from '#lib/core/admin/map-draft.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import SiteMapEditor, { type UnderlayOption } from '#lib/components/map/SiteMapEditor.svelte';
-  import type { MapRef, Site } from '#lib/core/dive/types.js';
+  import type { Attachment, MapRef, Site } from '#lib/core/dive/types.js';
   import {
     defaultTitle,
     emptySiteMap,
     mapSummary,
+    normalizeSiteMap,
     seedDraft,
     siteOrigin,
     type MapKind,
@@ -22,18 +23,18 @@
   import { announce } from '#lib/core/ui/announce.js';
   import ChangeList from '#lib/components/shell/ChangeList.svelte';
 
-  let {
-    site,
-    unsavedWork = $bindable(false),
-
-    /** Mirrors whether a map holds unsaved work, so the workspace can ask before a tab switch. */
-  }: { site: Site; unsavedWork?: boolean } = $props();
+  let { site }: { site: Site } = $props();
 
   const drawn = $derived(
     site.maps.flatMap((m: MapRef) => (m.collection === 'drawn' && m.drawn ? [m.drawn] : [])),
   );
   const origin = $derived(siteOrigin(site));
   const underlays = $derived.by((): UnderlayOption[] => {
+    const known = pictures();
+    return [...known, ...added.filter((a) => !known.some((k) => k.ref === a.ref))];
+  });
+
+  function pictures(): UnderlayOption[] {
     const all = [...site.maps, ...(site.private?.reference_maps ?? [])];
     const fromMaps = all
       .filter((m) => m.collection !== 'drawn' && m.url)
@@ -51,7 +52,7 @@
         public: a.public,
       }));
     return [...fromMaps, ...uploads];
-  });
+  }
 
   /** Id of the stored map in the editor, or `NEW` for a draft that has never been saved. */
   const NEW = '';
@@ -65,6 +66,15 @@
   let lastSaved = $state<SiteMapOut | null>(null);
   /** True while the open draft is a blank map nobody has drawn on: nothing to lose yet. */
   let blank = $state(false);
+  /** The open map as it is stored, to tell a change from a change taken back. */
+  let base = '';
+  /** On a phone: whether the drawing fills the screen. */
+  let expanded = $state(false);
+  let failure = $state('');
+  /** Unsaved work of an earlier visit that was put back. */
+  let restored = $state<{ at: number; newer: boolean } | null>(null);
+  /** Pictures added while drawing, until the page has them itself. */
+  let added = $state<UnderlayOption[]>([]);
 
   const isNew = $derived(openId === NEW);
 
@@ -91,8 +101,48 @@
   /** A new draft holds unsaved work from the start (it exists nowhere else), unless blank. */
   const unsaved = $derived(dirty || (isNew && !blank));
 
-  $effect(() => {
-    if (unsavedWork !== unsaved) unsavedWork = unsaved;
+  // ── Unsaved work stays in this browser ──
+
+  let keepTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function keep() {
+    clearTimeout(keepTimer);
+    if (!unsaved || !draft || openId === null) return;
+    writeMapDraft(site.id, {
+      id: openId,
+      revision: shownMap?.revision ?? 0,
+      map: draft,
+      note,
+    });
+  }
+
+  function keepSoon() {
+    clearTimeout(keepTimer);
+    keepTimer = setTimeout(keep, 300);
+  }
+
+  function forget() {
+    clearTimeout(keepTimer);
+    clearMapDraft(site.id);
+  }
+
+  onMount(() => {
+    const kept = readMapDraft(site.id);
+    const stored = kept?.id ? drawn.find((m) => m.id === kept.id) : undefined;
+    if (kept && (!kept.id || stored)) {
+      show(kept.id, kept.map, true, false);
+      if (stored) base = JSON.stringify(normalizeSiteMap(stored));
+      note = kept.note;
+      restored = { at: kept.savedAt, newer: !!stored && stored.revision > kept.revision };
+    }
+    const hide = () => document.visibilityState === 'hidden' && keep();
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', keep);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', keep);
+      keep();
+    };
   });
 
   async function mayDiscard(): Promise<boolean> {
@@ -104,13 +154,20 @@
     });
   }
 
-  function show(id: string | null, map: SiteMap | null, changed: boolean) {
+  function show(id: string | null, map: SiteMap | null, changed: boolean, draw = true) {
+    if (id === null || draw) forget();
     openId = id;
     draft = map;
     dirty = changed;
     blank = false;
     note = '';
     lastSaved = null;
+    failure = '';
+    restored = null;
+    // Work that was never stored has nothing to go back to.
+    base = map && !changed ? JSON.stringify(normalizeSiteMap(map)) : '';
+    if (changed && draw) keepSoon();
+    expanded = draw && map !== null;
     editorKey += 1;
   }
 
@@ -215,9 +272,33 @@
     }
   }
 
+  /** Add a picture to the site, seen by the owner only, to trace over. */
+  async function addPicture(file: File): Promise<UnderlayOption | null> {
+    failure = '';
+    try {
+      const attachment = await adminUpload<Attachment>(
+        `/admin/sites/${encodeURIComponent(site.id)}/attachments`,
+        file,
+        { kind: 'map', public: 'false' },
+      );
+      const option = {
+        ref: `upload:${attachment.id}`,
+        label: attachment.caption || attachment.original_name || 'map',
+        href: attachment.variants.w1600 ?? attachment.url,
+        public: attachment.public,
+      };
+      added = [...added, option];
+      return option;
+    } catch (err) {
+      failure = err instanceof AdminApiError ? err.message : 'Could not upload the picture';
+      return null;
+    }
+  }
+
   async function save() {
     if (!draft || openId === null) return;
     saving = true;
+    failure = '';
     try {
       if (isNew) {
         const created = await adminJson<SiteMapOut>(
@@ -242,12 +323,19 @@
       }
       dirty = false;
       note = '';
+      restored = null;
+      base = JSON.stringify(draft);
+      forget();
       await refreshAll();
     } catch (err) {
-      toast.show({
-        kind: 'error',
-        message: err instanceof AdminApiError ? err.message : 'Could not save the map',
-      });
+      keep();
+      failure =
+        err instanceof AdminApiError && err.status === 401
+          ? 'You are signed out. Your drawing is kept in this browser: sign in and open this page again.'
+          : err instanceof AdminApiError
+            ? err.message
+            : 'No connection. Your drawing is kept in this browser; try again later.';
+      toast.show({ kind: 'error', message: failure });
     } finally {
       saving = false;
     }
@@ -316,35 +404,7 @@
     e.preventDefault();
     if ((unsaved || isNew) && !saving) save();
   }
-
-  function beforeUnload(e: BeforeUnloadEvent) {
-    if (unsaved && !leaving) e.preventDefault();
-  }
-
-  let leaving = false;
-
-  beforeNavigate((nav) => {
-    if (nav.shallow && nav.type === 'goto') return;
-    if (!unsaved || leaving || nav.type === 'leave') return;
-    nav.cancel();
-    const to = nav.to?.url;
-    confirmDialog({
-      title: 'Leave the map editor with unsaved changes?',
-      confirmLabel: 'Leave',
-      cancelLabel: 'Stay',
-    }).then(async (ok) => {
-      if (!ok || !to) return;
-      leaving = true;
-      try {
-        await resumeNavigation(nav, to);
-      } finally {
-        leaving = nav.willUnload;
-      }
-    });
-  });
 </script>
-
-<svelte:window onbeforeunload={beforeUnload} />
 
 <section class="editor-page">
   <div class="head">
@@ -472,15 +532,39 @@
   {/if}
 
   {#if draft && openId !== null}
+    {#if restored}
+      <div class="restored" role="status">
+        <p>
+          Your unsaved drawing from {new Date(restored.at).toLocaleString([], {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          })} is back.
+          {#if restored.newer}The map was saved elsewhere since then; saving this one replaces it.{/if}
+        </p>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
+          Discard it
+        </button>
+      </div>
+    {/if}
     <div class="editor dl-card">
       {#key editorKey}
         <SiteMapEditor
           value={draft}
           {underlays}
+          fresh={isNew}
+          bind:expanded
+          status={saving ? 'Saving…' : isNew ? 'New, not saved' : dirty ? 'Not saved yet' : 'Saved'}
+          message={failure}
+          canSave={unsaved}
+          {saving}
+          onsave={save}
+          onAddPicture={addPicture}
           onChange={(m) => {
             draft = m;
-            dirty = true;
-            blank = false;
+            dirty = JSON.stringify(m) !== base;
+            blank = isNew && !dirty;
+            if (unsaved) keepSoon();
+            else forget();
           }}
         />
       {/key}
@@ -499,6 +583,7 @@
               : 'What changed, e.g. Added the second sump'}
             maxlength="200"
             bind:value={note}
+            oninput={keepSoon}
             onkeydown={noteKeydown}
           />
           <button
@@ -522,6 +607,20 @@
 </section>
 
 <style>
+  .restored {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--dl-color-accent2);
+    border-radius: var(--dl-radius);
+  }
+  .restored p {
+    margin: 0;
+  }
   .head {
     display: flex;
     justify-content: space-between;

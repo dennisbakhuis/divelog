@@ -23,6 +23,7 @@
   } from '#lib/core/dive/sitemap.js';
   import {
     IDENTITY,
+    apply as applyView,
     angleOf,
     fitView,
     invert,
@@ -100,6 +101,9 @@
     onNodeMove,
     onLinePointMove,
     onAreaPointMove,
+    onPinMove,
+    steady = false,
+    opening = null,
     underlayHref = null,
     showUnderlay = false,
     locator = null,
@@ -139,6 +143,14 @@
     onNodeMove?: (id: string, x: number, y: number, done: boolean) => void;
     onLinePointMove?: (id: string, index: number, x: number, y: number, done: boolean) => void;
     onAreaPointMove?: (id: string, index: number, x: number, y: number, done: boolean) => void;
+    onPinMove?: (id: string, x: number, y: number, done: boolean) => void;
+    /**
+     * Keep the scale and the place of the drawing while it changes or the frame gets lower (a
+     * keyboard, a strip of fields), instead of fitting it again; for editing.
+     */
+    steady?: boolean;
+    /** With `steady`: the part of the map to open on; "Reset view" shows all of it. */
+    opening?: { minX: number; minY: number; maxX: number; maxY: number } | null;
     /** A rendered locator basemap under everything, placed at the map's origin; editing only. */
     locator?: TraceImage | null;
     /** Drags move the underlay instead of panning or editing; a handle turns it. */
@@ -176,9 +188,51 @@
   let fullscreen = $state(false);
   let canFullscreen = $state(false);
   const extent = $derived(mapBounds(map, 0));
-  const box = $derived(
+  const fitted = $derived(
     mapBounds(map, Math.max(10, Math.min(30, (extent.maxX - extent.minX) * 0.12))),
   );
+  // A steady view: its top left corner and metres per pixel, set once per frame width.
+  let held = $state.raw<{ minX: number; minY: number; scale: number; width: number } | null>(null);
+  const box = $derived(
+    steady && held && clientHeight > 0
+      ? {
+          minX: held.minX,
+          minY: held.minY,
+          maxX: held.minX + clientWidth * held.scale,
+          maxY: held.minY + clientHeight * held.scale,
+        }
+      : fitted,
+  );
+  function hold() {
+    const w = fitted.maxX - fitted.minX;
+    const h = fitted.maxY - fitted.minY;
+    const scale = Math.max(w / clientWidth, h / clientHeight);
+    held = {
+      minX: fitted.minX - (clientWidth * scale - w) / 2,
+      minY: fitted.minY - (clientHeight * scale - h) / 2,
+      scale,
+      width: clientWidth,
+    };
+  }
+  $effect(() => {
+    if (!steady || clientWidth <= 0 || clientHeight <= 0) return;
+    if (untrack(() => held?.width === clientWidth)) return;
+    untrack(() => {
+      hold();
+      user = opening ? fitView(box, opening) : IDENTITY;
+    });
+  });
+  // The frame got lower: what is selected stays in sight.
+  $effect(() => {
+    if (!steady || clientHeight <= 0) return;
+    untrack(() => {
+      const id = selection?.node;
+      const at = id
+        ? map.nodes.find((n) => n.id === id)
+        : pins.find((p) => p.id === selection?.pin);
+      if (at && held) show(at);
+    });
+  });
   const width = $derived(box.maxX - box.minX);
   const height = $derived(box.maxY - box.minY);
   /**
@@ -297,7 +351,14 @@
     return { x: p.x, y: p.y };
   }
 
+  /** What zooming and turning keep in place: the selected station when in sight, else the middle. */
   function centre(): Point {
+    const id = steady ? selection?.node : undefined;
+    const chosen = id ? map.nodes.find((n) => n.id === id) : undefined;
+    if (chosen) {
+      const p = applyView(view, chosen);
+      if (p.x > box.minX && p.x < box.maxX && p.y > box.minY && p.y < box.maxY) return p;
+    }
     return { x: box.minX + width / 2, y: box.minY + height / 2 };
   }
 
@@ -311,7 +372,35 @@
     setView(rotateAt(view, centre(), degrees));
   }
   export function resetView() {
+    if (steady && clientWidth > 0 && clientHeight > 0) hold();
     user = IDENTITY;
+  }
+
+  /** Pan just far enough that a place of the map is clear of the edges. */
+  function show(at: MapPoint) {
+    const p = applyView(view, at);
+    const margin = 36 * hk;
+    const dx = Math.max(0, box.minX + margin - p.x) - Math.max(0, p.x - (box.maxX - margin));
+    const dy = Math.max(0, box.minY + margin - p.y) - Math.max(0, p.y - (box.maxY - margin));
+    if (dx || dy) setView(pan(view, dx, dy));
+  }
+
+  /** The part of the map in view, in map units. */
+  export function visibleBounds() {
+    return visible;
+  }
+
+  /** Bring a place of the map to the middle, with `span` metres across. */
+  export function focusOn(at: MapPoint, span: number) {
+    const half = span / 2;
+    setView(
+      fitView(box, {
+        minX: at.x - half,
+        minY: at.y - half,
+        maxX: at.x + half,
+        maxY: at.y + half,
+      }),
+    );
   }
 
   $effect(() => {
@@ -420,6 +509,10 @@
       pointMove(e);
       return;
     }
+    if (pinDrag) {
+      pinMove(e, false);
+      return;
+    }
     const previous = pointers[e.pointerId];
     if (!previous) return;
     const next = toView(e.clientX, e.clientY);
@@ -456,6 +549,7 @@
     if (underlayDrag) underlayUp(e);
     if (drag) nodeUp(e);
     if (pointDrag) pointUp(e);
+    if (pinDrag) pinMove(e, true);
     const tapped =
       e.type === 'pointerup' &&
       !!panning &&
@@ -547,6 +641,7 @@
   type Drag = { moved: boolean; pointerId: number; start: Point; slop: number };
   let drag: (Drag & { id: string }) | null = null;
   let pointDrag: (Drag & { id: string; index: number; shape: 'line' | 'area' }) | null = null;
+  let pinDrag: (Drag & { id: string; dx: number; dy: number }) | null = null;
   let underlayDrag: (Drag & { from: Point }) | null = null;
   let rotating: { pointerId: number; centre: Point } | null = null;
 
@@ -576,8 +671,28 @@
     }
   }
 
-  function nodeDown(e: PointerEvent, node: MapNode) {
+  /** How far from its centre a finger still picks a station, in pixels. */
+  const REACH = 22;
+
+  /** Where stations are closer together than a finger is wide, the nearest one is meant. */
+  function nearestNode(e: PointerEvent, pressed: MapNode): MapNode {
+    const at = toMap(e);
+    let best = pressed;
+    let least = Math.hypot(pressed.x - at.x, pressed.y - at.y);
+    for (const node of map.nodes) {
+      const far = Math.hypot(node.x - at.x, node.y - at.y);
+      if (far < least) {
+        best = node;
+        least = far;
+      }
+    }
+    return best;
+  }
+
+  function nodeDown(e: PointerEvent, pressed: MapNode) {
     if (!editable || alignUnderlay || !(onNodeMove || onNodeClick)) return;
+    const touch = e.pointerType === 'touch';
+    const node = touch ? nearestNode(e, pressed) : pressed;
     const press = {
       id: node.id,
       moved: false,
@@ -585,13 +700,49 @@
       start: { x: e.clientX, y: e.clientY },
       slop: slopOf(e),
     };
-    if (!onNodeMove) {
+    // A finger moves only the station it selected before, so a pan that happens to start on a
+    // station never changes the map.
+    if (!onNodeMove || (touch && selection?.node !== node.id)) {
       nodeTap = press;
       return;
     }
     e.stopPropagation();
     if (e.button === 0) e.preventDefault();
     drag = press;
+  }
+
+  function pinDown(e: PointerEvent, pin: DiveMapPin) {
+    if (!editable || !onPinMove || e.button !== 0) return;
+    if (e.pointerType === 'touch' && selection?.pin !== pin.id) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const at = toMap(e);
+    pinDrag = {
+      id: pin.id,
+      moved: false,
+      pointerId: e.pointerId,
+      start: { x: e.clientX, y: e.clientY },
+      slop: slopOf(e),
+      dx: pin.x - at.x,
+      dy: pin.y - at.y,
+    };
+  }
+
+  /** Follow a pin, held where it was taken: its tip is what counts, not the finger. */
+  function pinMove(e: PointerEvent, done: boolean) {
+    if (!pinDrag || e.pointerId !== pinDrag.pointerId) return;
+    if (stillAClick(pinDrag, e)) {
+      if (done) pinDrag = null;
+      return;
+    }
+    if (!pinDrag.moved) capture(e);
+    pinDrag.moved = true;
+    const { id, dx, dy } = pinDrag;
+    const at = toMap(e);
+    onPinMove?.(id, at.x + dx, at.y + dy, done);
+    if (!done) return;
+    pinDrag = null;
+    panned = true;
   }
 
   function nodeMove(e: PointerEvent) {
@@ -736,6 +887,7 @@
         drag = null;
         nodeTap = null;
         pointDrag = null;
+        pinDrag = null;
         underlayDrag = null;
         panning = null;
         panned = true;
@@ -1357,6 +1509,11 @@
             class={[`area ${area.kind ?? ''}`, { selected: selection?.area === area.id }]}
             data-hit="area"
             data-id={area.id}
+            aria-label={editable
+              ? [area.label || `area, ${area.kind}`, depthLabel(area.depth)]
+                  .filter(Boolean)
+                  .join(', ')
+              : undefined}
             role={editable ? 'button' : undefined}
             tabindex={editable ? 0 : undefined}
             onclick={(e) => {
@@ -1393,16 +1550,16 @@
             {/if}
             {#if editable && selection?.area === area.id}
               {#each area.points as p, i (i)}
-                <circle
+                <g
                   class="vertex"
                   role="button"
                   tabindex="-1"
                   aria-label="Corner {i + 1} of {area.label || area.kind}"
-                  cx={p.x}
-                  cy={p.y}
-                  r={4.5 * k}
                   onpointerdown={(e) => pointDown(e, area, i, 'area')}
-                />
+                >
+                  <circle class="hit" cx={p.x} cy={p.y} r={(coarse ? 18 : 6) * k} />
+                  <circle class="handle" cx={p.x} cy={p.y} r={(coarse ? 7 : 4.5) * k} />
+                </g>
               {/each}
             {/if}
           </g>
@@ -1423,6 +1580,9 @@
             class={[`line ${line.kind ?? ''}`, { selected: selection?.line === line.id }]}
             data-hit="line"
             data-id={line.id}
+            aria-label={editable
+              ? [line.label || line.kind, depthLabel(line.depth)].filter(Boolean).join(', ')
+              : undefined}
             role={editable ? 'button' : undefined}
             tabindex={editable ? 0 : undefined}
             onclick={(e) => {
@@ -1472,16 +1632,16 @@
             {/if}
             {#if editable && selection?.line === line.id}
               {#each line.points as p, i (i)}
-                <circle
+                <g
                   class="vertex"
                   role="button"
                   tabindex="-1"
                   aria-label="Point {i + 1} of {line.label || line.kind}"
-                  cx={p.x}
-                  cy={p.y}
-                  r={4.5 * k}
                   onpointerdown={(e) => pointDown(e, line, i)}
-                />
+                >
+                  <circle class="hit" cx={p.x} cy={p.y} r={(coarse ? 18 : 6) * k} />
+                  <circle class="handle" cx={p.x} cy={p.y} r={(coarse ? 7 : 4.5) * k} />
+                </g>
               {/each}
             {/if}
           </g>
@@ -1502,6 +1662,7 @@
               ]}
               data-hit="edge"
               data-id="{edge.from}|{edge.to}"
+              aria-label={editable ? `line from ${edge.from} to ${edge.to}` : undefined}
               role={editable ? 'button' : undefined}
               tabindex={editable ? 0 : undefined}
               onclick={(e) => {
@@ -1593,7 +1754,7 @@
               }
             }}
           >
-            <circle class="hit" r={(coarse ? 18 : 14) * k} />
+            <circle class="hit" r={(coarse ? REACH : 14) * k} />
             {#if turn === node.id}
               <circle class="turn-ring" r={13 * k} />
             {/if}
@@ -1683,10 +1844,13 @@
             role={editable ? 'button' : 'img'}
             tabindex={editable ? 0 : undefined}
             aria-label={pin.note || `Note ${i + 1}`}
+            data-id={pin.id}
+            onpointerdown={(e) => pinDown(e, pin)}
             onclick={(e) => {
               if (!editable) return;
               e.stopPropagation();
-              onPinClick?.(pin);
+              if (panned) panned = false;
+              else onPinClick?.(pin);
             }}
             onkeydown={(e) => {
               if (editable && (e.key === 'Enter' || e.key === ' ')) {
@@ -1696,6 +1860,9 @@
             }}
           >
             <g class="upright" transform="rotate({-rotation})">
+              {#if editable}
+                <circle class="hit" cy={-12 * k} r={(coarse ? REACH : 12) * k} />
+              {/if}
               <path
                 class="pin-shape"
                 d="M0 0 L{-7.5 * k} {-14 * k} A{9 * k} {9 * k} 0 1 1 {7.5 * k} {-14 * k} Z"
@@ -2150,11 +2317,20 @@
     fill: var(--map-ink);
   }
   .vertex {
+    cursor: grab;
+  }
+  .vertex .hit {
+    fill: transparent;
+    stroke: none;
+  }
+  .vertex .handle {
     fill: var(--map-bg);
     stroke: var(--dl-color-accent2);
     stroke-width: 2px;
     vector-effect: non-scaling-stroke;
-    cursor: grab;
+  }
+  .pin .hit {
+    fill: transparent;
   }
   .passage {
     stroke: color-mix(in srgb, var(--map-line) 50%, transparent);

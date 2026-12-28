@@ -1,7 +1,13 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
-  import Dialog from '#lib/components/ui/Dialog.svelte';
+  import EditorFrame, {
+    FRAME_ICONS,
+    PHONE_QUERY,
+    type FrameTool,
+  } from '#lib/components/map/EditorFrame.svelte';
+  import { flushSync, untrack } from 'svelte';
+  import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import {
     addPin,
@@ -10,9 +16,14 @@
     emptyAnnotation,
     extendRoute,
     extendRouteAlong,
+    edgeLength,
+    mapBounds,
     findNode,
     pathLength,
+    movePin,
     removePin,
+    routeStart,
+    shortenRoute,
     routeEnd,
     routeKeys,
     updatePin,
@@ -26,17 +37,20 @@
     maps,
     value: given,
     onChange,
+    unsaved = false,
+    saving = false,
+    onSave,
   }: {
     /** The site's drawn maps. */
     maps: SiteMapOut[];
     value: DiveMapAnnotation | null;
     onChange: (annotation: DiveMapAnnotation | null) => void;
+    /** Whether the dive has changes that are not saved. */
+    unsaved?: boolean;
+    saving?: boolean;
+    /** Save the dive from the full-screen drawing; false when it could not. */
+    onSave?: () => Promise<boolean>;
   } = $props();
-
-  /** Screens this narrow edit the route full screen; the page shows a preview. */
-  const NARROW_QUERY = '(max-width: 700px)';
-  /** How many steps Back can take back. */
-  const HISTORY = 100;
 
   const mapsKey = $derived(maps.map((m) => m.id).join(' '));
   // The maps "— none —" was chosen for: a single map is not picked again by itself.
@@ -47,17 +61,18 @@
   );
 
   type Tool = 'route' | 'turn' | 'pin';
+  /** The next tap says where the route ends. */
+  let shortening = $state(false);
   let tool = $state<Tool>('route');
 
   let selectedPin = $state<string | null>(null);
   let expanded = $state(false);
   let narrow = $state(false);
   let coarse = $state(false);
-  let bigMap = $state<ReturnType<typeof SiteMapView>>();
 
   $effect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const narrowQuery = window.matchMedia(NARROW_QUERY);
+    const narrowQuery = window.matchMedia(PHONE_QUERY);
     const coarseQuery = window.matchMedia('(pointer: coarse)');
     narrow = narrowQuery.matches;
     coarse = coarseQuery.matches;
@@ -96,22 +111,24 @@
     { value: 'pin', label: 'Note pin', hint: `${Tap} anywhere to drop a numbered note` },
   ]);
 
-  type RouteFields = Pick<DiveMapAnnotation, 'route' | 'turn' | 'path' | 'turn_at'>;
-  // What the route looked like before each step, and right after it, so Back knows the
-  // annotation was not changed elsewhere (a re-pin, another map) in the meantime.
-  let history = $state.raw<{ before: RouteFields; after: RouteFields }[]>([]);
-
-  function routeOf(a: RouteFields): RouteFields {
-    return { route: a.route, turn: a.turn, path: a.path, turn_at: a.turn_at };
-  }
-
-  function sameRoute(a: RouteFields, b: RouteFields): boolean {
-    return JSON.stringify(routeOf(a)) === JSON.stringify(routeOf(b));
-  }
-
-  const canBack = $derived(
-    !!value && history.length > 0 && sameRoute(history[history.length - 1].after, value),
+  // Every change is a step: the route, the turn, the pins and their notes. The steps hold only
+  // while the annotation is the one this editor made last (not a re-pin, not another map).
+  let steps = $state.raw(noSteps<DiveMapAnnotation>());
+  let made = $state('');
+  const ours = $derived(
+    !!value && steps.past.length + steps.future.length > 0 && same(value, made),
   );
+  const canUndo = $derived(ours && steps.past.length > 0);
+  const canRedo = $derived(ours && steps.future.length > 0);
+
+  function same(a: DiveMapAnnotation, json: string): boolean {
+    return JSON.stringify(a) === json;
+  }
+
+  function give(next: DiveMapAnnotation) {
+    made = JSON.stringify(next);
+    onChange(next);
+  }
 
   const end = $derived(value && map ? routeEnd(map, value) : null);
   const endLabel = $derived.by(() => {
@@ -126,12 +143,11 @@
   });
   const points = $derived(value?.path.length ?? 0);
 
-  /** Hand on a change to the route, remembering the route before it for Back. */
-  function step(next: DiveMapAnnotation) {
-    if (!value || sameRoute(next, value)) return;
-    const kept = canBack ? history : [];
-    history = [...kept, { before: routeOf(value), after: routeOf(next) }].slice(-HISTORY);
-    onChange(next);
+  /** Hand on a change as one undo step; typing on in one note (`tag`) stays one step. */
+  function step(next: DiveMapAnnotation, tag: string | null = null) {
+    if (!value || same(next, JSON.stringify(value))) return;
+    steps = record(ours ? steps : noSteps<DiveMapAnnotation>(), $state.snapshot(value), tag);
+    give(next);
   }
 
   function addPoint(x: number, y: number) {
@@ -140,11 +156,20 @@
     step({ ...value, path: [...value.path, point] });
   }
 
-  function back() {
-    if (!value || !canBack) return;
-    const last = history[history.length - 1];
-    history = history.slice(0, -1);
-    onChange({ ...value, ...last.before });
+  function undo() {
+    const back = value && canUndo ? undoStep(steps, $state.snapshot(value)) : null;
+    if (!back) return;
+    steps = back.steps;
+    give(back.value);
+    if (!back.value.pins.some((p) => p.id === selectedPin)) selectedPin = null;
+  }
+
+  function redo() {
+    const again = value && canRedo ? redoStep(steps, $state.snapshot(value)) : null;
+    if (!again) return;
+    steps = again.steps;
+    give(again.value);
+    if (!again.value.pins.some((p) => p.id === selectedPin)) selectedPin = null;
   }
 
   function turnHere() {
@@ -175,23 +200,42 @@
     value && selectedPin ? value.pins.find((p) => p.id === selectedPin) : undefined,
   );
 
+  /** What was drawn on a map before another one was chosen, so changing your mind loses nothing. */
+  const drawnOn: Record<string, DiveMapAnnotation> = {};
+
   function choose(id: string) {
     const target = maps.find((m) => m.id === id);
+    if (value) drawnOn[value.map_id] = $state.snapshot(value);
     dismissedFor = target ? null : mapsKey;
-    onChange(target ? emptyAnnotation(target) : null);
+    onChange(target ? (drawnOn[target.id] ?? emptyAnnotation(target)) : null);
     selectedPin = null;
-    history = [];
-    if (target && narrow) expanded = true;
-    if (!target) expanded = false;
+    shortening = false;
+    expanded = !!target && (narrow || expanded);
+  }
+
+  function setTool(next: string) {
+    tool = next as Tool;
+    shortening = false;
+    selectedPin = null;
+  }
+
+  /** The route ends where the tap was: at a station, or at the nearest point of a track. */
+  function endAt(at: string | number | null) {
+    if (value && at !== null) step(shortenRoute(value, at));
+    shortening = false;
   }
 
   function onEdgeClick(edge: MapEdge) {
-    if (!value || !map || tool !== 'route' || free) return;
+    if (!value || !map || tool !== 'route' || free || shortening) return;
     step(extendRouteAlong(map, value, edge));
   }
 
   function onNodeClick(id: string) {
     if (!value || !map) return;
+    if (shortening && !free) {
+      endAt(id);
+      return;
+    }
     if (free) {
       const node = findNode(map, id);
       if (node && tool === 'route') addPoint(node.x, node.y);
@@ -203,15 +247,29 @@
 
   // Stations and lines take a tap only for the tools that aim at them; for a note pin or a
   // turn on a free track the tap lands on the canvas, where it was made.
-  const nodeTarget = $derived(tool === 'route' || (!free && tool === 'turn'));
+  const nodeTarget = $derived(
+    (tool === 'route' && !(free && shortening)) || (!free && tool === 'turn'),
+  );
   const edgeTarget = $derived(tool === 'route' && !free);
 
   function onCanvasClick(x: number, y: number) {
     if (!value) return;
     if (tool === 'pin') {
+      if (selectedPin && expanded) {
+        // The tap that closes a note does not drop the next one.
+        selectedPin = null;
+        return;
+      }
       const added = addPin(value, Math.round(x * 2) / 2, Math.round(y * 2) / 2);
-      onChange(added.annotation);
+      step(added.annotation);
       selectedPin = added.id;
+      // At once: a phone opens its keyboard only while the tap is being handled.
+      flushSync();
+      noteField?.focus();
+      return;
+    }
+    if (free && shortening) {
+      endAt(nearestPoint(x, y));
       return;
     }
     if (free && tool === 'route') {
@@ -229,16 +287,63 @@
   function onPinClick(p: DiveMapPin) {
     selectedPin = selectedPin === p.id ? null : p.id;
   }
+
+  let noteField = $state<HTMLInputElement>();
+  let pinFrom: DiveMapAnnotation | null = null;
+
+  /** Follow a pin live; on release, one step from where it was. */
+  function onPinMove(id: string, x: number, y: number, done: boolean) {
+    if (!value) return;
+    pinFrom ??= $state.snapshot(value);
+    const next = movePin(value, id, Math.round(x * 2) / 2, Math.round(y * 2) / 2);
+    if (!done) {
+      onChange(next);
+      return;
+    }
+    const kept = same(pinFrom, made) ? steps : noSteps<DiveMapAnnotation>();
+    steps = record(kept, pinFrom);
+    pinFrom = null;
+    selectedPin = id;
+    give(next);
+  }
+
+  /**
+   * Where a crowded map opens: at the end of the route, else at the way in, so close that
+   * neighbouring stations are a finger apart.
+   */
+  const opening = $derived.by(() => {
+    if (!map || free || !map.edges.length || typeof window === 'undefined') return null;
+    const lengths = map.edges.map((e) => edgeLength(map, e)).sort((a, b) => a - b);
+    const metresPerPixel = lengths[Math.floor(lengths.length / 2)] / 36;
+    const whole = mapBounds(map);
+    const w = window.innerWidth * metresPerPixel;
+    const h = window.innerHeight * 0.6 * metresPerPixel;
+    if (whole.maxX - whole.minX <= w && whole.maxY - whole.minY <= h) return null;
+    const at = findNode(map, end ?? routeStart(map) ?? '');
+    if (!at) return null;
+    return { minX: at.x - w / 2, minY: at.y - h / 2, maxX: at.x + w / 2, maxY: at.y + h / 2 };
+  });
+
+  const frameTools: FrameTool[] = [
+    { value: 'route', label: 'Route', icon: FRAME_ICONS.route },
+    { value: 'turn', label: 'Turn', icon: FRAME_ICONS.turn },
+    { value: 'pin', label: 'Note', icon: FRAME_ICONS.pin },
+  ];
+
+  async function finish() {
+    if (!onSave) expanded = false;
+    else if (!(await onSave())) expanded = false;
+  }
 </script>
 
 {#snippet editorMap(fill: boolean)}
   {#if value && map}
     <SiteMapView
-      bind:this={bigMap}
       {map}
       editable
       {fill}
-      zoomControls={!fill}
+      steady={fill}
+      opening={fill ? untrack(() => opening) : null}
       {route}
       legs={value.route}
       path={value.path}
@@ -250,6 +355,7 @@
       onNodeClick={nodeTarget ? onNodeClick : undefined}
       {onCanvasClick}
       {onPinClick}
+      {onPinMove}
     />
   {/if}
 {/snippet}
@@ -260,38 +366,53 @@
     label="Annotation tool"
     items={toolItems}
     value={tool}
-    onchange={(next) => (tool = next as Tool)}
+    onchange={setTool}
     itemClass={(_t, selected) => `dl-btn dl-btn-sm ${selected ? 'dl-btn-solid' : 'dl-btn-ghost'}`}
   />
 {/snippet}
 
 {#snippet routeActions()}
-  <button
-    type="button"
-    class="dl-btn dl-btn-ghost dl-btn-sm"
-    disabled={!canBack}
-    onclick={back}
-    aria-label="Back: undo the last step"
-  >
-    <span aria-hidden="true">↶</span> Back
+  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={!canUndo} onclick={undo}>
+    Undo
   </button>
-  <button
-    type="button"
-    class="dl-btn dl-btn-ghost dl-btn-sm"
-    disabled={!canTurnHere}
-    onclick={turnHere}
-  >
-    Turned here
+  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={!canRedo} onclick={redo}>
+    Redo
   </button>
-  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled={!hasRoute} onclick={clear}>
-    Clear route
-  </button>
+  {#if tool === 'route'}
+    <button
+      type="button"
+      class="dl-btn dl-btn-sm {shortening ? 'dl-btn-solid' : 'dl-btn-ghost'}"
+      aria-pressed={shortening}
+      disabled={!hasRoute}
+      onclick={() => (shortening = !shortening)}
+    >
+      Shorten
+    </button>
+    <button
+      type="button"
+      class="dl-btn dl-btn-ghost dl-btn-sm"
+      disabled={!canTurnHere}
+      onclick={turnHere}
+    >
+      Turned here
+    </button>
+    <button
+      type="button"
+      class="dl-btn dl-btn-ghost dl-btn-sm"
+      disabled={!hasRoute}
+      onclick={clear}
+    >
+      Clear route
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet hint()}
   {#if value && map}
     <p class="hint">
-      {#if tool === 'route' && free}
+      {#if shortening}
+        {Tap} the {free ? 'point' : 'station'} where the route should end.
+      {:else if tool === 'route' && free}
         {#if points}
           Track of {points}
           {points === 1 ? 'point' : 'points'}, {Math.round(pathLength(value.path))} m. {Tap} where you
@@ -313,7 +434,7 @@
           ? `${Tap} the point of the track where you turned the dive.`
           : `${Tap} the station where you turned the dive.`}
       {:else}
-        {Tap} the map to drop a note, then write it {expanded ? 'above' : 'below'}.
+        {Tap} the map to drop a note, then write it below.
       {/if}
     </p>
   {/if}
@@ -329,14 +450,21 @@
           value={pin.note}
           maxlength="200"
           placeholder="e.g. silt-out drill here, found the jump"
-          oninput={(e) => onChange(updatePin(value!, pin.id, { note: e.currentTarget.value }))}
+          bind:this={noteField}
+          oninput={(e) =>
+            step(updatePin(value!, pin.id, { note: e.currentTarget.value }), `note:${pin.id}`)}
+          onkeydown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            e.currentTarget.blur();
+          }}
         />
       </label>
       <button
         type="button"
         class="dl-btn dl-btn-ghost dl-btn-sm danger"
         onclick={() => {
-          onChange(removePin(value!, pin.id));
+          step(removePin(value!, pin.id));
           selectedPin = null;
         }}
       >
@@ -360,9 +488,7 @@
     {#if value && map}
       {#if !narrow}
         {@render tools()}
-        {#if tool === 'route'}
-          <div class="tools">{@render routeActions()}</div>
-        {/if}
+        <div class="tools">{@render routeActions()}</div>
       {/if}
       <button
         type="button"
@@ -415,50 +541,104 @@
   {/if}
 </div>
 
-<Dialog
-  bind:open={expanded}
-  size="full"
+{#snippet frameHint()}
+  {#if value && map}
+    {#if shortening}
+      Tap the {free ? 'point' : 'station'} where the route should end.
+    {:else if pin}
+      Write the note. Drag the pin to move it; tap the map when you are done.
+    {:else if tool === 'pin'}
+      Tap the map where the note belongs, or tap a pin to change it.
+    {:else if tool === 'turn'}
+      Tap the {free ? 'point of the track' : 'station'} where you turned.
+    {:else if free}
+      {points
+        ? `${points} ${points === 1 ? 'point' : 'points'}, ${Math.round(pathLength(value.path))} m. Tap where you swam next.`
+        : 'Tap along the way you swam, starting at the entry.'}
+    {:else if value.route.length}
+      Ends at {endLabel}. Tap the next station you reached; to swim back, tap where you got out.
+    {:else}
+      Tap the first station you reached. The line from the entrance fills in.
+    {/if}
+  {/if}
+{/snippet}
+
+{#snippet frameStrip()}
+  {#if value && pin}
+    <label class="note">
+      <span>Note {value.pins.findIndex((p) => p.id === pin.id) + 1}</span>
+      <input
+        bind:this={noteField}
+        type="text"
+        value={pin.note}
+        maxlength="200"
+        autocomplete="off"
+        enterkeyhint="done"
+        oninput={(e) =>
+          step(updatePin(value!, pin.id, { note: e.currentTarget.value }), `note:${pin.id}`)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+    </label>
+    <button
+      type="button"
+      class="chip"
+      aria-label="Delete note"
+      onclick={() => {
+        step(removePin(value!, pin.id));
+        selectedPin = null;
+      }}
+    >
+      Delete
+    </button>
+  {:else if tool === 'route'}
+    <button type="button" class="chip" disabled={!canTurnHere} onclick={turnHere}>
+      Turned here
+    </button>
+    <button
+      type="button"
+      class={['chip', { on: shortening }]}
+      aria-pressed={shortening}
+      disabled={!hasRoute}
+      onclick={() => (shortening = !shortening)}
+    >
+      Shorten
+    </button>
+    <button type="button" class="chip" disabled={!hasRoute} onclick={clear}>Clear</button>
+  {:else if tool === 'turn'}
+    <button
+      type="button"
+      class="chip"
+      disabled={free ? value?.turn_at === null : value?.turn === null}
+      onclick={() => value && step({ ...value, turn: null, turn_at: null })}
+    >
+      No turn
+    </button>
+  {/if}
+{/snippet}
+
+<EditorFrame
+  open={expanded}
   label="Route on the map"
-  showClose={false}
-  closeOnBackdrop={false}
-  initialFocus=".route-full [aria-checked='true']"
-  class="route-full-dialog"
+  status={saving ? 'Saving…' : unsaved ? 'Not saved yet' : 'Saved'}
+  tools={frameTools}
+  {tool}
+  ontool={setTool}
+  {canUndo}
+  {canRedo}
+  onundo={undo}
+  onredo={redo}
+  closeLabel="Close the drawing"
+  onclose={() => (expanded = false)}
+  saveLabel={saving ? 'Saving…' : onSave ? 'Save' : 'Done'}
+  canSave={!saving && (!onSave || unsaved)}
+  onsave={finish}
+  hint={frameHint}
+  strip={frameStrip}
 >
-  <div class="route-full">
-    {@render pinRow()}
-    <div class="stage">{@render editorMap(true)}</div>
-    {@render hint()}
-    <div class="strip">
-      {@render tools()}
-      <div class="tools">
-        {@render routeActions()}
-        <button
-          type="button"
-          class="dl-btn dl-btn-ghost dl-btn-sm zoom"
-          aria-label="Zoom out"
-          onclick={() => bigMap?.zoomOut()}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          class="dl-btn dl-btn-ghost dl-btn-sm zoom"
-          aria-label="Zoom in"
-          onclick={() => bigMap?.zoomIn()}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          class="dl-btn dl-btn-solid dl-btn-sm done"
-          onclick={() => (expanded = false)}
-        >
-          Done
-        </button>
-      </div>
-    </div>
-  </div>
-</Dialog>
+  <div class="stage">{@render editorMap(true)}</div>
+</EditorFrame>
 
 <style>
   .route-editor {
@@ -497,50 +677,49 @@
     border-color: var(--dl-color-error);
     color: var(--dl-color-error);
   }
-  :global(dialog.dl-dialog.route-full-dialog) {
-    overflow: hidden;
-  }
-  :global(dialog.route-full-dialog > .dl-dialog-panel) {
+  .stage {
     height: 100%;
-    box-sizing: border-box;
-    padding: 0;
-    gap: 0;
   }
-  :global(dialog.route-full-dialog .dl-dialog-content) {
+  .note {
     flex: 1;
-    min-height: 0;
-    display: flex;
-  }
-  .route-full {
-    flex: 1;
-    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    gap: 2px;
+    min-width: 0;
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
   }
-  .stage {
-    flex: 1;
-    min-height: 0;
-    position: relative;
+  .note input {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
+    background: var(--dl-color-bg);
+    color: var(--dl-color-text);
+    font: inherit;
+    font-size: 16px;
   }
-  .strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    justify-content: space-between;
+  .chip {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
+    background: none;
+    color: var(--dl-color-text);
+    font: inherit;
+    font-size: var(--dl-text-label);
+    cursor: pointer;
   }
-  .strip .tools {
-    gap: 6px;
+  .chip.on {
+    border-color: var(--dl-color-accent2);
+    background: var(--dl-color-surface);
   }
-  .zoom {
-    min-width: 44px;
-    font-size: var(--dl-text-body);
+  .chip:disabled {
+    opacity: 0.45;
   }
   @media (pointer: coarse) {
-    .route-editor :global(.dl-btn),
-    .route-full :global(.dl-btn) {
+    .route-editor :global(.dl-btn) {
       min-height: 44px;
     }
   }

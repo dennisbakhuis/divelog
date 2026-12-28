@@ -39,7 +39,7 @@ function stubMedia({ narrow = false, coarse = false } = {}) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: (narrow && query.includes('max-width')) || (coarse && query.includes('coarse')),
+      matches: query.includes('max-width') ? narrow : coarse && query.includes('coarse'),
       media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -131,7 +131,7 @@ describe('DiveRouteEditor on a site map', () => {
     ed.destroy();
   });
 
-  it('takes back taps, a turn and a clear with Back', () => {
+  it('takes back taps, a turn and a clear with Undo, and gives them again', () => {
     const ed = editor([lake]);
     const svg = svgOf(ed.target);
     tap(svg, 0, 0);
@@ -143,38 +143,45 @@ describe('DiveRouteEditor on a site map', () => {
     ed.button('Clear route').click();
     flushSync();
     expect(ed.current()?.path).toEqual([]);
-    ed.button('Back: undo the last step').click();
+    ed.button('Undo').click();
     flushSync();
     expect(ed.current()?.path).toHaveLength(3);
     expect(ed.current()?.turn_at).toBe(2);
-    ed.button('Back: undo the last step').click();
+    ed.button('Undo').click();
     flushSync();
     expect(ed.current()?.turn_at).toBeNull();
-    ed.button('Back: undo the last step').click();
+    ed.button('Undo').click();
     flushSync();
     expect(ed.current()?.path).toHaveLength(2);
+    ed.button('Redo').click();
+    ed.button('Redo').click();
+    flushSync();
+    expect(ed.current()?.path).toHaveLength(3);
+    expect(ed.current()?.turn_at).toBe(2);
     ed.destroy();
   });
 
   it('forgets the steps when the route was changed elsewhere', () => {
     const ed = editor([lake]);
     tap(svgOf(ed.target), 0, 0);
-    expect(ed.button('Back: undo the last step').disabled).toBe(false);
+    expect(ed.button('Undo').disabled).toBe(false);
     ed.set({ ...ed.current()!, path: [{ x: 5, y: 5 }] });
-    expect(ed.button('Back: undo the last step').disabled).toBe(true);
+    expect(ed.button('Undo').disabled).toBe(true);
     ed.destroy();
   });
 
-  it('keeps pins when Back takes a track point back', () => {
+  it('takes back a pin and the track in the order they were made', () => {
     const ed = editor([lake]);
     tap(svgOf(ed.target), 0, 0);
     ed.tool('Note pin');
     tap(svgOf(ed.target), 10, 10);
-    ed.tool('Route');
-    ed.button('Back: undo the last step').click();
+    ed.button('Undo').click();
+    flushSync();
+    expect(ed.current()?.pins).toEqual([]);
+    expect(ed.current()?.path).toHaveLength(1);
+    ed.button('Undo').click();
     flushSync();
     expect(ed.current()?.path).toEqual([]);
-    expect(ed.current()?.pins).toHaveLength(1);
     ed.destroy();
   });
 
@@ -229,11 +236,78 @@ describe('DiveRouteEditor on a stick map', () => {
     ed.button('Turned here').click();
     flushSync();
     expect(ed.current()?.turn).toBe('c');
-    ed.button('Back: undo the last step').click();
-    ed.button('Back: undo the last step').click();
+    ed.button('Undo').click();
+    ed.button('Undo').click();
     flushSync();
     expect(ed.current()?.route).toEqual([]);
     expect(ed.current()?.turn).toBeNull();
+    ed.destroy();
+  });
+});
+
+describe('DiveRouteEditor corrections', () => {
+  it('shortens a route to the station tapped, and drops a turn beyond it', () => {
+    const ed = editor([stick]);
+    tap(ed.target.querySelector('.node[data-id="c"]')!, 60, 0);
+    ed.button('Turned here').click();
+    flushSync();
+    ed.button('Shorten').click();
+    flushSync();
+    expect(hint(ed.target)).toContain('where the route should end');
+    tap(ed.target.querySelector('.node[data-id="b"]')!, 30, 0);
+    expect(ed.current()?.route).toEqual([{ from: 'a', to: 'b' }]);
+    expect(ed.current()?.turn).toBeNull();
+    ed.button('Undo').click();
+    flushSync();
+    expect(ed.current()?.route).toHaveLength(2);
+    expect(ed.current()?.turn).toBe('c');
+    ed.destroy();
+  });
+
+  it('shortens a free track at the nearest point', () => {
+    const ed = editor([lake]);
+    for (const x of [0, 30, 60]) tap(svgOf(ed.target), x, 0);
+    ed.button('Shorten').click();
+    flushSync();
+    tap(svgOf(ed.target), 32, 4);
+    expect(ed.current()?.path).toEqual([
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+    ]);
+    ed.destroy();
+  });
+
+  it('moves the selected pin with a finger, as one step', () => {
+    const ed = editor([lake]);
+    ed.tool('Note pin');
+    tap(svgOf(ed.target), 10, 10);
+    const pin = ed.target.querySelector('.pin')!;
+    const at = (x: number, y: number) => ({ pointerType: 'touch', clientX: x, clientY: y });
+    pointer(pin, 'pointerdown', at(10, 10));
+    pointer(pin, 'pointermove', at(40, 20));
+    pointer(pin, 'pointermove', at(70, 30));
+    pointer(pin, 'pointerup', at(70, 30));
+    expect(ed.current()?.pins[0]).toMatchObject({ x: 70, y: 30 });
+    ed.button('Undo').click();
+    flushSync();
+    expect(ed.current()?.pins[0]).toMatchObject({ x: 10, y: 10 });
+    ed.destroy();
+  });
+
+  it('has the route back after another map was chosen by mistake', () => {
+    const ed = editor([lake, stick]);
+    const select = ed.target.querySelector('select')!;
+    const choose = (id: string) => {
+      select.value = id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      flushSync();
+    };
+    choose('lake-1');
+    tap(svgOf(ed.target), 10, 10);
+    choose(stick.id);
+    expect(ed.current()?.path).toEqual([]);
+    choose('lake-1');
+    expect(ed.current()?.path).toEqual([{ x: 10, y: 10 }]);
     ed.destroy();
   });
 });
@@ -265,39 +339,29 @@ describe('DiveRouteEditor full screen', () => {
     const dialog = ed.target.querySelector('dialog')!;
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(dialog.getAttribute('aria-label')).toBe('Route on the map');
-    const strip = dialog.querySelector('.strip')!;
-    const labels = [...strip.querySelectorAll('button')].map(
+    const labels = [...dialog.querySelectorAll('button')].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent?.trim(),
     );
-    expect(labels).toEqual([
-      'Route',
-      'Turn point',
-      'Note pin',
-      'Back: undo the last step',
-      'Turned here',
-      'Clear route',
-      'Zoom out',
-      'Zoom in',
-      'Done',
-    ]);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        'Close the drawing',
+        'Undo',
+        'Redo',
+        'Done',
+        'Route',
+        'Turn',
+        'Note',
+      ]),
+    );
     const big = svgOf(dialog);
     expect(big.closest('.frame')!.classList.contains('fill')).toBe(true);
-    expect(dialog.querySelector('.view-controls button[aria-label="Zoom in"]')).toBeNull();
+    expect(dialog.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();
     expect(svgOf(ed.target.querySelector('.route-editor')!)).toBeNull();
 
     tap(big, 10, 10);
     tap(big, 20, 10);
     expect(ed.current()?.path).toHaveLength(2);
-    expect(dialog.querySelector('.hint')!.compareDocumentPosition(strip)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-
-    const before = dialog.querySelector('g.view')!.getAttribute('transform');
-    (strip.querySelector('button[aria-label="Zoom in"]') as HTMLButtonElement).click();
-    flushSync();
-    expect(dialog.querySelector('g.view')!.getAttribute('transform')).not.toBe(before);
-
-    (strip.querySelector('.done') as HTMLButtonElement).click();
+    ed.button('Done').click();
     flushSync();
     expect(dialog.hasAttribute('open')).toBe(false);
     expect(ed.current()?.path).toHaveLength(2);
@@ -317,7 +381,7 @@ describe('DiveRouteEditor full screen', () => {
     expect(dialog.hasAttribute('open')).toBe(true);
     tap(svgOf(dialog), 5, 5);
     expect(ed.current()?.path).toEqual([{ x: 5, y: 5 }]);
-    (dialog.querySelector('.done') as HTMLButtonElement).click();
+    ed.button('Done').click();
     flushSync();
     const preview = svgOf(ed.target.querySelector('.route-editor')!);
     expect(preview.getAttribute('role')).toBe('img');

@@ -299,20 +299,91 @@ describe('AdminSiteMapsPage list', () => {
   });
 });
 
-describe('AdminSiteMapsPage unsaved-changes guard', () => {
-  it('asks before leaving an unsaved draft, but not on a shallow navigation', async () => {
-    fakeFetch({ [POST_SEED]: () => [200, SEED] });
-    navigation.beforeNavigate.mockClear();
-    const { button, destroy } = mountPage();
-    button('Start from OpenStreetMap')!.click();
+describe('AdminSiteMapsPage unsaved work', () => {
+  const KEY = 'dl-map-draft:nld-example';
+  const stored = fakeMap({ id: 'nld-example-1', site_id: 'nld-example', title: 'Shore' });
+  const site = (over: Partial<SiteMapOut> = {}) =>
+    fakeSite({ maps: [drawnRef({ ...stored, ...over })] });
+  let kept: Map<string, string>;
+
+  beforeEach(() => {
+    kept = new Map();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    });
+  });
+
+  function retitle(target: Element, title: string) {
+    const field = target.querySelector<HTMLInputElement>('.editor .meta input[type="text"]')!;
+    field.value = title;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+  }
+
+  it('keeps a drawing when the page goes away and puts it back with a notice', async () => {
+    fakeFetch({});
+    const first = mountPage(site());
+    first.button('Edit Shore')!.click();
     await settle();
-    const guard = navigation.beforeNavigate.mock.calls[0][0];
-    const to = { url: new URL('http://localhost/admin/sites/nld-example') };
-    const cancel = vi.fn();
-    guard({ type: 'goto', shallow: true, to, cancel });
-    expect(cancel).not.toHaveBeenCalled();
-    guard({ type: 'link', shallow: false, to, cancel });
-    expect(cancel).toHaveBeenCalled();
+    retitle(first.target, 'Shore and pier');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(JSON.parse(kept.get(KEY)!)).toMatchObject({
+      id: 'nld-example-1',
+      map: { title: 'Shore and pier' },
+    });
+    first.destroy();
+
+    const second = mountPage(site());
+    await settle();
+    expect(second.target.textContent).toContain('Your unsaved drawing from');
+    expect(second.target.textContent).not.toContain('was saved elsewhere');
+    expect(second.button('Save map')!.disabled).toBe(false);
+    second.button('Discard it')!.click();
+    await settle();
+    expect(kept.size).toBe(0);
+    second.destroy();
+  });
+
+  it('says so when the map was saved elsewhere in the meantime', async () => {
+    fakeFetch({});
+    const first = mountPage(site());
+    first.button('Edit Shore')!.click();
+    await settle();
+    retitle(first.target, 'Mine');
+    first.destroy();
+    const second = mountPage(site({ revision: stored.revision + 1 }));
+    await settle();
+    expect(second.target.textContent).toContain('was saved elsewhere');
+    second.destroy();
+  });
+
+  it('counts a change that is taken back as no change', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'Other');
+    expect(button('Save map')!.disabled).toBe(false);
+    button('Undo')!.click();
+    flushSync();
+    expect(button('Save map')!.disabled).toBe(true);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(kept.size).toBe(0);
+    destroy();
+  });
+
+  it('keeps the drawing when saving fails because the session ended', async () => {
+    fakeFetch({ 'PUT /api/v1/admin/maps/nld-example-1': () => [401, { detail: 'Not signed in' }] });
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'Kept');
+    button('Save map')!.click();
+    await settle();
+    expect(toast.items.at(-1)?.message).toContain('kept in this browser');
+    expect(JSON.parse(kept.get(KEY)!).map.title).toBe('Kept');
     destroy();
   });
 });

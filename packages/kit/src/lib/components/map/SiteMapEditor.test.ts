@@ -73,13 +73,24 @@ function mountEditor(props: Partial<Parameters<typeof SiteMapEditor>[1]> = {}) {
 }
 
 describe('SiteMapEditor shortcuts', () => {
+  it('opens a map that has something on it with Select, a new one with Station', () => {
+    const existing = mountEditor();
+    expect(existing.tool()).toContain('Select');
+    existing.destroy();
+    const empty = mountEditor({ value: emptySiteMap('stickmap', ORIGIN) });
+    expect(empty.tool()).toContain('Station');
+    empty.destroy();
+    const seeded = mountEditor({ fresh: true });
+    expect(seeded.tool()).toContain('Station');
+    seeded.destroy();
+  });
+
   it('ignores single keys pressed outside the canvas', () => {
     const { tool, destroy } = mountEditor();
-    expect(tool()).toContain('Station');
     key(document.body, 'c');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
     flushSync();
-    expect(tool()).toContain('Station');
+    expect(tool()).toContain('Select');
     destroy();
   });
 
@@ -91,7 +102,7 @@ describe('SiteMapEditor shortcuts', () => {
     key(canvas, 'c');
     expect(tool()).toContain('Connect');
     key(canvas, 'M');
-    expect(tool()).toContain('Move');
+    expect(tool()).toContain('Select');
     key(canvas, 's');
     expect(tool()).toContain('Survey');
     destroy();
@@ -111,18 +122,18 @@ describe('SiteMapEditor shortcuts', () => {
     expect(target.querySelector('[role="radio"]')?.hasAttribute('aria-keyshortcuts')).toBe(false);
     canvas.focus();
     key(canvas, 'c');
-    expect(tool()).toContain('Station');
+    expect(tool()).toContain('Select');
     destroy();
 
     const again = mountEditor();
     again.canvas.focus();
     key(again.canvas, 'c');
-    expect(again.tool()).toContain('Station');
+    expect(again.tool()).toContain('Select');
     again.destroy();
   });
 
   it('deletes with Delete or Backspace only while the canvas has focus', () => {
-    const { canvas, onChange, destroy } = mountEditor();
+    const { canvas, onChange, destroy } = mountEditor({ fresh: true });
     key(document.body, 'Delete');
     key(document.body, 'Backspace');
     expect(onChange).not.toHaveBeenCalled();
@@ -134,7 +145,7 @@ describe('SiteMapEditor shortcuts', () => {
   });
 
   it('undoes with Ctrl-Z, but leaves text fields their own undo', () => {
-    const { canvas, onChange, target, destroy } = mountEditor();
+    const { canvas, onChange, target, destroy } = mountEditor({ fresh: true });
     canvas.focus();
     key(canvas, 'Delete');
     const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
@@ -143,6 +154,8 @@ describe('SiteMapEditor shortcuts', () => {
     key(canvas, 'z', { metaKey: true });
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(onChange.mock.lastCall![0].nodes).toHaveLength(2);
+    key(canvas, 'z', { metaKey: true, shiftKey: true });
+    expect(onChange.mock.lastCall![0].nodes).toHaveLength(1);
     destroy();
   });
 
@@ -337,6 +350,9 @@ describe('SiteMapEditor touch', () => {
       key(items[0], 'Escape');
       expect(target.querySelector('[role="menu"]')).toBeNull();
       station.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', button: 0 }),
+      );
+      station.dispatchEvent(
         new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', button: 0 }),
       );
       vi.advanceTimersByTime(600);
@@ -388,5 +404,149 @@ describe('SiteMapEditor touch', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('SiteMapEditor on a phone', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('coarse') || query.includes('max-width'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  });
+
+  function phone(props: Partial<Parameters<typeof SiteMapEditor>[1]> = {}) {
+    const ed = mountEditor({ expanded: true, status: 'Saved', ...props });
+    flushSync();
+    const frame = ed.target.querySelector<HTMLDialogElement>('dialog.map-frame')!;
+    const svg = () => frame.querySelector<SVGSVGElement>('svg.sitemap')!;
+    const depth = () =>
+      [...frame.querySelectorAll('label')]
+        .find((l) => l.textContent?.includes('Depth (m)'))
+        ?.querySelector('input') as HTMLInputElement;
+    const type = (el: HTMLInputElement, text: string) => {
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+    };
+    return { ...ed, frame, svg, depth, type, last: () => ed.onChange.mock.lastCall![0] as SiteMap };
+  }
+
+  function tap(el: Element, x: number, y: number) {
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: x,
+      clientY: y,
+    };
+    el.dispatchEvent(new PointerEvent('pointerdown', init));
+    el.dispatchEvent(new PointerEvent('pointerup', init));
+    el.dispatchEvent(new MouseEvent('click', init));
+    flushSync();
+  }
+
+  it('places a station and takes its depth, with a comma, as it is typed', () => {
+    const { svg, depth, type, last, destroy } = phone({
+      value: emptySiteMap('stickmap', ORIGIN),
+      fresh: true,
+    });
+    tap(svg(), 0, 0);
+    type(depth(), '3,5');
+    expect(last().nodes).toMatchObject([{ type: 'entrance', depth: 3.5 }]);
+    destroy();
+  });
+
+  it('keeps typing depths while stations are placed one after another', () => {
+    const { svg, depth, type, last, destroy } = phone({
+      value: emptySiteMap('stickmap', ORIGIN),
+      fresh: true,
+    });
+    tap(svg(), 0, 0);
+    depth().focus();
+    type(depth(), '3');
+    tap(svg(), 40, 0);
+    expect(document.activeElement).toBe(depth());
+    expect(depth().value).toBe('');
+    type(depth(), '6');
+    expect(last().nodes.map((n) => n.depth)).toEqual([3, 6]);
+    destroy();
+  });
+
+  it('takes a typed number back as one step and gives it again', () => {
+    const { svg, depth, type, last, button, destroy } = phone({
+      value: emptySiteMap('stickmap', ORIGIN),
+      fresh: true,
+    });
+    tap(svg(), 0, 0);
+    type(depth(), '1');
+    type(depth(), '12');
+    button('Undo')!.click();
+    flushSync();
+    expect(last().nodes[0].depth).toBeNull();
+    button('Redo')!.click();
+    flushSync();
+    expect(last().nodes[0].depth).toBe(12);
+    destroy();
+  });
+
+  it('takes the points of a line back one at a time, and lets a point fall on an area', () => {
+    const map = {
+      ...emptySiteMap('sitemap', ORIGIN),
+      areas: [
+        {
+          id: 'a1',
+          kind: 'shallows' as const,
+          label: '',
+          depth: null,
+          points: [
+            { x: 0, y: 0 },
+            { x: 50, y: 0 },
+            { x: 50, y: 50 },
+          ],
+        },
+      ],
+    };
+    const { frame, svg, button, last, destroy } = phone({ value: map });
+    [...frame.querySelectorAll<HTMLButtonElement>('.tool')]
+      .find((b) => b.textContent?.trim() === 'Line')!
+      .click();
+    flushSync();
+    tap(svg(), 10, 10);
+    tap(frame.querySelector('.area')!, 30, 10);
+    expect(frame.querySelector('.hint')?.textContent).toContain('2 points');
+    button('Undo')!.click();
+    flushSync();
+    expect(frame.querySelector('.hint')?.textContent).toContain('1 point.');
+    button('Redo')!.click();
+    flushSync();
+    button('Finish')!.click();
+    flushSync();
+    expect(last().lines[0].points).toHaveLength(2);
+    destroy();
+  });
+
+  it('says how to begin on an empty map and keeps the page behind out of the way', () => {
+    const { frame, destroy } = phone({ value: emptySiteMap('stickmap', ORIGIN), fresh: true });
+    expect(frame.hasAttribute('open')).toBe(true);
+    expect(frame.querySelector('.hint')?.textContent).toContain('Tap where the entrance is');
+    destroy();
+  });
+
+  it('closes to a preview and keeps the drawing', () => {
+    const { button, target, destroy } = phone();
+    button('Close the drawing')!.click();
+    flushSync();
+    expect(target.querySelector('dialog')!.hasAttribute('open')).toBe(false);
+    expect(target.querySelectorAll('.phone > figure .node, .phone .node')).toHaveLength(2);
+    expect(button('Draw on the map')).toBeTruthy();
+    destroy();
   });
 });

@@ -65,27 +65,6 @@
     return id === 'details' ? urls.admin.site(site.id) : `${urls.admin.site(site.id)}#${id}`;
   }
 
-  let mapsUnsaved = $state(false);
-
-  /** Leaving the Maps tab drops an unsaved map draft: ask first, and stay unless confirmed. */
-  function onTab(id: string) {
-    if (mapsUnsaved && id !== 'maps') {
-      tab = 'maps';
-      void confirmDialog({
-        title: 'Leave the map with unsaved changes?',
-        confirmLabel: 'Leave',
-        cancelLabel: 'Stay',
-      }).then((ok) => {
-        if (!ok) return;
-        mapsUnsaved = false;
-        tab = id;
-        writeTabUrl(id);
-      });
-      return;
-    }
-    writeTabUrl(id);
-  }
-
   function writeTabUrl(id: string) {
     goto(tabUrl(id), { shallow: true, replace: true }).catch(() => {
       // the router is not ready (early clicks): the tab still switches
@@ -163,7 +142,7 @@
   label="Site workspace"
   idPrefix="site"
   listClass="site-tabs"
-  onchange={onTab}
+  onchange={writeTabUrl}
 >
   {#snippet panel(id)}
     {#if id === 'details' || id === 'location'}
@@ -191,7 +170,7 @@
         </section>
       {/if}
     {:else if id === 'maps'}
-      <AdminSiteMapsPage {site} bind:unsavedWork={mapsUnsaved} />
+      <AdminSiteMapsPage {site} />
     {:else if id === 'photos'}
       <Attachments {site} />
     {:else if id === 'dives'}

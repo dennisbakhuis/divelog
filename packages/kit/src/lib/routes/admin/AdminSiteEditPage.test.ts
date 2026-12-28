@@ -204,7 +204,7 @@ describe('AdminSiteEditPage workspace', () => {
     unmount(app);
   });
 
-  it('asks before leaving the Maps tab with an unsaved map', async () => {
+  it('leaves the Maps tab without a question and has the drawing back on return', async () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
     vi.stubGlobal(
@@ -215,31 +215,26 @@ describe('AdminSiteEditPage workspace', () => {
         disconnect() {}
       },
     );
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    });
     const { target, app, tabs, selected } = render(fakeSite(), 'site-maps');
     const button = (name: string) =>
       [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
-    button('Blank stick map').click();
-    await settle();
-    tabNamed(tabs, 'Location').click();
-    await settle();
-    expect(confirm).not.toHaveBeenCalled();
-    expect(selected()?.textContent?.trim()).toBe('Location');
-    tabNamed(tabs, 'Maps').click();
-    await settle();
     button('Start from OpenStreetMap').click();
     await settle();
     tabNamed(tabs, 'Details').click();
     await settle();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(selected()?.textContent?.trim()).toBe('Maps');
-    confirm.mockReturnValue(true);
-    tabNamed(tabs, 'Details').click();
-    await settle();
+    expect(confirm).not.toHaveBeenCalled();
     expect(selected()?.textContent?.trim()).toBe('Details');
     expect(navigation.goto).toHaveBeenLastCalledWith('/admin/sites/nld-example', {
       shallow: true,
       replace: true,
     });
+    expect([...kept.keys()]).toEqual(['dl-map-draft:nld-example']);
     unmount(app);
   });
 });

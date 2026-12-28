@@ -32,6 +32,8 @@
 
 <script lang="ts">
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
+  import EditorFrame, { FRAME_ICONS, PHONE_QUERY, type FrameTool } from './EditorFrame.svelte';
+  import NumberField from './NumberField.svelte';
   import ObjectPicker from './ObjectPicker.svelte';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import Popover from '#lib/components/ui/Popover.svelte';
@@ -46,9 +48,11 @@
   } from '#lib/core/map/trace.js';
   import { renderLocatorImage, LocatorImageError, type TileSource } from './locator-image';
   import { chartPalette } from '#lib/core/map/locator.js';
-  import { tick } from 'svelte';
+  import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
+  import { flushSync, tick } from 'svelte';
   import {
     addArea,
+    isObjectNode,
     addLine,
     addNode,
     addSurveyShot,
@@ -82,6 +86,7 @@
     type MapEdge,
     type MapKind,
     type MapLine,
+    type MapNode,
     type MapPoint,
     type NodeType,
     type ObjectKind,
@@ -96,6 +101,14 @@
     onChange,
     tiles = { indexUrl: urls.tiles('index.json'), tilesBase: urls.tilesBase },
     renderLocator = renderLocatorImage,
+    fresh = false,
+    expanded = $bindable(false),
+    status = '',
+    message = '',
+    canSave = false,
+    saving = false,
+    onsave,
+    onAddPicture,
   }: {
     value: SiteMap;
     /** Maps that can be traced over: sketches, reference maps, uploads. */
@@ -105,18 +118,38 @@
     tiles?: TileSource;
     /** Draws the locator picture; replaceable for tests. */
     renderLocator?: typeof renderLocatorImage;
+    /** A map that was never saved starts with the tool that places points. */
+    fresh?: boolean;
+    /** On a phone: whether the editor fills the screen. */
+    expanded?: boolean;
+    /** For the bar over the full-screen drawing: whether the map is saved, and what went wrong. */
+    status?: string;
+    message?: string;
+    canSave?: boolean;
+    saving?: boolean;
+    onsave?: () => void;
+    /** Upload a picture to trace over; gives its option, or null when it failed. */
+    onAddPicture?: (file: File) => Promise<UnderlayOption | null>;
   } = $props();
+
+  function isEmpty(m: SiteMap): boolean {
+    return !m.nodes.length && !m.areas.length && !m.lines.length;
+  }
 
   type Tool = 'add' | 'connect' | 'move' | 'area' | 'line' | 'object' | 'survey';
 
   // The parent re-keys this component when it opens another map, so the
   // initial value is all we need here.
   // svelte-ignore state_referenced_locally
-  let map = $state<SiteMap>(normalizeSiteMap(value));
-  let tool = $state<Tool>('add');
+  let map = $state.raw<SiteMap>(normalizeSiteMap(value));
+  // Without anything to correct, the first tap should place something.
+  // svelte-ignore state_referenced_locally
+  let tool = $state<Tool>(fresh || isEmpty(map) ? 'add' : 'move');
   let grid = $state(1);
   // svelte-ignore state_referenced_locally
-  let selectedNode = $state<string | null>(map.nodes.at(-1)?.id ?? null);
+  let selectedNode = $state<string | null>(
+    tool === 'add' ? (map.nodes.findLast((n) => !isObjectNode(n))?.id ?? null) : null,
+  );
   let selectedEdge = $state<{ from: string; to: string } | null>(null);
   let selectedArea = $state<string | null>(null);
   let selectedLine = $state<string | null>(null);
@@ -128,7 +161,9 @@
   let objectKind = $state<ObjectKind>('bus');
   let survey = $state({ distance: '', azimuth: '', depth: '' });
   let showUnderlay = $state(true);
-  let history = $state<SiteMap[]>([]);
+  /** What a step takes back: the map, and the shape being drawn on it. */
+  type Snapshot = { map: SiteMap; draft: MapPoint[]; tool: Tool };
+  let steps = $state.raw(noSteps<Snapshot>());
   let showJson = $state(false);
   let jsonText = $state('');
   let jsonError = $state('');
@@ -205,8 +240,9 @@
     if (!href || typeof Image === 'undefined') return;
     const img = new Image();
     img.onload = () => {
-      if (img.naturalWidth && img.naturalHeight)
-        underlaySize = { w: img.naturalWidth, h: img.naturalHeight };
+      if (!img.naturalWidth || !img.naturalHeight) return;
+      underlaySize = { w: img.naturalWidth, h: img.naturalHeight };
+      placePicture(underlaySize);
     };
     img.src = href;
     return () => {
@@ -214,21 +250,45 @@
     };
   });
 
-  function commit(next: SiteMap) {
-    history = [...history.slice(-49), map];
+  const now = (): Snapshot => ({ map: map, draft: [...draft], tool });
+
+  /** Change the map as one undo step; changes with the same `tag` in a row are one step. */
+  function commit(next: SiteMap, tag: string | null = null) {
+    steps = record(steps, now(), tag);
     map = next;
     onChange(next);
   }
 
+  /** Change the shape being drawn; each point is a step of its own. */
+  function setDraft(next: MapPoint[]) {
+    steps = record(steps, now());
+    draft = next;
+  }
+
+  function restore(to: Snapshot) {
+    map = to.map;
+    draft = to.draft;
+    if (draft.length) tool = to.tool;
+    selectedNode = map.nodes.some((n) => n.id === selectedNode) ? selectedNode : null;
+    selectedArea = map.areas.some((a) => a.id === selectedArea) ? selectedArea : null;
+    selectedLine = map.lines.some((l) => l.id === selectedLine) ? selectedLine : null;
+    selectedEdge = edge ? selectedEdge : null;
+    connectFrom = null;
+    onChange(map);
+  }
+
   function undo() {
-    const prev = history.pop();
-    if (!prev) return;
-    map = prev;
-    onChange(prev);
-    selectedNode = prev.nodes.some((n) => n.id === selectedNode) ? selectedNode : null;
-    selectedEdge = null;
-    selectedArea = null;
-    selectedLine = null;
+    const step = undoStep(steps, now());
+    if (!step) return;
+    steps = step.steps;
+    restore(step.value);
+  }
+
+  function redo() {
+    const step = redoStep(steps, now());
+    if (!step) return;
+    steps = step.steps;
+    restore(step.value);
   }
 
   function clearSelection() {
@@ -239,16 +299,96 @@
     connectFrom = null;
   }
 
+  let phone = $state(false);
+  $effect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(PHONE_QUERY);
+    phone = query.matches;
+    const sync = (e: MediaQueryListEvent) => (phone = e.matches);
+    query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  });
+  /** The editor fills the screen of a phone. */
+  const full = $derived(phone && expanded);
+  let moreOpen = $state(false);
+  let view = $state<ReturnType<typeof SiteMapView>>();
+
+  // What a tap may land on. While something is being placed the drawing lets every tap
+  // through, so a point can go inside an area or on a shoreline.
+  const picksNodes = $derived(!measure && ['add', 'connect', 'move', 'survey'].includes(tool));
+  const picksShapes = $derived(!measure && tool === 'move');
+
+  // ── Find a station on a large map ──
+
+  const FIND_FROM = 20;
+  let findText = $state('');
+  const found = $derived.by(() => {
+    const text = findText.trim().toLowerCase();
+    if (!text) return [];
+    const named = map.nodes.filter((n) => (n.label || n.id).toLowerCase().includes(text));
+    const starts = (n: MapNode) => Number(!(n.label || n.id).toLowerCase().startsWith(text));
+    return named.sort((a, b) => starts(a) - starts(b)).slice(0, 5);
+  });
+
+  function goTo(n: MapNode) {
+    clearSelection();
+    tool = 'move';
+    selectedNode = n.id;
+    findText = '';
+    const near = map.nodes
+      .filter((other) => other.id !== n.id)
+      .map((other) => Math.hypot(other.x - n.x, other.y - n.y))
+      .sort((a, b) => a - b);
+    view?.focusOn(n, Math.max(20, (near[2] ?? 10) * 8));
+  }
+
+  // ── A picture from the phone to trace over ──
+
+  let adding = $state(false);
+
+  async function addPicture(file: File | undefined) {
+    if (!file || !onAddPicture) return;
+    adding = true;
+    const picture = await onAddPicture(file);
+    adding = false;
+    if (!picture) return;
+    chooseUnderlay(picture.ref);
+    startAligning();
+  }
+
+  function startAligning() {
+    aligning = true;
+    measure = null;
+    showUnderlay = true;
+    moreOpen = false;
+  }
+
   function setTool(next: string) {
     tool = next as Tool;
-    if (tool !== 'area' && tool !== 'line') draft = [];
+    moreOpen = false;
+    if (tool !== 'move') {
+      selectedEdge = null;
+      selectedArea = null;
+      selectedLine = null;
+    }
+    if (tool !== 'area' && tool !== 'line' && draft.length) setDraft([]);
+    if (tool !== 'connect') connectFrom = null;
+    aligning = false;
+    measure = null;
   }
+
+  let depthField = $state<HTMLInputElement>();
+  let typingDepth = false;
 
   function onCanvasClick(x: number, y: number) {
     menu = null;
     if (measure) {
       measure = measure.length >= 2 ? [{ x, y }] : [...measure, { x, y }];
-      if (measure.length === 2) tick().then(() => document.getElementById(distanceId)?.focus());
+      if (measure.length === 2) {
+        // At once: a phone opens its keyboard only while the tap is being handled.
+        flushSync();
+        document.getElementById(distanceId)?.focus();
+      }
       return;
     }
     if (aligning) return;
@@ -260,7 +400,7 @@
         finishDraft(true);
         return;
       }
-      draft = [...draft, { x: sx, y: sy }];
+      setDraft([...draft, { x: sx, y: sy }]);
       return;
     }
     selectedEdge = null;
@@ -270,6 +410,11 @@
       const { map: next, id } = addNode(map, sx, sy, selectedNode);
       commit(next);
       selectedNode = id;
+      if (typingDepth) {
+        // Typing depths one after another: the keyboard stays for the next one.
+        flushSync();
+        depthField?.focus();
+      }
     } else if (tool === 'object') {
       const { map: added, id } = addNode(map, sx, sy, null);
       commit(updateNode(added, id, { type: 'object', object_kind: objectKind }));
@@ -279,21 +424,43 @@
     }
   }
 
+  /** The picture just chosen, until its size is known. */
+  let unplaced = '';
+
+  /** A new picture opens in the middle of what is in view, as large as fits. */
+  function placePicture(size: { w: number; h: number }) {
+    if (!map.underlay || map.underlay.ref !== unplaced) return;
+    unplaced = '';
+    const seen = view?.visibleBounds();
+    if (!seen) return;
+    const w = seen.maxX - seen.minX;
+    const h = seen.maxY - seen.minY;
+    const scale = Math.min(w / size.w, h / size.h) * 0.9;
+    patchUnderlay(
+      {
+        scale: Number(scale.toPrecision(4)),
+        dx: Math.round((seen.minX + (w - size.w * scale) / 2) * 10) / 10,
+        dy: Math.round((seen.minY + (h - size.h * scale) / 2) * 10) / 10,
+      },
+      'picture',
+    );
+  }
+
   /** Close the polygon or polyline being drawn; `closedByClick` when the first point was hit. */
   function finishDraft(closedByClick = false) {
     if (tool === 'area') {
       if (draft.length < 3) return;
       const { map: next, id } = addArea(map, draftKind, draft);
-      draft = [];
       commit(next);
+      draft = [];
       clearSelection();
       selectedArea = id;
     } else {
       if (draft.length < 2) return;
       const closed = lineClosed || (closedByClick && draft.length >= 3);
       const { map: next, id } = addLine(map, lineKind, draft, closed);
-      draft = [];
       commit(next);
+      draft = [];
       clearSelection();
       selectedLine = id;
     }
@@ -345,7 +512,7 @@
     if (done) {
       const start = dragStart;
       dragStart = null;
-      history = [...history.slice(-49), start];
+      steps = record(steps, { map: start, draft: [...draft], tool });
       map = next;
       onChange(next);
     } else {
@@ -395,12 +562,17 @@
     }
   }
 
+  /** What a number field or a text field with a comma holds. */
+  function numberOf(text: string | number | null): number {
+    return Number(String(text ?? '').replace(',', '.'));
+  }
+
   function addShot() {
     if (!selectedNode) return;
-    const distance = Number(survey.distance);
-    const azimuth = Number(survey.azimuth);
+    const distance = numberOf(survey.distance);
+    const azimuth = numberOf(survey.azimuth);
     if (!(distance > 0) || !Number.isFinite(azimuth)) return;
-    const depth = survey.depth.trim() === '' ? null : Number(survey.depth);
+    const depth = String(survey.depth ?? '').trim() === '' ? null : numberOf(survey.depth);
     const { map: next, id } = addSurveyShot(map, selectedNode, distance, azimuth, depth);
     if (!id) return;
     commit(next);
@@ -408,29 +580,35 @@
     survey = { distance: '', azimuth: '', depth: survey.depth };
   }
 
-  function patchNode(patch: Partial<(typeof map.nodes)[number]>) {
+  function patchNode(patch: Partial<(typeof map.nodes)[number]>, tag: string | null = null) {
     if (!selectedNode) return;
-    commit(updateNode(map, selectedNode, patch));
+    commit(updateNode(map, selectedNode, patch), tag && `${tag}:${selectedNode}`);
   }
 
-  function patchEdge(patch: Partial<MapEdge>) {
+  function patchEdge(patch: Partial<MapEdge>, tag: string | null = null) {
     if (!selectedEdge) return;
-    commit(updateEdge(map, selectedEdge.from, selectedEdge.to, patch));
+    commit(
+      updateEdge(map, selectedEdge.from, selectedEdge.to, patch),
+      tag && `${tag}:${selectedEdge.from}|${selectedEdge.to}`,
+    );
   }
 
-  function patchArea(patch: Partial<MapArea>) {
+  function patchArea(patch: Partial<MapArea>, tag: string | null = null) {
     if (!selectedArea) return;
-    commit(updateArea(map, selectedArea, patch));
+    commit(updateArea(map, selectedArea, patch), tag && `${tag}:${selectedArea}`);
   }
 
-  function patchLine(patch: Partial<MapLine>) {
+  function patchLine(patch: Partial<MapLine>, tag: string | null = null) {
     if (!selectedLine) return;
-    commit(updateLine(map, selectedLine, patch));
+    commit(updateLine(map, selectedLine, patch), tag && `${tag}:${selectedLine}`);
   }
 
-  function patchUnderlay(patch: Partial<NonNullable<SiteMap['underlay']>>) {
+  function patchUnderlay(
+    patch: Partial<NonNullable<SiteMap['underlay']>>,
+    tag: string | null = null,
+  ) {
     if (!map.underlay) return;
-    commit({ ...map, underlay: { ...map.underlay, ...patch } });
+    commit({ ...map, underlay: { ...map.underlay, ...patch } }, tag);
   }
 
   function chooseUnderlay(ref: string) {
@@ -440,17 +618,21 @@
       commit({ ...map, underlay: null });
       return;
     }
-    commit({
-      ...map,
-      underlay: {
-        ref,
-        scale: map.underlay?.scale ?? 0.1,
-        dx: map.underlay?.dx ?? 0,
-        dy: map.underlay?.dy ?? 0,
-        rotation: map.underlay?.rotation ?? 0,
-        opacity: map.underlay?.opacity ?? 0.5,
+    if (!map.underlay) unplaced = ref;
+    commit(
+      {
+        ...map,
+        underlay: {
+          ref,
+          scale: map.underlay?.scale ?? 0.1,
+          dx: map.underlay?.dx ?? 0,
+          dy: map.underlay?.dy ?? 0,
+          rotation: map.underlay?.rotation ?? 0,
+          opacity: map.underlay?.opacity ?? 0.5,
+        },
       },
-    });
+      'picture',
+    );
     showUnderlay = true;
   }
 
@@ -459,14 +641,17 @@
 
   function startMeasure() {
     aligning = false;
+    moreOpen = false;
     measure = [];
     measureDistance = '';
     showUnderlay = true;
   }
 
+  const measuredMetres = $derived(Number(measureDistance.toString().replace(',', '.')));
+
   function applyMeasure() {
     if (!map.underlay || !measure || measure.length < 2) return;
-    const next = rescaleUnderlay(map.underlay, measure[0], measure[1], Number(measureDistance));
+    const next = rescaleUnderlay(map.underlay, measure[0], measure[1], measuredMetres);
     if (!next) return;
     commit({ ...map, underlay: next });
     measure = null;
@@ -523,11 +708,15 @@
 
   /** Undo works anywhere in the editor except in a text field, which has its own. */
   function onEditorKey(e: KeyboardEvent) {
-    if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const key = e.key.toLowerCase();
+    const forward = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey);
+    if (!forward && key !== 'z') return;
     const el = e.target as HTMLElement | null;
     if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
     e.preventDefault();
-    undo();
+    if (forward) redo();
+    else undo();
   }
 
   /** Drawing keys, live only while the canvas has focus; letters only with the switch on. */
@@ -542,7 +731,7 @@
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       if (measure?.length) measure = measure.slice(0, -1);
-      else if (draft.length) draft = draft.slice(0, -1);
+      else if (draft.length) setDraft(draft.slice(0, -1));
       else deleteSelection();
       return;
     }
@@ -556,7 +745,7 @@
       else if (measure) measure = null;
       else if (aligning) aligning = false;
       else {
-        draft = [];
+        if (draft.length) setDraft([]);
         clearSelection();
       }
       return;
@@ -577,6 +766,8 @@
   }
 
   function onCanvasPointerDown() {
+    typingDepth = !!depthField && document.activeElement === depthField;
+    if (full) return;
     if (canvasEl && !canvasEl.contains(document.activeElement))
       canvasEl.focus({ preventScroll: true });
   }
@@ -667,6 +858,7 @@
       return;
     commit({ ...map, nodes: [], edges: [], areas: [], lines: [] });
     draft = [];
+    tool = 'add';
     clearSelection();
   }
 
@@ -694,8 +886,8 @@
     },
     {
       tool: 'move',
-      label: 'Move',
-      title: 'Drag things, click things to edit them',
+      label: 'Select',
+      title: 'Click things to edit them, drag them to move them',
       key: 'M',
       kinds: ['stickmap', 'sitemap'],
     },
@@ -734,8 +926,20 @@
       })),
   );
 
+  const frameTools = $derived<FrameTool[]>([
+    { value: 'move', label: 'Select', icon: FRAME_ICONS.select },
+    {
+      value: 'add',
+      label: map.kind === 'sitemap' ? 'Point' : 'Station',
+      icon: FRAME_ICONS.point,
+    },
+    { value: 'line', label: 'Line', icon: FRAME_ICONS.line },
+    { value: 'area', label: 'Area', icon: FRAME_ICONS.area },
+    { value: 'object', label: 'Object', icon: FRAME_ICONS.object },
+  ]);
+
   const SHORTCUTS: [string, string][] = [
-    ['A S C M L R O', 'Station, Survey, Connect, Move, Line, Area, Object tool'],
+    ['A S C M L R O', 'Station, Survey, Connect, Select, Line, Area, Object tool'],
     ['U', 'Show or hide the underlay'],
     ['?', 'This list'],
   ];
@@ -744,12 +948,12 @@
     ['Enter', 'Finish the line or area being drawn'],
     ['Escape', 'Cancel drawing, measuring or aligning; clear the selection'],
     ['Ctrl/⌘ Z', 'Undo'],
+    ['Ctrl/⌘ Shift Z', 'Redo'],
     ['+ − [ ] 0, arrows', 'Zoom, rotate, reset and pan the view (map focused)'],
   ];
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="editor" onkeydown={onEditorKey}>
+{#snippet meta()}
   <div class="meta">
     <label>
       Kind
@@ -771,752 +975,597 @@
       />
     </label>
   </div>
+{/snippet}
 
-  <div class="toolbar">
-    <Toolbar
-      items={toolItems}
-      bind:value={tool}
-      label="Drawing tool"
-      showShortcuts={shortcutsOn}
-      class="tools"
-      onchange={setTool}
+{#snippet canvas()}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class={['canvas-focus', { focused: canvasFocus, full }]}
+    bind:this={canvasEl}
+    tabindex="0"
+    role="group"
+    aria-label="Drawing canvas"
+    aria-describedby="{distanceId}-hint"
+    onkeydown={onCanvasKey}
+    onfocusin={() => (canvasFocus = true)}
+    onfocusout={onCanvasFocusOut}
+    onpointerdowncapture={onCanvasPointerDown}
+    onmousedown={(e) => {
+      // A tap on the drawing must not close the keyboard of a depth being typed.
+      if (full) e.preventDefault();
+    }}
+  >
+    <SiteMapView
+      bind:this={view}
+      {map}
+      editable
+      steady
+      fill={full}
+      {selection}
+      draft={measure ?? draft}
+      {underlayHref}
+      {showUnderlay}
+      locator={showUnderlay ? locatorLayer : null}
+      alignUnderlay={aligning}
+      {underlaySize}
+      {onCanvasClick}
+      onNodeClick={picksNodes ? onNodeClick : undefined}
+      onEdgeClick={picksNodes ? onEdgeClick : undefined}
+      onAreaClick={picksShapes ? onAreaClick : undefined}
+      onLineClick={picksShapes ? onLineClick : undefined}
+      onNodeMove={picksNodes ? onNodeMove : undefined}
+      {onLinePointMove}
+      {onAreaPointMove}
+      {onUnderlayMove}
+      {onUnderlayRotate}
+      {onLongPress}
     />
-    {#if tool === 'area'}
-      <label class="inline">
-        as
-        <select bind:value={draftKind}>
-          {#each AREA_KINDS as a (a.kind)}<option value={a.kind}>{a.label}</option>{/each}
-        </select>
-      </label>
-    {:else if tool === 'line'}
-      <label class="inline">
-        as
-        <select bind:value={lineKind}>
-          {#each LINE_KINDS as l (l.kind)}<option value={l.kind}>{l.label}</option>{/each}
-        </select>
-      </label>
-      <label class="inline"><input type="checkbox" bind:checked={lineClosed} /> closed</label>
+    {#if menu}
+      <div
+        class="context-menu"
+        role="menu"
+        aria-label="Actions"
+        bind:this={menuEl}
+        tabindex="-1"
+        onkeydown={onMenuKey}
+        style:left="{menu.x}px"
+        style:top="{menu.y}px"
+      >
+        {#if menu.kind !== 'canvas'}
+          <button
+            type="button"
+            role="menuitem"
+            onclick={() => menuAction(() => (full ? (moreOpen = true) : (sheetOpen = true)))}
+          >
+            Edit details
+          </button>
+          <button type="button" role="menuitem" onclick={() => menuAction(deleteSelection)}>
+            Delete
+          </button>
+        {:else}
+          {#if draft.length}
+            <button type="button" role="menuitem" onclick={() => menuAction(() => finishDraft())}>
+              Finish shape
+            </button>
+          {/if}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!steps.past.length}
+            onclick={() => menuAction(undo)}
+          >
+            Undo
+          </button>
+        {/if}
+        <button type="button" role="menuitem" onclick={() => menuAction(() => {})}> Cancel </button>
+      </div>
     {/if}
-    <label class="inline">
-      Snap
-      <select bind:value={grid}>
-        <option value={0.5}>0.5 m</option>
-        <option value={1}>1 m</option>
-        <option value={5}>5 m</option>
+  </div>
+{/snippet}
+
+{#snippet details()}
+  {#if tool === 'survey' && node}
+    <h3>Shot from <span class="dl-num">{node.label || node.id}</span></h3>
+    <div class="xy">
+      <label>
+        Distance (m)<input type="number" step="0.1" min="0" bind:value={survey.distance} />
+      </label>
+      <label>
+        Bearing (°)<input type="number" step="1" min="0" max="359" bind:value={survey.azimuth} />
+      </label>
+    </div>
+    <label>
+      Depth at new station (m)<input type="number" step="0.1" bind:value={survey.depth} />
+    </label>
+    <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={addShot}>
+      Add station
+    </button>
+    <p class="muted">
+      Compass bearings are true to the drawing's north ({map.north}°). Each shot becomes a station
+      and a surveyed line with its distance and azimuth stored.
+    </p>
+  {:else if node}
+    <h3>
+      {node.type === 'object' ? 'Object' : 'Station'} <span class="dl-num">{node.id}</span>
+    </h3>
+    <label>
+      Type
+      <select
+        value={node.type}
+        onchange={(e) => patchNode({ type: e.currentTarget.value as NodeType })}
+      >
+        {#each nodeTypes as t (t.type)}
+          <option value={t.type} title={t.hint}>{t.label}</option>
+        {/each}
       </select>
     </label>
-    {#if map.underlay || locator}
-      <label class="inline">
-        <input type="checkbox" bind:checked={showUnderlay} /> underlay{#if shortcutsOn}
-          <kbd>U</kbd>{/if}
+    {#if node.type === 'object'}
+      <div class="field">
+        <span>Object</span>
+        <ObjectPicker
+          compact
+          value={node.object_kind ?? 'other'}
+          onchange={(kind) => patchNode({ object_kind: kind })}
+        />
+      </div>
+      <label class="row">
+        Colour
+        <input
+          type="color"
+          value={node.color ?? '#94a3b8'}
+          oninput={(e) => patchNode({ color: e.currentTarget.value }, 'color')}
+        />
+        {#if node.color}
+          <button
+            type="button"
+            class="dl-btn dl-btn-ghost dl-btn-sm"
+            onclick={() => patchNode({ color: null })}
+          >
+            default
+          </button>
+        {/if}
       </label>
     {/if}
-    <span class="spacer"></span>
-    <span class="tool-actions">
-      <button
-        type="button"
-        class="dl-btn dl-btn-ghost dl-btn-sm"
-        onclick={undo}
-        disabled={!history.length}
-      >
-        Undo
-      </button>
-      <button
-        type="button"
-        class="dl-btn dl-btn-ghost dl-btn-sm"
-        onclick={deleteSelection}
-        disabled={!hasSelection}
-      >
-        Delete
-      </button>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={openJson}>JSON</button>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={clear}>
-        Clear
-      </button>
-      <span class="help-wrap">
-        <Popover bind:open={helpOpen} label="Keyboard shortcuts" focus="first" class="help">
-          {#snippet trigger(props)}
-            <button
-              {...props}
-              class="dl-btn dl-btn-ghost dl-btn-sm"
-              aria-label="Keyboard shortcuts"
-            >
-              ?
-            </button>
-          {/snippet}
-          <label class="switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={shortcutsOn}
-              onchange={(e) => toggleShortcuts(e.currentTarget.checked)}
-            />
-            Enable single-key shortcuts
-          </label>
-          <p class="muted">
-            Shortcuts work while the drawing canvas has focus (click or Tab to it).
-          </p>
-          <dl class="keys">
-            {#each shortcutsOn ? [...SHORTCUTS, ...ALWAYS] : ALWAYS as [k, what] (k)}
-              <dt><kbd>{k}</kbd></dt>
-              <dd>{what}</dd>
-            {/each}
-          </dl>
-        </Popover>
-      </span>
-    </span>
-  </div>
-
-  <div class="canvas-row">
-    <div class="canvas">
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-      <div
-        class={['canvas-focus', { focused: canvasFocus }]}
-        bind:this={canvasEl}
-        tabindex="0"
-        role="group"
-        aria-label="Drawing canvas"
-        aria-describedby="{distanceId}-hint"
-        onkeydown={onCanvasKey}
-        onfocusin={() => (canvasFocus = true)}
-        onfocusout={onCanvasFocusOut}
-        onpointerdowncapture={onCanvasPointerDown}
-      >
-        <SiteMapView
-          {map}
-          editable
-          {selection}
-          draft={measure ?? draft}
-          {underlayHref}
-          {showUnderlay}
-          locator={showUnderlay ? locatorLayer : null}
-          alignUnderlay={aligning}
-          {underlaySize}
-          {onCanvasClick}
-          {onNodeClick}
-          {onEdgeClick}
-          {onAreaClick}
-          {onLineClick}
-          {onNodeMove}
-          {onLinePointMove}
-          {onAreaPointMove}
-          {onUnderlayMove}
-          {onUnderlayRotate}
-          {onLongPress}
+    <label>
+      Label
+      <input
+        type="text"
+        value={node.label}
+        maxlength="80"
+        onchange={(e) => patchNode({ label: e.currentTarget.value })}
+      />
+    </label>
+    <label>
+      Depth (m)
+      <input
+        type="number"
+        step="0.1"
+        value={node.depth ?? ''}
+        onchange={(e) => patchNode({ depth: numberOrNull(e.currentTarget.value) })}
+      />
+    </label>
+    <div class="xy">
+      <label>
+        East (m)
+        <input
+          type="number"
+          step="0.5"
+          value={node.x}
+          onchange={(e) => patchNode({ x: Number(e.currentTarget.value) })}
         />
-        {#if menu}
-          <div
-            class="context-menu"
-            role="menu"
-            aria-label="Actions"
-            bind:this={menuEl}
-            tabindex="-1"
-            onkeydown={onMenuKey}
-            style:left="{menu.x}px"
-            style:top="{menu.y}px"
-          >
-            {#if menu.kind !== 'canvas'}
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => menuAction(() => (sheetOpen = true))}
-              >
-                Edit details
-              </button>
-              <button type="button" role="menuitem" onclick={() => menuAction(deleteSelection)}>
-                Delete
-              </button>
-            {:else}
-              {#if draft.length}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => menuAction(() => finishDraft())}
-                >
-                  Finish shape
-                </button>
-              {/if}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!history.length}
-                onclick={() => menuAction(undo)}
-              >
-                Undo
-              </button>
-            {/if}
-            <button type="button" role="menuitem" onclick={() => menuAction(() => {})}>
-              Cancel
-            </button>
-          </div>
-        {/if}
-      </div>
-      {#if canvasFocus && shortcutsOn}
-        <p class="focus-note" aria-hidden="true">Shortcuts active · <kbd>?</kbd> lists them</p>
-      {/if}
-      {#if tool === 'object' && !aligning && !measure}
-        <ObjectPicker value={objectKind} onchange={(kind) => (objectKind = kind)} />
-      {/if}
-      <p class="hint" id="{distanceId}-hint">
-        {#if measure}
-          {measure.length < 2
-            ? `Click point ${measure.length + 1} of 2 on the underlay, two spots a known distance apart.`
-            : 'Type the real distance between the two points in the panel.'}
-        {:else if aligning}
-          Drag to move the underlay; drag the round handle to turn it. Escape ends aligning.
-        {:else if tool === 'area' || tool === 'line'}
-          {draft.length
-            ? `${draft.length} points. Press Enter to finish${tool === 'area' ? ', or click the first point to close' : ''}; Backspace removes the last point.`
-            : tool === 'area'
-              ? 'Click the corners of the area. Areas sit under everything else.'
-              : 'Click along the line. A depth contour gets its depth in the panel afterwards; a dive path shows direction arrows.'}
-        {:else if tool === 'survey'}
-          {node
-            ? `Shooting from ${node.label || node.id}. Enter distance and bearing in the panel.`
-            : 'Select the station to shoot from first.'}
-        {:else if tool === 'object'}
-          Click to place a {OBJECT_KINDS.find((o) => o.kind === objectKind)?.label.toLowerCase()}.
-        {:else if map.nodes.length === 0}
-          Click or tap anywhere to place the {map.kind === 'sitemap' ? 'entry point' : 'entrance'},
-          then keep clicking to lay the line. Drag to move, shift-click two stations to connect
-          them; on a touch screen, pinch to zoom and press and hold for actions.
-        {:else if tool === 'add'}
-          Adding after <strong>{node?.label || node?.id || 'nothing'}</strong>. Click a station
-          first to branch from it.
-        {:else if tool === 'connect'}
-          {connectFrom ? `Now click the other end for ${connectFrom}.` : 'Click the first station.'}
-        {:else}
-          Drag stations, line points and area corners. Click a line, contour or area to edit it.
-        {/if}
-      </p>
+      </label>
+      <label>
+        South (m)
+        <input
+          type="number"
+          step="0.5"
+          value={node.y}
+          onchange={(e) => patchNode({ y: Number(e.currentTarget.value) })}
+        />
+      </label>
     </div>
-
-    <aside class={['panel', { closed: !sheetOpen }]} aria-label="Map details">
-      <button
-        type="button"
-        class="sheet-toggle"
-        aria-expanded={sheetOpen}
-        onclick={() => (sheetOpen = !sheetOpen)}
+    {#if map.kind === 'stickmap'}
+      <div class="xy">
+        <label>
+          Left (m)
+          <input
+            type="number"
+            step="0.5"
+            min="0"
+            value={node.left ?? ''}
+            placeholder="passage"
+            onchange={(e) => patchNode({ left: numberOrNull(e.currentTarget.value) })}
+          />
+        </label>
+        <label>
+          Right (m)
+          <input
+            type="number"
+            step="0.5"
+            min="0"
+            value={node.right ?? ''}
+            placeholder="width"
+            onchange={(e) => patchNode({ right: numberOrNull(e.currentTarget.value) })}
+          />
+        </label>
+      </div>
+    {/if}
+  {:else if edge}
+    <h3>Line <span class="dl-num">{edge.from} → {edge.to}</span></h3>
+    <div class="xy">
+      <label>
+        Distance (m)
+        <input
+          type="number"
+          step="0.1"
+          value={edge.distance ?? ''}
+          placeholder="drawn length"
+          onchange={(e) => patchEdge({ distance: numberOrNull(e.currentTarget.value) })}
+        />
+      </label>
+      <label>
+        Azimuth (°)
+        <input
+          type="number"
+          step="1"
+          min="0"
+          max="359"
+          value={edge.azimuth ?? ''}
+          onchange={(e) => patchEdge({ azimuth: numberOrNull(e.currentTarget.value) })}
+        />
+      </label>
+    </div>
+    <label>
+      Style
+      <select
+        value={edge.style}
+        onchange={(e) => patchEdge({ style: e.currentTarget.value as MapEdge['style'] })}
       >
-        {sheetOpen ? 'Hide details' : 'Show details'}
-      </button>
-      <div class="sheet-body">
-        {#if tool === 'survey' && node}
-          <h3>Shot from <span class="dl-num">{node.label || node.id}</span></h3>
-          <div class="xy">
-            <label>
-              Distance (m)<input type="number" step="0.1" min="0" bind:value={survey.distance} />
-            </label>
-            <label>
-              Bearing (°)<input
-                type="number"
-                step="1"
-                min="0"
-                max="359"
-                bind:value={survey.azimuth}
-              />
-            </label>
-          </div>
-          <label>
-            Depth at new station (m)<input type="number" step="0.1" bind:value={survey.depth} />
-          </label>
-          <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={addShot}>
-            Add station
-          </button>
-          <p class="muted">
-            Compass bearings are true to the drawing's north ({map.north}°). Each shot becomes a
-            station and a surveyed line with its distance and azimuth stored.
-          </p>
-        {:else if node}
-          <h3>
-            {node.type === 'object' ? 'Object' : 'Station'} <span class="dl-num">{node.id}</span>
-          </h3>
-          <label>
-            Type
-            <select
-              value={node.type}
-              onchange={(e) => patchNode({ type: e.currentTarget.value as NodeType })}
-            >
-              {#each nodeTypes as t (t.type)}
-                <option value={t.type} title={t.hint}>{t.label}</option>
-              {/each}
-            </select>
-          </label>
-          {#if node.type === 'object'}
-            <div class="field">
-              <span>Object</span>
-              <ObjectPicker
-                compact
-                value={node.object_kind ?? 'other'}
-                onchange={(kind) => patchNode({ object_kind: kind })}
-              />
-            </div>
-            <label class="row">
-              Colour
-              <input
-                type="color"
-                value={node.color ?? '#94a3b8'}
-                oninput={(e) => patchNode({ color: e.currentTarget.value })}
-              />
-              {#if node.color}
-                <button
-                  type="button"
-                  class="dl-btn dl-btn-ghost dl-btn-sm"
-                  onclick={() => patchNode({ color: null })}
-                >
-                  default
-                </button>
-              {/if}
-            </label>
-          {/if}
-          <label>
-            Label
-            <input
-              type="text"
-              value={node.label}
-              maxlength="80"
-              onchange={(e) => patchNode({ label: e.currentTarget.value })}
-            />
-          </label>
-          <label>
-            Depth (m)
-            <input
-              type="number"
-              step="0.1"
-              value={node.depth ?? ''}
-              onchange={(e) => patchNode({ depth: numberOrNull(e.currentTarget.value) })}
-            />
-          </label>
-          <div class="xy">
-            <label>
-              East (m)
-              <input
-                type="number"
-                step="0.5"
-                value={node.x}
-                onchange={(e) => patchNode({ x: Number(e.currentTarget.value) })}
-              />
-            </label>
-            <label>
-              South (m)
-              <input
-                type="number"
-                step="0.5"
-                value={node.y}
-                onchange={(e) => patchNode({ y: Number(e.currentTarget.value) })}
-              />
-            </label>
-          </div>
-          {#if map.kind === 'stickmap'}
-            <div class="xy">
-              <label>
-                Left (m)
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={node.left ?? ''}
-                  placeholder="passage"
-                  onchange={(e) => patchNode({ left: numberOrNull(e.currentTarget.value) })}
-                />
-              </label>
-              <label>
-                Right (m)
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={node.right ?? ''}
-                  placeholder="width"
-                  onchange={(e) => patchNode({ right: numberOrNull(e.currentTarget.value) })}
-                />
-              </label>
-            </div>
-          {/if}
-        {:else if edge}
-          <h3>Line <span class="dl-num">{edge.from} → {edge.to}</span></h3>
-          <div class="xy">
-            <label>
-              Distance (m)
-              <input
-                type="number"
-                step="0.1"
-                value={edge.distance ?? ''}
-                placeholder="drawn length"
-                onchange={(e) => patchEdge({ distance: numberOrNull(e.currentTarget.value) })}
-              />
-            </label>
-            <label>
-              Azimuth (°)
-              <input
-                type="number"
-                step="1"
-                min="0"
-                max="359"
-                value={edge.azimuth ?? ''}
-                onchange={(e) => patchEdge({ azimuth: numberOrNull(e.currentTarget.value) })}
-              />
-            </label>
-          </div>
-          <label>
-            Style
-            <select
-              value={edge.style}
-              onchange={(e) => patchEdge({ style: e.currentTarget.value as MapEdge['style'] })}
-            >
-              {#each edgeStylesFor(map.kind) as s (s.style)}<option value={s.style}>
-                  {s.label}
-                </option>{/each}
-            </select>
-          </label>
-          <label>
-            Note
-            <input
-              type="text"
-              value={edge.note}
-              maxlength="120"
-              placeholder="e.g. silty, low, arrows point out"
-              onchange={(e) => patchEdge({ note: e.currentTarget.value })}
-            />
-          </label>
-        {:else if line}
-          <h3>
-            {LINE_KINDS.find((k) => k.kind === line.kind)?.label}
-            <span class="dl-num">{line.id}</span>
-          </h3>
-          <label>
-            Kind
-            <select
-              value={line.kind}
-              onchange={(e) => patchLine({ kind: e.currentTarget.value as LineKind })}
-            >
-              {#each LINE_KINDS as l (l.kind)}<option value={l.kind}>{l.label}</option>{/each}
-            </select>
-          </label>
-          <label>
-            Label
-            <input
-              type="text"
-              value={line.label}
-              maxlength="80"
-              placeholder={line.kind === 'path' ? 'e.g. the classic loop' : ''}
-              onchange={(e) => patchLine({ label: e.currentTarget.value })}
-            />
-          </label>
-          <label>
-            Depth (m)
-            <input
-              type="number"
-              step="0.1"
-              value={line.depth ?? ''}
-              placeholder={line.kind === 'depth' ? 'depth of this contour' : 'optional'}
-              onchange={(e) => patchLine({ depth: numberOrNull(e.currentTarget.value) })}
-            />
-          </label>
-          <label class="row">
-            <input
-              type="checkbox"
-              checked={line.closed}
-              onchange={(e) => patchLine({ closed: e.currentTarget.checked })}
-            /> closed loop
-          </label>
-          <p class="muted">
-            {line.points.length} points · {Math.round(lineLength(line))} m. Drag the handles to reshape.
-          </p>
-        {:else if area}
-          <h3>Area <span class="dl-num">{area.id}</span></h3>
-          <label>
-            Kind
-            <select
-              value={area.kind}
-              onchange={(e) => patchArea({ kind: e.currentTarget.value as AreaKind })}
-            >
-              {#each AREA_KINDS as a (a.kind)}<option value={a.kind}>{a.label}</option>{/each}
-            </select>
-          </label>
-          <label>
-            Label
-            <input
-              type="text"
-              value={area.label}
-              maxlength="80"
-              onchange={(e) => patchArea({ label: e.currentTarget.value })}
-            />
-          </label>
-          <label>
-            Depth (m)
-            <input
-              type="number"
-              step="0.1"
-              value={area.depth ?? ''}
-              placeholder={area.kind === 'depth' ? 'shallow edge of the band' : 'optional'}
-              onchange={(e) => patchArea({ depth: numberOrNull(e.currentTarget.value) })}
-            />
-          </label>
-          <p class="muted">{area.points.length} corners. Drag the corners to reshape.</p>
-        {:else}
-          <h3>{map.title || defaultTitle(map.kind)}</h3>
-          <p class="muted">{mapSummary(map)}</p>
-          <p class="muted">
-            Select a station, a line, a contour or an area to edit it. Coordinates are metres in
-            plan view; the compass follows the north bearing below.
-          </p>
-        {/if}
+        {#each edgeStylesFor(map.kind) as s (s.style)}<option value={s.style}>
+            {s.label}
+          </option>{/each}
+      </select>
+    </label>
+    <label>
+      Note
+      <input
+        type="text"
+        value={edge.note}
+        maxlength="120"
+        placeholder="e.g. silty, low, arrows point out"
+        onchange={(e) => patchEdge({ note: e.currentTarget.value })}
+      />
+    </label>
+  {:else if line}
+    <h3>
+      {LINE_KINDS.find((k) => k.kind === line.kind)?.label}
+      <span class="dl-num">{line.id}</span>
+    </h3>
+    <label>
+      Kind
+      <select
+        value={line.kind}
+        onchange={(e) => patchLine({ kind: e.currentTarget.value as LineKind })}
+      >
+        {#each LINE_KINDS as l (l.kind)}<option value={l.kind}>{l.label}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Label
+      <input
+        type="text"
+        value={line.label}
+        maxlength="80"
+        placeholder={line.kind === 'path' ? 'e.g. the classic loop' : ''}
+        onchange={(e) => patchLine({ label: e.currentTarget.value })}
+      />
+    </label>
+    <label>
+      Depth (m)
+      <input
+        type="number"
+        step="0.1"
+        value={line.depth ?? ''}
+        placeholder={line.kind === 'depth' ? 'depth of this contour' : 'optional'}
+        onchange={(e) => patchLine({ depth: numberOrNull(e.currentTarget.value) })}
+      />
+    </label>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={line.closed}
+        onchange={(e) => patchLine({ closed: e.currentTarget.checked })}
+      /> closed loop
+    </label>
+    <p class="muted">
+      {line.points.length} points · {Math.round(lineLength(line))} m. Drag the handles to reshape.
+    </p>
+  {:else if area}
+    <h3>Area <span class="dl-num">{area.id}</span></h3>
+    <label>
+      Kind
+      <select
+        value={area.kind}
+        onchange={(e) => patchArea({ kind: e.currentTarget.value as AreaKind })}
+      >
+        {#each AREA_KINDS as a (a.kind)}<option value={a.kind}>{a.label}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Label
+      <input
+        type="text"
+        value={area.label}
+        maxlength="80"
+        onchange={(e) => patchArea({ label: e.currentTarget.value })}
+      />
+    </label>
+    <label>
+      Depth (m)
+      <input
+        type="number"
+        step="0.1"
+        value={area.depth ?? ''}
+        placeholder={area.kind === 'depth' ? 'shallow edge of the band' : 'optional'}
+        onchange={(e) => patchArea({ depth: numberOrNull(e.currentTarget.value) })}
+      />
+    </label>
+    <p class="muted">{area.points.length} corners. Drag the corners to reshape.</p>
+  {:else}
+    <h3>{map.title || defaultTitle(map.kind)}</h3>
+    <p class="muted">{mapSummary(map)}</p>
+    <p class="muted">
+      Select a station, a line, a contour or an area to edit it. Coordinates are metres in plan
+      view; the compass follows the north bearing below.
+    </p>
+  {/if}
 
-        <details class="section" open={!node && !edge && !line && !area}>
-          <summary>Map</summary>
-          <label>
-            North (&deg;)
-            <input
-              type="number"
-              step="1"
-              min="0"
-              max="359"
-              value={map.north}
-              onchange={(e) => commit({ ...map, north: numberOrNull(e.currentTarget.value) ?? 0 })}
-            />
-          </label>
-          <div class="xy">
-            <label>
-              Origin lat
-              <input
-                type="number"
-                step="any"
-                value={map.origin?.lat ?? ''}
-                placeholder="of (0, 0)"
-                onchange={(e) => {
-                  const lat = numberOrNull(e.currentTarget.value);
-                  commit({
-                    ...map,
-                    origin: lat === null ? null : { lat, lon: map.origin?.lon ?? 0 },
-                  });
-                }}
-              />
-            </label>
-            <label>
-              Origin lon
-              <input
-                type="number"
-                step="any"
-                value={map.origin?.lon ?? ''}
-                onchange={(e) => {
-                  const lon = numberOrNull(e.currentTarget.value);
-                  commit({
-                    ...map,
-                    origin: lon === null ? null : { lat: map.origin?.lat ?? 0, lon },
-                  });
-                }}
-              />
-            </label>
-          </div>
-          <label>
-            Notes
-            <textarea
-              rows="3"
-              value={map.notes}
-              maxlength="2000"
-              onchange={(e) => commit({ ...map, notes: e.currentTarget.value })}></textarea>
-          </label>
-        </details>
+  <details class="section" open={!node && !edge && !line && !area}>
+    <summary>Map</summary>
+    <label>
+      North (&deg;)
+      <input
+        type="number"
+        step="1"
+        min="0"
+        max="359"
+        value={map.north}
+        onchange={(e) => commit({ ...map, north: numberOrNull(e.currentTarget.value) ?? 0 })}
+      />
+    </label>
+    <div class="xy">
+      <label>
+        Origin lat
+        <input
+          type="number"
+          step="any"
+          value={map.origin?.lat ?? ''}
+          placeholder="of (0, 0)"
+          onchange={(e) => {
+            const lat = numberOrNull(e.currentTarget.value);
+            commit({
+              ...map,
+              origin: lat === null ? null : { lat, lon: map.origin?.lon ?? 0 },
+            });
+          }}
+        />
+      </label>
+      <label>
+        Origin lon
+        <input
+          type="number"
+          step="any"
+          value={map.origin?.lon ?? ''}
+          onchange={(e) => {
+            const lon = numberOrNull(e.currentTarget.value);
+            commit({
+              ...map,
+              origin: lon === null ? null : { lat: map.origin?.lat ?? 0, lon },
+            });
+          }}
+        />
+      </label>
+    </div>
+    <label>
+      Notes
+      <textarea
+        rows="3"
+        value={map.notes}
+        maxlength="2000"
+        onchange={(e) => commit({ ...map, notes: e.currentTarget.value })}></textarea>
+    </label>
+  </details>
 
-        {#if map.origin || underlays.length}
-          <details class="section" open={!!map.underlay || !!locator}>
-            <summary>Trace over</summary>
-            {#if map.origin}
-              <div class="trace-block">
-                <div class="trace-actions">
-                  <button
-                    type="button"
-                    class="dl-btn dl-btn-ghost dl-btn-sm"
-                    aria-busy={locatorBusy}
-                    disabled={locatorBusy}
-                    onclick={traceLocator}
-                  >
-                    {locatorBusy
-                      ? 'Drawing the locator map…'
-                      : locator
-                        ? 'Re-render the locator map'
-                        : 'Trace over the locator map'}
-                  </button>
-                  {#if locator}
-                    <label class="inline">
-                      <input type="checkbox" bind:checked={locatorShown} /> show
-                    </label>
-                  {/if}
-                </div>
-                <div class="xy">
-                  <label>
-                    Detail (zoom)<input
-                      type="number"
-                      min="10"
-                      max="19"
-                      step="1"
-                      value={locatorZoom ?? ''}
-                      placeholder="auto"
-                      onchange={(e) => (locatorZoom = numberOrNull(e.currentTarget.value))}
-                    />
-                  </label>
-                  {#if locator}
-                    <label>
-                      Opacity<input
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.05"
-                        bind:value={locatorOpacity}
-                      />
-                    </label>
-                  {/if}
-                </div>
-                {#if locatorError}<p class="error" role="alert">{locatorError}</p>{/if}
-                <p class="muted">
-                  The basemap is drawn at the map's origin, north-up and to scale, so it needs no
-                  aligning. It stays in this browser and is never saved.
-                </p>
-                {#if locatorAttribution}<p class="muted">Basemap {locatorAttribution}</p>{/if}
-              </div>
-            {/if}
-            {#if underlays.length}
-              <label>
-                Underlay
-                <select
-                  value={map.underlay?.ref ?? ''}
-                  onchange={(e) => chooseUnderlay(e.currentTarget.value)}
-                >
-                  <option value="">— none —</option>
-                  {#each underlays as u (u.ref)}<option value={u.ref}>{u.label}</option>{/each}
-                </select>
+  {#if map.origin || underlays.length}
+    <details class="section" open={!!map.underlay || !!locator}>
+      <summary>Trace over</summary>
+      {#if map.origin}
+        <div class="trace-block">
+          <div class="trace-actions">
+            <button
+              type="button"
+              class="dl-btn dl-btn-ghost dl-btn-sm"
+              aria-busy={locatorBusy}
+              disabled={locatorBusy}
+              onclick={traceLocator}
+            >
+              {locatorBusy
+                ? 'Drawing the locator map…'
+                : locator
+                  ? 'Re-render the locator map'
+                  : 'Trace over the locator map'}
+            </button>
+            {#if locator}
+              <label class="inline">
+                <input type="checkbox" bind:checked={locatorShown} /> show
               </label>
             {/if}
-            {#if map.underlay && underlayHref}
-              <div class="trace-actions">
-                <button
-                  type="button"
-                  class={[
-                    'dl-btn dl-btn-sm',
-                    { 'dl-btn-solid': aligning, 'dl-btn-ghost': !aligning },
-                  ]}
-                  aria-pressed={aligning}
-                  onclick={() => {
-                    aligning = !aligning;
-                    measure = null;
-                    showUnderlay = true;
-                  }}
-                >
-                  Drag to align
-                </button>
-                <button
-                  type="button"
-                  class={[
-                    'dl-btn dl-btn-sm',
-                    { 'dl-btn-solid': !!measure, 'dl-btn-ghost': !measure },
-                  ]}
-                  aria-pressed={!!measure}
-                  onclick={() => (measure ? (measure = null) : startMeasure())}
-                >
-                  Scale by two points
-                </button>
-              </div>
-              {#if measure}
-                <div class="measure">
-                  <label for={distanceId}>Distance between the points (m)</label>
-                  <div class="measure-row">
-                    <input
-                      id={distanceId}
-                      type="number"
-                      min="0"
-                      step="0.1"
-                      bind:value={measureDistance}
-                      disabled={measure.length < 2}
-                      onkeydown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          applyMeasure();
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      class="dl-btn dl-btn-solid dl-btn-sm"
-                      disabled={measure.length < 2 || !(Number(measureDistance) > 0)}
-                      onclick={applyMeasure}
-                    >
-                      Apply scale
-                    </button>
-                  </div>
-                  <p class="muted">
-                    {measure.length < 2
-                      ? `Click ${2 - measure.length} more point${measure.length === 1 ? '' : 's'} on the canvas.`
-                      : 'The first point stays put; the underlay grows or shrinks around it.'}
-                  </p>
-                </div>
-              {/if}
-            {/if}
-            {#if map.underlay}
-              <div class="xy">
-                <label>
-                  Scale (m/px)<input
-                    type="number"
-                    step="0.001"
-                    min="0.001"
-                    value={map.underlay.scale}
-                    onchange={(e) => patchUnderlay({ scale: Number(e.currentTarget.value) || 0.1 })}
-                  />
-                </label>
-                <label>
-                  Rotation (°)<input
-                    type="number"
-                    step="1"
-                    value={map.underlay.rotation}
-                    onchange={(e) =>
-                      patchUnderlay({ rotation: Number(e.currentTarget.value) || 0 })}
-                  />
-                </label>
-              </div>
-              <div class="xy">
-                <label>
-                  Shift east (m)<input
-                    type="number"
-                    step="1"
-                    value={map.underlay.dx}
-                    onchange={(e) => patchUnderlay({ dx: Number(e.currentTarget.value) || 0 })}
-                  />
-                </label>
-                <label>
-                  Shift south (m)<input
-                    type="number"
-                    step="1"
-                    value={map.underlay.dy}
-                    onchange={(e) => patchUnderlay({ dy: Number(e.currentTarget.value) || 0 })}
-                  />
-                </label>
-              </div>
+          </div>
+          <div class="xy">
+            <label>
+              Detail (zoom)<input
+                type="number"
+                min="10"
+                max="19"
+                step="1"
+                value={locatorZoom ?? ''}
+                placeholder="auto"
+                onchange={(e) => (locatorZoom = numberOrNull(e.currentTarget.value))}
+              />
+            </label>
+            {#if locator}
               <label>
                 Opacity<input
                   type="range"
                   min="0"
                   max="1"
                   step="0.05"
-                  value={map.underlay.opacity}
-                  oninput={(e) => patchUnderlay({ opacity: Number(e.currentTarget.value) })}
+                  bind:value={locatorOpacity}
                 />
               </label>
-              <p class="muted">
-                The underlay is a tracing aid only — it is never part of the published drawing.
-              </p>
-              {#if underlayPicture?.public}
-                <p class="error" role="note">
-                  Visitors can see this picture on the site page. If it is not yours to publish,
-                  untick “public” in the Photos tab.
-                </p>
-              {/if}
             {/if}
-          </details>
+          </div>
+          {#if locatorError}<p class="error" role="alert">{locatorError}</p>{/if}
+          <p class="muted">
+            The basemap is drawn at the map's origin, north-up and to scale, so it needs no
+            aligning. It stays in this browser and is never saved.
+          </p>
+          {#if locatorAttribution}<p class="muted">Basemap {locatorAttribution}</p>{/if}
+        </div>
+      {/if}
+      {#if underlays.length}
+        <label>
+          Underlay
+          <select
+            value={map.underlay?.ref ?? ''}
+            onchange={(e) => chooseUnderlay(e.currentTarget.value)}
+          >
+            <option value="">— none —</option>
+            {#each underlays as u (u.ref)}<option value={u.ref}>{u.label}</option>{/each}
+          </select>
+        </label>
+      {/if}
+      {#if map.underlay && underlayHref}
+        <div class="trace-actions">
+          <button
+            type="button"
+            class={['dl-btn dl-btn-sm', { 'dl-btn-solid': aligning, 'dl-btn-ghost': !aligning }]}
+            aria-pressed={aligning}
+            onclick={() => {
+              aligning = !aligning;
+              measure = null;
+              showUnderlay = true;
+            }}
+          >
+            Drag to align
+          </button>
+          <button
+            type="button"
+            class={['dl-btn dl-btn-sm', { 'dl-btn-solid': !!measure, 'dl-btn-ghost': !measure }]}
+            aria-pressed={!!measure}
+            onclick={() => (measure ? (measure = null) : startMeasure())}
+          >
+            Scale by two points
+          </button>
+        </div>
+        {#if measure}
+          <div class="measure">
+            <label for={distanceId}>Distance between the points (m)</label>
+            <div class="measure-row">
+              <input
+                id={distanceId}
+                type="number"
+                min="0"
+                step="0.1"
+                bind:value={measureDistance}
+                disabled={measure.length < 2}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyMeasure();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                class="dl-btn dl-btn-solid dl-btn-sm"
+                disabled={measure.length < 2 || !(Number(measureDistance) > 0)}
+                onclick={applyMeasure}
+              >
+                Apply scale
+              </button>
+            </div>
+            <p class="muted">
+              {measure.length < 2
+                ? `Click ${2 - measure.length} more point${measure.length === 1 ? '' : 's'} on the canvas.`
+                : 'The first point stays put; the underlay grows or shrinks around it.'}
+            </p>
+          </div>
         {/if}
-      </div>
-    </aside>
-  </div>
+      {/if}
+      {#if map.underlay}
+        <div class="xy">
+          <label>
+            Scale (m/px)<input
+              type="number"
+              step="0.001"
+              min="0.001"
+              value={map.underlay.scale}
+              onchange={(e) => patchUnderlay({ scale: Number(e.currentTarget.value) || 0.1 })}
+            />
+          </label>
+          <label>
+            Rotation (°)<input
+              type="number"
+              step="1"
+              value={map.underlay.rotation}
+              onchange={(e) => patchUnderlay({ rotation: Number(e.currentTarget.value) || 0 })}
+            />
+          </label>
+        </div>
+        <div class="xy">
+          <label>
+            Shift east (m)<input
+              type="number"
+              step="1"
+              value={map.underlay.dx}
+              onchange={(e) => patchUnderlay({ dx: Number(e.currentTarget.value) || 0 })}
+            />
+          </label>
+          <label>
+            Shift south (m)<input
+              type="number"
+              step="1"
+              value={map.underlay.dy}
+              onchange={(e) => patchUnderlay({ dy: Number(e.currentTarget.value) || 0 })}
+            />
+          </label>
+        </div>
+        <label>
+          Opacity<input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={map.underlay.opacity}
+            oninput={(e) => patchUnderlay({ opacity: Number(e.currentTarget.value) }, 'opacity')}
+          />
+        </label>
+        <p class="muted">
+          The underlay is a tracing aid only — it is never part of the published drawing.
+        </p>
+        {#if underlayPicture?.public}
+          <p class="error" role="note">
+            Visitors can see this picture on the site page. If it is not yours to publish, untick
+            “public” in the Photos tab.
+          </p>
+        {/if}
+      {/if}
+    </details>
+  {/if}
+{/snippet}
 
+{#snippet json()}
   {#if showJson}
     <div class="json">
       <textarea rows="10" bind:value={jsonText} spellcheck="false"></textarea>
@@ -1536,9 +1585,583 @@
       </div>
     </div>
   {/if}
-</div>
+{/snippet}
+
+{#snippet nameField(value: string, onname: (label: string) => void, label = 'Name')}
+  <label class="name">
+    <span>{label}</span>
+    <input
+      type="text"
+      {value}
+      maxlength="80"
+      autocomplete="off"
+      enterkeyhint="done"
+      oninput={(e) => onname(e.currentTarget.value)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
+  </label>
+{/snippet}
+
+{#snippet deleteButton(what: string)}
+  <button type="button" class="chip" aria-label="Delete {what}" onclick={deleteSelection}>
+    Delete
+  </button>
+{/snippet}
+
+{#snippet strip()}
+  {#if measure}
+    {#if measure.length === 2}
+      <label class="name">
+        <span>Distance (m)</span>
+        <input
+          id={distanceId}
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          enterkeyhint="done"
+          bind:value={measureDistance}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') applyMeasure();
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        class="chip main"
+        disabled={!(measuredMetres > 0)}
+        onclick={applyMeasure}
+      >
+        Set scale
+      </button>
+    {/if}
+    <button type="button" class="chip" onclick={() => (measure = null)}>Cancel</button>
+  {:else if aligning}
+    <button type="button" class="chip main" onclick={startMeasure}>Set the scale</button>
+    <button type="button" class="chip" onclick={() => (aligning = false)}>Done</button>
+  {:else if tool === 'line' || tool === 'area'}
+    <label class="name">
+      <span>{tool === 'line' ? 'Kind of line' : 'Kind of area'}</span>
+      {#if tool === 'line'}
+        <select bind:value={lineKind}>
+          {#each LINE_KINDS as l (l.kind)}<option value={l.kind}>{l.label}</option>{/each}
+        </select>
+      {:else}
+        <select bind:value={draftKind}>
+          {#each AREA_KINDS as a (a.kind)}<option value={a.kind}>{a.label}</option>{/each}
+        </select>
+      {/if}
+    </label>
+    <button
+      type="button"
+      class="chip main"
+      disabled={draft.length < (tool === 'area' ? 3 : 2)}
+      onclick={() => finishDraft()}
+    >
+      Finish
+    </button>
+  {:else if tool === 'survey' && node}
+    <label class="name">
+      <span>Distance (m)</span>
+      <input type="text" inputmode="decimal" bind:value={survey.distance} />
+    </label>
+    <label class="name">
+      <span>Bearing (°)</span>
+      <input type="text" inputmode="decimal" bind:value={survey.azimuth} />
+    </label>
+    <label class="name">
+      <span>Depth (m)</span>
+      <input type="text" inputmode="decimal" bind:value={survey.depth} />
+    </label>
+    <button type="button" class="chip main" onclick={addShot}>Add</button>
+  {:else if node}
+    {#if isObjectNode(node)}
+      {@render nameField(node.label, (label) => patchNode({ label }, 'label'))}
+      <label class="name">
+        <span>Kind</span>
+        <select
+          value={node.object_kind ?? 'other'}
+          onchange={(e) => {
+            objectKind = e.currentTarget.value as ObjectKind;
+            patchNode({ type: 'object', object_kind: objectKind });
+          }}
+        >
+          {#each OBJECT_KINDS as o (o.kind)}<option value={o.kind}>{o.label}</option>{/each}
+        </select>
+      </label>
+    {:else}
+      <NumberField
+        label="Depth (m)"
+        of={node.id}
+        value={node.depth}
+        bind:element={depthField}
+        oninput={(depth) => patchNode({ depth }, 'depth')}
+      />
+      {@render nameField(node.label, (label) => patchNode({ label }, 'label'))}
+    {/if}
+    {@render deleteButton(node.label || node.id)}
+  {:else if tool === 'object'}
+    <label class="name">
+      <span>Kind of object</span>
+      <select bind:value={objectKind}>
+        {#each OBJECT_KINDS as o (o.kind)}<option value={o.kind}>{o.label}</option>{/each}
+      </select>
+    </label>
+  {:else if edge}
+    <NumberField
+      label="Length (m)"
+      of="{edge.from}|{edge.to}"
+      value={edge.distance}
+      placeholder="drawn"
+      oninput={(distance) => patchEdge({ distance }, 'distance')}
+    />
+    <label class="name">
+      <span>Style</span>
+      <select
+        value={edge.style}
+        onchange={(e) => patchEdge({ style: e.currentTarget.value as MapEdge['style'] })}
+      >
+        {#each edgeStylesFor(map.kind) as s (s.style)}
+          <option value={s.style}>{s.label}</option>
+        {/each}
+      </select>
+    </label>
+    {@render deleteButton('line')}
+  {:else if line}
+    <NumberField
+      label="Depth (m)"
+      of={line.id}
+      value={line.depth}
+      oninput={(depth) => patchLine({ depth }, 'depth')}
+    />
+    {@render nameField(line.label, (label) => patchLine({ label }, 'label'))}
+    {@render deleteButton('line')}
+  {:else if area}
+    <NumberField
+      label="Depth (m)"
+      of={area.id}
+      value={area.depth}
+      oninput={(depth) => patchArea({ depth }, 'depth')}
+    />
+    {@render nameField(area.label, (label) => patchArea({ label }, 'label'))}
+    {@render deleteButton('area')}
+  {:else if map.nodes.length > FIND_FROM}
+    <div class="find">
+      {#if found.length}
+        <ul>
+          {#each found as n (n.id)}
+            <li>
+              <button type="button" onclick={() => goTo(n)}>
+                {n.label || n.id}{n.depth === null ? '' : ` · ${n.depth} m`}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <label class="name">
+        <span>Find a station</span>
+        <input
+          type="search"
+          autocomplete="off"
+          enterkeyhint="search"
+          placeholder="Name"
+          bind:value={findText}
+          onkeydown={(e) => {
+            if (e.key === 'Enter' && found[0]) goTo(found[0]);
+          }}
+        />
+      </label>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet phoneHint()}
+  {#if measure}
+    {measure.length < 2
+      ? `Tap ${measure.length ? 'the second' : 'the first'} of two spots you know the distance between.`
+      : 'How far apart are they in reality?'}
+  {:else if aligning}
+    Drag the picture into place; the round handle turns it. Then set the scale.
+  {:else if tool === 'area' || tool === 'line'}
+    {draft.length
+      ? `${draft.length} ${draft.length === 1 ? 'point' : 'points'}. Tap the next, then Finish.`
+      : tool === 'area'
+        ? 'Tap the corners of the area.'
+        : 'Tap along the line.'}
+  {:else if tool === 'survey'}
+    {node
+      ? `From ${node.label || node.id}: type distance and bearing, then Add.`
+      : 'Tap the station to measure from.'}
+  {:else if tool === 'object'}
+    Tap where the {OBJECT_KINDS.find((o) => o.kind === objectKind)?.label.toLowerCase()} is.
+  {:else if tool === 'connect'}
+    {connectFrom
+      ? 'Tap the other station. A line that is there goes.'
+      : 'Tap the first of two stations.'}
+  {:else if tool === 'add'}
+    {#if !map.nodes.some((n) => !isObjectNode(n))}
+      Tap where the {map.kind === 'sitemap' ? 'entry' : 'entrance'} is.
+    {:else if node && !isObjectNode(node)}
+      Tap the next point after {node.label || node.id}. To branch, tap another station first.
+    {:else}
+      Tap to place a point, or tap a station to go on from it.
+    {/if}
+  {:else if node}
+    Drag it to move it.
+  {:else if edge || line || area}
+    {edge ? 'The line between two stations.' : 'Drag its points to change the shape.'}
+  {:else if isEmpty(map)}
+    Nothing here yet. Pick a tool below to begin.
+  {:else}
+    Tap something to change it.
+  {/if}
+{/snippet}
+
+{#snippet more()}
+  <div class="editor in-sheet">
+    <div class="more-actions">
+      {#if onAddPicture}
+        <label class={['chip', { busy: adding }]}>
+          {adding ? 'Uploading…' : 'Trace over a picture'}
+          <input
+            type="file"
+            accept="image/*"
+            class="dl-visually-hidden"
+            disabled={adding}
+            onchange={(e) => {
+              void addPicture(e.currentTarget.files?.[0]);
+              e.currentTarget.value = '';
+            }}
+          />
+        </label>
+      {/if}
+      {#if map.underlay && underlayHref}
+        <button type="button" class="chip" onclick={startAligning}>Move the picture</button>
+      {/if}
+      {#if map.kind === 'stickmap'}
+        <button type="button" class="chip" onclick={() => setTool('survey')}>
+          Survey by numbers
+        </button>
+      {/if}
+      <button type="button" class="chip" onclick={() => setTool('connect')}>
+        Connect stations
+      </button>
+      <button type="button" class="chip" onclick={clear}>Remove everything</button>
+    </div>
+    <label>
+      Snap to
+      <select bind:value={grid}>
+        <option value={0.5}>0.5 m</option>
+        <option value={1}>1 m</option>
+        <option value={5}>5 m</option>
+      </select>
+    </label>
+    {@render meta()}
+    {@render details()}
+  </div>
+{/snippet}
+
+{#if phone}
+  <div class="phone">
+    {#if !expanded}
+      <SiteMapView {map} title={map.title || defaultTitle(map.kind)} />
+      <button
+        type="button"
+        class="dl-btn dl-btn-solid"
+        aria-haspopup="dialog"
+        onclick={() => (expanded = true)}
+      >
+        Draw on the map
+      </button>
+    {/if}
+    <EditorFrame
+      open={expanded}
+      label="Map editor"
+      {status}
+      {message}
+      tools={frameTools}
+      {tool}
+      ontool={setTool}
+      canUndo={steps.past.length > 0}
+      canRedo={steps.future.length > 0}
+      onundo={undo}
+      onredo={redo}
+      closeLabel="Close the drawing"
+      onclose={() => (expanded = false)}
+      saveLabel={saving ? 'Saving…' : 'Save'}
+      canSave={canSave && !saving && !draft.length}
+      onsave={() => onsave?.()}
+      bind:sheetOpen={moreOpen}
+      sheetLabel="More"
+      hint={phoneHint}
+      {strip}
+      sheet={more}
+    >
+      {@render canvas()}
+    </EditorFrame>
+  </div>
+{:else}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="editor" onkeydown={onEditorKey}>
+    {@render meta()}
+    <div class="toolbar">
+      <Toolbar
+        items={toolItems}
+        bind:value={tool}
+        label="Drawing tool"
+        showShortcuts={shortcutsOn}
+        class="tools"
+        onchange={setTool}
+      />
+      {#if tool === 'area'}
+        <label class="inline">
+          as
+          <select bind:value={draftKind}>
+            {#each AREA_KINDS as a (a.kind)}<option value={a.kind}>{a.label}</option>{/each}
+          </select>
+        </label>
+      {:else if tool === 'line'}
+        <label class="inline">
+          as
+          <select bind:value={lineKind}>
+            {#each LINE_KINDS as l (l.kind)}<option value={l.kind}>{l.label}</option>{/each}
+          </select>
+        </label>
+        <label class="inline"><input type="checkbox" bind:checked={lineClosed} /> closed</label>
+      {/if}
+      <label class="inline">
+        Snap
+        <select bind:value={grid}>
+          <option value={0.5}>0.5 m</option>
+          <option value={1}>1 m</option>
+          <option value={5}>5 m</option>
+        </select>
+      </label>
+      {#if map.underlay || locator}
+        <label class="inline">
+          <input type="checkbox" bind:checked={showUnderlay} /> underlay{#if shortcutsOn}
+            <kbd>U</kbd>{/if}
+        </label>
+      {/if}
+      <span class="spacer"></span>
+      <span class="tool-actions">
+        <button
+          type="button"
+          class="dl-btn dl-btn-ghost dl-btn-sm"
+          onclick={undo}
+          disabled={!steps.past.length}
+        >
+          Undo
+        </button>
+        <button
+          type="button"
+          class="dl-btn dl-btn-ghost dl-btn-sm"
+          onclick={redo}
+          disabled={!steps.future.length}
+        >
+          Redo
+        </button>
+        <button
+          type="button"
+          class="dl-btn dl-btn-ghost dl-btn-sm"
+          onclick={deleteSelection}
+          disabled={!hasSelection}
+        >
+          Delete
+        </button>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={openJson}>JSON</button>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={clear}>
+          Clear
+        </button>
+        <span class="help-wrap">
+          <Popover bind:open={helpOpen} label="Keyboard shortcuts" focus="first" class="help">
+            {#snippet trigger(props)}
+              <button
+                {...props}
+                class="dl-btn dl-btn-ghost dl-btn-sm"
+                aria-label="Keyboard shortcuts"
+              >
+                ?
+              </button>
+            {/snippet}
+            <label class="switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={shortcutsOn}
+                onchange={(e) => toggleShortcuts(e.currentTarget.checked)}
+              />
+              Enable single-key shortcuts
+            </label>
+            <p class="muted">
+              Shortcuts work while the drawing canvas has focus (click or Tab to it).
+            </p>
+            <dl class="keys">
+              {#each shortcutsOn ? [...SHORTCUTS, ...ALWAYS] : ALWAYS as [k, what] (k)}
+                <dt><kbd>{k}</kbd></dt>
+                <dd>{what}</dd>
+              {/each}
+            </dl>
+          </Popover>
+        </span>
+      </span>
+    </div>
+
+    <div class="canvas-row">
+      <div class="canvas">
+        {@render canvas()}
+        {#if canvasFocus && shortcutsOn}
+          <p class="focus-note" aria-hidden="true">Shortcuts active · <kbd>?</kbd> lists them</p>
+        {/if}
+        {#if tool === 'object' && !aligning && !measure}
+          <ObjectPicker value={objectKind} onchange={(kind) => (objectKind = kind)} />
+        {/if}
+        <p class="hint" id="{distanceId}-hint">
+          {#if measure}
+            {measure.length < 2
+              ? `Click point ${measure.length + 1} of 2 on the underlay, two spots a known distance apart.`
+              : 'Type the real distance between the two points in the panel.'}
+          {:else if aligning}
+            Drag to move the underlay; drag the round handle to turn it. Escape ends aligning.
+          {:else if tool === 'area' || tool === 'line'}
+            {draft.length
+              ? `${draft.length} points. Press Enter to finish${tool === 'area' ? ', or click the first point to close' : ''}; Backspace removes the last point.`
+              : tool === 'area'
+                ? 'Click the corners of the area. Areas sit under everything else.'
+                : 'Click along the line. A depth contour gets its depth in the panel afterwards; a dive path shows direction arrows.'}
+          {:else if tool === 'survey'}
+            {node
+              ? `Shooting from ${node.label || node.id}. Enter distance and bearing in the panel.`
+              : 'Select the station to shoot from first.'}
+          {:else if tool === 'object'}
+            Click to place a {OBJECT_KINDS.find((o) => o.kind === objectKind)?.label.toLowerCase()}.
+          {:else if map.nodes.length === 0}
+            Click or tap anywhere to place the {map.kind === 'sitemap'
+              ? 'entry point'
+              : 'entrance'}, then keep clicking to lay the line. Drag to move, shift-click two
+            stations to connect them; on a touch screen, pinch to zoom and press and hold for
+            actions.
+          {:else if tool === 'add'}
+            Adding after <strong>{node?.label || node?.id || 'nothing'}</strong>. Click a station
+            first to branch from it.
+          {:else if tool === 'connect'}
+            {connectFrom
+              ? `Now click the other end for ${connectFrom}.`
+              : 'Click the first station.'}
+          {:else}
+            Drag stations, line points and area corners. Click a line, contour or area to edit it.
+          {/if}
+        </p>
+      </div>
+
+      <aside class={['panel', { closed: !sheetOpen }]} aria-label="Map details">
+        <button
+          type="button"
+          class="sheet-toggle"
+          aria-expanded={sheetOpen}
+          onclick={() => (sheetOpen = !sheetOpen)}
+        >
+          {sheetOpen ? 'Hide details' : 'Show details'}
+        </button>
+        <div class="sheet-body">
+          {@render details()}
+        </div>
+      </aside>
+    </div>
+
+    {@render json()}
+  </div>
+{/if}
 
 <style>
+  .phone {
+    display: grid;
+    gap: 12px;
+  }
+  .phone > .dl-btn {
+    min-height: 48px;
+  }
+  .canvas-focus.full {
+    height: 100%;
+  }
+  .name {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: var(--dl-text-micro);
+    color: var(--dl-color-text-muted);
+  }
+  .name input,
+  .name select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
+    background: var(--dl-color-bg);
+    color: var(--dl-color-text);
+    font: inherit;
+    font-size: 16px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius);
+    background: none;
+    color: var(--dl-color-text);
+    font: inherit;
+    font-size: var(--dl-text-label);
+    cursor: pointer;
+  }
+  .chip.main {
+    border-color: transparent;
+    background: var(--dl-color-button-bg);
+    color: var(--dl-color-button-text);
+    font-weight: 600;
+  }
+  .chip:disabled {
+    opacity: 0.45;
+  }
+  .more-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .find {
+    position: relative;
+    flex: 1;
+    display: flex;
+  }
+  .find ul {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--dl-color-border-strong);
+    background: var(--dl-color-bg-elevated);
+  }
+  .find li button {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
   .editor {
     display: flex;
     flex-direction: column;

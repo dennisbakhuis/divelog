@@ -341,7 +341,7 @@ describe('SiteMapView with fingers', () => {
     stubCoarse(false);
     const mouse = render(SiteMapView, { map, editable: true });
     const r = Number(mouse.target.querySelector('.node .hit')!.getAttribute('r'));
-    expect(fine / r).toBeCloseTo(18 / 14);
+    expect(fine / r).toBeCloseTo(22 / 14);
     expect(mouse.target.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();
     mouse.destroy();
   });

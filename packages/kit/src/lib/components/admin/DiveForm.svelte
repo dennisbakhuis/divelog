@@ -1019,9 +1019,9 @@
 {#if restoredAt}
   <div class="notice" role="status">
     <span>
-      Unsaved changes from {new Date(restoredAt).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
+      Unsaved changes from {new Date(restoredAt).toLocaleString([], {
+        dateStyle: 'medium',
+        timeStyle: 'short',
       })} were restored.
     </span>
 
@@ -1696,6 +1696,9 @@
             maps={siteMaps}
             value={form.map_annotation}
             onChange={(a) => (form.map_annotation = a)}
+            unsaved={dirty}
+            saving={busy}
+            onSave={dive ? () => persist() : undefined}
           />
         {/if}
         <div class="row">

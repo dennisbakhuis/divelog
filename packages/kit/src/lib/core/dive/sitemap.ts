@@ -396,6 +396,11 @@ function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
+/** A thing on the map rather than a point of the way through it. */
+export function isObjectNode(node: MapNode): boolean {
+  return node.type === 'object' || node.type === 'platform' || node.type === 'wreck';
+}
+
 /** Fill in defaults so partially stored maps (or hand-written JSON) render. */
 export function normalizeSiteMap(input: unknown): SiteMap {
   const raw = (input ?? {}) as Record<string, unknown>;
@@ -524,7 +529,8 @@ export function addNode(
 ): { map: SiteMap; id: string } {
   const id = nextId(map.nodes, 'n');
   const first: NodeType = map.kind === 'sitemap' ? 'entry' : 'entrance';
-  const type: NodeType = map.nodes.length === 0 ? first : 'station';
+  // Objects (from OpenStreetMap, say) are not part of the way in.
+  const type: NodeType = map.nodes.every(isObjectNode) ? first : 'station';
   const node: MapNode = {
     id,
     x,
@@ -538,7 +544,8 @@ export function addNode(
     color: null,
   };
   const edges = [...map.edges];
-  if (connectTo && findNode(map, connectTo)) {
+  const linked = connectTo ? findNode(map, connectTo) : undefined;
+  if (connectTo && linked && !isObjectNode(linked)) {
     edges.push({
       from: connectTo,
       to: id,
@@ -1069,6 +1076,48 @@ export function trimRoute(annotation: DiveMapAnnotation, count: number): DiveMap
   const turn = annotation.turn;
   const lost = turn !== null && passes(annotation.route, turn) && !passes(route, turn);
   return { ...annotation, route, turn: lost ? null : turn };
+}
+
+/**
+ * End a route where it last passed a station (its id), or a free track at a point (its index).
+ * What came after goes, and the turn with it when it lay there.
+ */
+export function shortenRoute(
+  annotation: DiveMapAnnotation,
+  at: string | number,
+): DiveMapAnnotation {
+  if (typeof at === 'number') {
+    const turn = annotation.turn_at;
+    return {
+      ...annotation,
+      path: annotation.path.slice(0, at + 1),
+      turn_at: turn !== null && turn > at ? null : turn,
+    };
+  }
+  const last = annotation.route.findLastIndex((leg) => leg.to === at);
+  if (last < 0)
+    return annotation.route[0]?.from === at
+      ? trimRoute(annotation, annotation.route.length)
+      : annotation;
+  return trimRoute(annotation, annotation.route.length - last - 1);
+}
+
+export function movePin(
+  annotation: DiveMapAnnotation,
+  id: string,
+  x: number,
+  y: number,
+): DiveMapAnnotation {
+  return {
+    ...annotation,
+    pins: annotation.pins.map((pin) => (pin.id === id ? { ...pin, x, y } : pin)),
+  };
+}
+
+/** The station a route starts from: the entrance, else the first station. */
+export function routeStart(map: SiteMap): string | null {
+  const way = map.nodes.filter((node) => !isObjectNode(node));
+  return (way.find((n) => n.type === 'entrance' || n.type === 'entry') ?? way[0])?.id ?? null;
 }
 
 /** Drop route legs, the turn and nothing else that the given map no longer has. */
