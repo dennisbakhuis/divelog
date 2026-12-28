@@ -38,6 +38,16 @@ const map: SiteMap = {
 };
 
 describe('SiteMapView on a dive', () => {
+  it('gives every named mark a role, so its name is allowed', () => {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map } });
+    flushSync();
+    const named = [...target.querySelectorAll('g[aria-label]')];
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((mark) => !mark.hasAttribute('role'))).toEqual([]);
+    void unmount(app);
+  });
+
   beforeAll(() => {
     globalThis.ResizeObserver ??= class {
       observe() {}

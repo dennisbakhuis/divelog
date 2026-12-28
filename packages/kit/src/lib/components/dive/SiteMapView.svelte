@@ -1577,7 +1577,7 @@
             data-hit="node"
             data-id={node.id}
             transform="translate({node.x} {node.y})"
-            role={editable ? 'button' : undefined}
+            role={editable ? 'button' : 'img'}
             tabindex={editable ? 0 : undefined}
             aria-label={[node.label || node.type, depthLabel(node.depth)]
               .filter(Boolean)
@@ -1640,7 +1640,7 @@
       </g>
 
       {#if tracks.length}
-        <g class="track tracks" aria-label="Tracks of the dives">
+        <g class="track tracks" role="img" aria-label="Tracks of the dives">
           {#each tracks as t, n (n)}
             {#each t.path.slice(1) as p, i (i)}
               {const a = $derived(t.path[i])}
@@ -1651,7 +1651,7 @@
       {/if}
 
       {#if path.length > 1 || (editable && path.length)}
-        <g class="track" aria-label="Track of the dive">
+        <g class="track" role="img" aria-label="Track of the dive">
           {#if editable}
             <circle class="track-start" cx={path[0].x} cy={path[0].y} r={5 * k} />
             {#each path.slice(1) as p, i (i)}
@@ -1680,7 +1680,7 @@
           <g
             class={['pin', { selected: selection?.pin === pin.id }]}
             transform="translate({pin.x} {pin.y})"
-            role={editable ? 'button' : undefined}
+            role={editable ? 'button' : 'img'}
             tabindex={editable ? 0 : undefined}
             aria-label={pin.note || `Note ${i + 1}`}
             onclick={(e) => {
