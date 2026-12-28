@@ -88,6 +88,12 @@
     sheet?: Snippet;
   } = $props();
 
+  /** The message that was put away; the next one shows again, also with the same words. */
+  let read = $state('');
+  $effect(() => {
+    if (!message) read = '';
+  });
+
   let dialog = $state<HTMLDialogElement>();
   let drawing = $state<HTMLDivElement>();
   /** What the keyboard and the address bar leave of the screen. */
@@ -206,10 +212,20 @@
     </header>
     <div class="drawing" bind:this={drawing} tabindex="-1">
       {@render children()}
-      {#if message}
-        <p class="message" role="alert">
-          {message}{#if signIn}<a href={signIn} target="_blank" rel="noopener">Sign in</a>{/if}
-        </p>
+      {#if message && message !== read}
+        <div class="message">
+          <p role="alert">
+            {message}{#if signIn}<a href={signIn} target="_blank" rel="noopener">Sign in</a>{/if}
+          </p>
+          <button
+            type="button"
+            class="key"
+            aria-label="Hide the message"
+            onclick={() => (read = message)}
+          >
+            {@render icon(FRAME_ICONS.close)}
+          </button>
+        </div>
       {/if}
     </div>
     <p class="hint" aria-live="polite">{@render hint()}</p>
@@ -350,11 +366,17 @@
   .message {
     position: absolute;
     inset: 8px 8px auto;
-    margin: 0;
-    padding: 10px 12px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 2px 2px 2px 12px;
     border-radius: var(--dl-radius);
     background: var(--dl-color-error);
     color: var(--dl-color-bg);
+  }
+  .message p {
+    margin: 0;
+    padding: 9px 0;
   }
   .message a {
     display: flex;
@@ -513,8 +535,27 @@
       padding-block: 0;
       align-items: stretch;
     }
-    .only-field .strip :global(:is(button, label:not(:focus-within))) {
+    .only-field .strip :global(:is(button:not(.find button), label:not(:focus-within))) {
       display: none;
+    }
+    /* No room for a list above the field: the best match stands beside it. */
+    .only-field .strip :global(.find) {
+      flex-direction: row-reverse;
+      gap: 8px;
+    }
+    .only-field .strip :global(.find ul) {
+      position: static;
+      flex: 0 1 45%;
+    }
+    .only-field .strip :global(.find li) {
+      height: 100%;
+    }
+    .only-field .strip :global(.find li:not(:first-child)) {
+      display: none;
+    }
+    .only-field .strip :global(.find li button) {
+      min-height: 0;
+      height: 100%;
     }
     .only-field .strip :global(input) {
       min-height: 0;

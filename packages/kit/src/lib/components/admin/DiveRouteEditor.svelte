@@ -149,7 +149,7 @@
   let sought = $state<string | null>(null);
   const hasRoute = $derived(!!value && (value.route.length > 0 || value.path.length > 0));
   /** What the phone shows a ring around: where the route ends, or the station looked up. */
-  const ringed = $derived(hasRoute ? (end === value?.turn ? null : end) : sought);
+  const ringed = $derived(free ? null : hasRoute ? (end === value?.turn ? null : end) : sought);
   $effect(() => {
     if (hasRoute) sought = null;
   });

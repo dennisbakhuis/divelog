@@ -5,10 +5,13 @@ import { render } from '../ui/__fixtures__/test-utils.js';
 
 const part = (html: string) => createRawSnippet(() => ({ render: () => html }));
 
-function frame(state = { open: true }) {
+function frame(state: { open: boolean; message?: string } = { open: true }) {
   return render(EditorFrame, {
     get open() {
       return state.open;
+    },
+    get message() {
+      return state.message;
     },
     label: 'Map editor',
     closeLabel: 'Close the drawing',
@@ -82,6 +85,22 @@ describe('EditorFrame with the keyboard of an iPhone', () => {
     expect(document.activeElement).toBe(document.body);
     destroy();
     list.remove();
+  });
+
+  it('puts a message away, and shows it again when it comes back', () => {
+    const state = $state({ open: true, message: 'You are signed out.' });
+    const { target, destroy } = frame(state);
+    const said = () => target.querySelector('[role="alert"]')?.textContent?.trim();
+    expect(said()).toBe('You are signed out.');
+    target.querySelector<HTMLButtonElement>('[aria-label="Hide the message"]')!.click();
+    flushSync();
+    expect(said()).toBeUndefined();
+    state.message = '';
+    flushSync();
+    state.message = 'You are signed out.';
+    flushSync();
+    expect(said()).toBe('You are signed out.');
+    destroy();
   });
 
   it('holds the page behind in place while it is open', () => {

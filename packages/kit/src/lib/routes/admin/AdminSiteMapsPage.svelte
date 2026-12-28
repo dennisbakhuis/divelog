@@ -565,6 +565,21 @@
     </p>
   {/if}
 
+  {#if restored && draft && openId !== null}
+    <div class="restored" role="status">
+      <p>
+        Your unsaved drawing from {new Date(restored.at).toLocaleString([], {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })} is back.
+        {#if restored.newer}The map was saved elsewhere since then; saving this one replaces it.{/if}
+      </p>
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
+        Discard it
+      </button>
+    </div>
+  {/if}
+
   {#if drawn.length || isNew}
     <ul class="map-list">
       {#each drawn as m, i (m.id)}
@@ -653,20 +668,6 @@
   {/if}
 
   {#if draft && openId !== null}
-    {#if restored}
-      <div class="restored" role="status">
-        <p>
-          Your unsaved drawing from {new Date(restored.at).toLocaleString([], {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })} is back.
-          {#if restored.newer}The map was saved elsewhere since then; saving this one replaces it.{/if}
-        </p>
-        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
-          Discard it
-        </button>
-      </div>
-    {/if}
     <div class="editor dl-card">
       {#key editorKey}
         <SiteMapEditor
