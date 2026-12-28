@@ -15,6 +15,14 @@
   const entry = $derived(glossaryEntry(id));
   const tipId = $props.id();
   let open = $state(false);
+  let tip = $state<HTMLElement>();
+
+  // A word near the right edge: its explanation moves left so far that it stays on the page.
+  $effect(() => {
+    if (!tip) return;
+    const over = tip.getBoundingClientRect().right - (document.documentElement.clientWidth - 12);
+    if (over > 0) tip.style.left = `${-over}px`;
+  });
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && open) {
@@ -37,7 +45,9 @@
       {onkeydown}
     >
       {#if children}{@render children()}{:else}{entry.term}{/if}
-    </button>{#if open}<span class="tip" role="tooltip" id={tipId}>{entry.short}</span>{/if}
+    </button>{#if open}<span class="tip" role="tooltip" id={tipId} bind:this={tip}>
+        {entry.short}
+      </span>{/if}
   </span>
 {:else if children}{@render children()}{/if}
 
