@@ -547,6 +547,124 @@ describe('SiteMapEditor on a phone', () => {
     destroy();
   });
 
+  function pick(frame: HTMLElement, name: string) {
+    [...frame.querySelectorAll<HTMLButtonElement>('.tool')]
+      .find((b) => b.textContent?.trim() === name)!
+      .click();
+    flushSync();
+  }
+
+  it('goes on from the station before after Undo or Delete', () => {
+    for (const way of ['Undo', 'Delete']) {
+      const { svg, last, button, destroy } = phone({
+        value: emptySiteMap('stickmap', ORIGIN),
+        fresh: true,
+      });
+      tap(svg(), 0, 0);
+      tap(svg(), 40, 0);
+      tap(svg(), 80, 0);
+      button(way)!.click();
+      flushSync();
+      tap(svg(), 80, 40);
+      expect(last().nodes).toHaveLength(3);
+      expect(last().edges).toHaveLength(2);
+      destroy();
+    }
+  });
+
+  it('finishes the shape being drawn when another tool is chosen, and Undo gives it back', () => {
+    const { frame, svg, button, last, destroy } = phone({
+      value: emptySiteMap('sitemap', ORIGIN),
+      fresh: true,
+    });
+    pick(frame, 'Line');
+    tap(svg(), 0, 0);
+    tap(svg(), 50, 0);
+    pick(frame, 'Object');
+    expect(last().lines[0].points).toHaveLength(2);
+    button('Undo')!.click();
+    flushSync();
+    expect(last().lines).toHaveLength(0);
+    expect(frame.querySelector('.hint')?.textContent).toContain('2 points');
+    expect(button('Finish')).toBeTruthy();
+    destroy();
+  });
+
+  it('drops a single point with the tool, as a step that gives both back', () => {
+    const { frame, svg, button, destroy } = phone({ value: emptySiteMap('sitemap', ORIGIN) });
+    pick(frame, 'Line');
+    tap(svg(), 0, 0);
+    pick(frame, 'Select');
+    button('Undo')!.click();
+    flushSync();
+    expect(frame.querySelector('.hint')?.textContent).toContain('1 point.');
+    destroy();
+  });
+
+  it('hands on a shape that is not finished, goes on with it, and Save finishes it', () => {
+    const onShape = vi.fn();
+    const onsave = vi.fn();
+    const { frame, svg, button, last, destroy } = phone({
+      shape: { tool: 'line', kind: 'wall', closed: false, points: [{ x: 0, y: 0 }] },
+      onShape,
+      onsave,
+      canSave: true,
+    });
+    expect(button('Save')!.disabled).toBe(true);
+    tap(svg(), 50, 0);
+    expect(onShape.mock.lastCall![0]).toMatchObject({ kind: 'wall', points: [{}, { x: 50 }] });
+    button('Save')!.click();
+    flushSync();
+    expect(last().lines).toMatchObject([{ kind: 'wall', points: [{}, {}] }]);
+    expect(onShape).toHaveBeenLastCalledWith(null);
+    expect(onsave).toHaveBeenCalledOnce();
+    expect(frame.querySelector('.hint')).toBeTruthy();
+    destroy();
+  });
+
+  it('never moves a station while stations are being placed', () => {
+    const { svg, frame, onChange, destroy } = phone({
+      value: emptySiteMap('stickmap', ORIGIN),
+      fresh: true,
+    });
+    tap(svg(), 0, 0);
+    const calls = onChange.mock.calls.length;
+    const at = (type: string, x: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: x,
+        clientY: 0,
+      });
+    frame.querySelector('.node')!.dispatchEvent(at('pointerdown', 0));
+    svg().dispatchEvent(at('pointermove', 60));
+    svg().dispatchEvent(at('pointerup', 60));
+    expect(onChange.mock.calls).toHaveLength(calls);
+    destroy();
+  });
+
+  it('keeps a station where it was held while it is dragged', () => {
+    const { svg, frame, last, destroy } = phone();
+    const node = () => frame.querySelectorAll('.node')[1];
+    tap(node(), 26, 4);
+    const at = (type: string, x: number, y: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: x,
+        clientY: y,
+      });
+    node().dispatchEvent(at('pointerdown', 26, 4));
+    svg().dispatchEvent(at('pointermove', 56, 4));
+    svg().dispatchEvent(at('pointerup', 56, 4));
+    expect(last().nodes[1]).toMatchObject({ x: 50, y: 0 });
+    destroy();
+  });
+
   it('says how to begin on an empty map and keeps the page behind out of the way', () => {
     const { frame, destroy } = phone({ value: emptySiteMap('stickmap', ORIGIN), fresh: true });
     expect(frame.hasAttribute('open')).toBe(true);

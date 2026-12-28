@@ -1,4 +1,15 @@
-import { normalizeSiteMap, type SiteMap } from '#lib/core/dive/sitemap.js';
+import {
+  normalizeSiteMap,
+  type AreaKind,
+  type LineKind,
+  type MapPoint,
+  type SiteMap,
+} from '#lib/core/dive/sitemap.js';
+
+/** A line or area that is still being drawn. */
+export type UnfinishedShape =
+  | { tool: 'area'; kind: AreaKind; points: MapPoint[] }
+  | { tool: 'line'; kind: LineKind; closed: boolean; points: MapPoint[] };
 
 /**
  * Unsaved work on a drawn map, kept in this browser until it is saved or discarded. In
@@ -11,6 +22,7 @@ export interface MapDraft {
   revision: number;
   map: SiteMap;
   note: string;
+  shape: UnfinishedShape | null;
   savedAt: number;
 }
 
@@ -36,6 +48,7 @@ export function readMapDraft(siteId: string): MapDraft | null {
       revision: Number(draft.revision) || 0,
       map: normalizeSiteMap(draft.map),
       note: typeof draft.note === 'string' ? draft.note : '',
+      shape: draft.shape?.points?.length ? draft.shape : null,
       savedAt: Number(draft.savedAt) || 0,
     };
   } catch {

@@ -37,7 +37,6 @@
   import ObjectPicker from './ObjectPicker.svelte';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import Popover from '#lib/components/ui/Popover.svelte';
-  import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import {
     locatorFrame,
@@ -49,7 +48,8 @@
   import { renderLocatorImage, LocatorImageError, type TileSource } from './locator-image';
   import { chartPalette } from '#lib/core/map/locator.js';
   import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
-  import { flushSync, tick } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
+  import type { UnfinishedShape } from '#lib/core/admin/map-draft.js';
   import {
     addArea,
     isObjectNode,
@@ -109,6 +109,8 @@
     saving = false,
     onsave,
     onAddPicture,
+    shape = null,
+    onShape,
   }: {
     value: SiteMap;
     /** Maps that can be traced over: sketches, reference maps, uploads. */
@@ -130,6 +132,10 @@
     onsave?: () => void;
     /** Upload a picture to trace over; gives its option, or null when it failed. */
     onAddPicture?: (file: File) => Promise<UnderlayOption | null>;
+    /** A line or area that was being drawn when the work was kept, to go on with. */
+    shape?: UnfinishedShape | null;
+    /** Called when the shape being drawn changes; null when there is none. */
+    onShape?: (shape: UnfinishedShape | null) => void;
   } = $props();
 
   function isEmpty(m: SiteMap): boolean {
@@ -144,7 +150,7 @@
   let map = $state.raw<SiteMap>(normalizeSiteMap(value));
   // Without anything to correct, the first tap should place something.
   // svelte-ignore state_referenced_locally
-  let tool = $state<Tool>(fresh || isEmpty(map) ? 'add' : 'move');
+  let tool = $state<Tool>(shape?.tool ?? (fresh || isEmpty(map) ? 'add' : 'move'));
   let grid = $state(1);
   // svelte-ignore state_referenced_locally
   let selectedNode = $state<string | null>(
@@ -154,15 +160,27 @@
   let selectedArea = $state<string | null>(null);
   let selectedLine = $state<string | null>(null);
   let connectFrom = $state<string | null>(null);
-  let draft = $state<MapPoint[]>([]);
-  let draftKind = $state<AreaKind>('outline');
-  let lineKind = $state<LineKind>('shoreline');
-  let lineClosed = $state(false);
+  // svelte-ignore state_referenced_locally
+  let draft = $state<MapPoint[]>(shape?.points ?? []);
+  // svelte-ignore state_referenced_locally
+  let draftKind = $state<AreaKind>(shape?.tool === 'area' ? shape.kind : 'outline');
+  // svelte-ignore state_referenced_locally
+  let lineKind = $state<LineKind>(shape?.tool === 'line' ? shape.kind : 'shoreline');
+  // svelte-ignore state_referenced_locally
+  let lineClosed = $state(shape?.tool === 'line' && shape.closed);
   let objectKind = $state<ObjectKind>('bus');
   let survey = $state({ distance: '', azimuth: '', depth: '' });
   let showUnderlay = $state(true);
   /** What a step takes back: the map, and the shape being drawn on it. */
-  type Snapshot = { map: SiteMap; draft: MapPoint[]; tool: Tool };
+  type Snapshot = {
+    map: SiteMap;
+    draft: MapPoint[];
+    tool: Tool;
+    node: string | null;
+    edge: { from: string; to: string } | null;
+    area: string | null;
+    line: string | null;
+  };
   let steps = $state.raw(noSteps<Snapshot>());
   let showJson = $state(false);
   let jsonText = $state('');
@@ -250,7 +268,30 @@
     };
   });
 
-  const now = (): Snapshot => ({ map: map, draft: [...draft], tool });
+  const now = (): Snapshot => ({
+    map,
+    draft: [...draft],
+    tool,
+    node: selectedNode,
+    edge: selectedEdge,
+    area: selectedArea,
+    line: selectedLine,
+  });
+
+  // An unfinished line or area is work too: the page keeps it with the rest.
+  // svelte-ignore state_referenced_locally
+  let handed = !!shape;
+  $effect(() => {
+    const points = $state.snapshot(draft);
+    const next: UnfinishedShape | null = !points.length
+      ? null
+      : untrack(() => tool) === 'area'
+        ? { tool: 'area', kind: draftKind, points }
+        : { tool: 'line', kind: lineKind, closed: lineClosed, points };
+    if (!next && !handed) return;
+    handed = !!next;
+    untrack(() => onShape?.(next));
+  });
 
   /** Change the map as one undo step; changes with the same `tag` in a row are one step. */
   function commit(next: SiteMap, tag: string | null = null) {
@@ -269,10 +310,13 @@
     map = to.map;
     draft = to.draft;
     if (draft.length) tool = to.tool;
-    selectedNode = map.nodes.some((n) => n.id === selectedNode) ? selectedNode : null;
-    selectedArea = map.areas.some((a) => a.id === selectedArea) ? selectedArea : null;
-    selectedLine = map.lines.some((l) => l.id === selectedLine) ? selectedLine : null;
-    selectedEdge = edge ? selectedEdge : null;
+    // What was selected comes back too: on a cave line the next station hangs on it.
+    const shapes = tool === 'move';
+    selectedNode = map.nodes.some((n) => n.id === to.node) ? to.node : null;
+    selectedArea = shapes && map.areas.some((a) => a.id === to.area) ? to.area : null;
+    selectedLine = shapes && map.lines.some((l) => l.id === to.line) ? to.line : null;
+    selectedEdge = shapes ? to.edge : null;
+    if (!edge) selectedEdge = null;
     connectFrom = null;
     onChange(map);
   }
@@ -317,6 +361,8 @@
   // through, so a point can go inside an area or on a shoreline.
   const picksNodes = $derived(!measure && ['add', 'connect', 'move', 'survey'].includes(tool));
   const picksShapes = $derived(!measure && tool === 'move');
+  // On a phone a drag pans unless the tool is there to change things.
+  const movesNodes = $derived(picksNodes && (!full || tool === 'move'));
 
   // ── Find a station on a large map ──
 
@@ -363,7 +409,21 @@
     moreOpen = false;
   }
 
+  /** Whether the shape being drawn has enough points to be one. */
+  const finishable = $derived(draft.length >= (tool === 'area' ? 3 : 2));
+
+  /** Make the line or area being drawn part of the map, when it has enough points. */
+  export function finishShape() {
+    if (draft.length && finishable) finishDraft();
+  }
+
   function setTool(next: string) {
+    // Choosing another tool ends the shape being drawn: finished if it can be, and one step
+    // for Undo either way.
+    if (next !== tool && draft.length) {
+      if (finishable) finishDraft();
+      else setDraft([]);
+    }
     tool = next as Tool;
     moreOpen = false;
     if (tool !== 'move') {
@@ -371,7 +431,6 @@
       selectedArea = null;
       selectedLine = null;
     }
-    if (tool !== 'area' && tool !== 'line' && draft.length) setDraft([]);
     if (tool !== 'connect') connectFrom = null;
     aligning = false;
     measure = null;
@@ -381,7 +440,11 @@
   let typingDepth = false;
 
   function onCanvasClick(x: number, y: number) {
-    menu = null;
+    if (menu) {
+      // The tap that closes the menu does nothing else.
+      menu = null;
+      return;
+    }
     if (measure) {
       measure = measure.length >= 2 ? [{ x, y }] : [...measure, { x, y }];
       if (measure.length === 2) {
@@ -396,7 +459,9 @@
     const sy = snap(y, grid);
     if (tool === 'area' || tool === 'line') {
       const first = draft[0];
-      if (first && draft.length >= 2 && Math.hypot(first.x - sx, first.y - sy) <= grid * 2) {
+      // A finger is wide: on a large map two metres would be two pixels.
+      const near = Math.max(grid * 2, (phone ? 22 : 10) * (view?.pixel() ?? 0));
+      if (first && draft.length >= 2 && Math.hypot(first.x - x, first.y - y) <= near) {
         finishDraft(true);
         return;
       }
@@ -514,7 +579,7 @@
     if (done) {
       const start = dragStart;
       dragStart = null;
-      steps = record(steps, { map: start, draft: [...draft], tool });
+      steps = record(steps, { ...now(), map: start });
       map = next;
       onChange(next);
     } else {
@@ -550,8 +615,12 @@
 
   function deleteSelection() {
     if (selectedNode) {
-      commit(removeNode(map, selectedNode));
-      selectedNode = null;
+      const gone = selectedNode;
+      const hung =
+        map.edges.find((e) => e.to === gone)?.from ?? map.edges.find((e) => e.from === gone)?.to;
+      commit(removeNode(map, gone));
+      // Laying a line goes on from the station before.
+      selectedNode = tool === 'add' ? (hung ?? null) : null;
     } else if (selectedEdge) {
       commit(toggleEdge(map, selectedEdge.from, selectedEdge.to));
       selectedEdge = null;
@@ -658,6 +727,9 @@
     commit({ ...map, underlay: next });
     measure = null;
     measureDistance = '';
+    // To scale the picture may be many times larger: bring all of it back in view.
+    flushSync();
+    view?.resetView();
   }
 
   async function traceLocator() {
@@ -801,8 +873,8 @@
     const box = canvasEl?.getBoundingClientRect();
     menu = {
       kind: target.kind,
-      x: Math.max(0, client.x - (box?.left ?? 0)),
-      y: Math.max(0, client.y - (box?.top ?? 0)),
+      x: Math.max(0, Math.min(client.x - (box?.left ?? 0), (box?.width ?? 0) - 170)),
+      y: Math.max(0, Math.min(client.y - (box?.top ?? 0), (box?.height ?? 0) - 150)),
     };
     tick().then(() => menuEl?.querySelector<HTMLButtonElement>('button')?.focus());
   }
@@ -848,16 +920,7 @@
     }
   }
 
-  async function clear() {
-    if (
-      !(await confirmDialog({
-        title: 'Remove everything on this map?',
-        body: 'Stations, lines and areas go; Undo brings them back.',
-        confirmLabel: 'Remove everything',
-        danger: true,
-      }))
-    )
-      return;
+  function clear() {
     commit({ ...map, nodes: [], edges: [], areas: [], lines: [] });
     draft = [];
     tool = 'add';
@@ -1012,15 +1075,15 @@
       {underlaySize}
       {onCanvasClick}
       onNodeClick={picksNodes ? onNodeClick : undefined}
-      onEdgeClick={picksNodes ? onEdgeClick : undefined}
+      onEdgeClick={picksShapes ? onEdgeClick : undefined}
       onAreaClick={picksShapes ? onAreaClick : undefined}
       onLineClick={picksShapes ? onLineClick : undefined}
-      onNodeMove={picksNodes ? onNodeMove : undefined}
+      onNodeMove={movesNodes ? onNodeMove : undefined}
       {onLinePointMove}
       {onAreaPointMove}
       {onUnderlayMove}
       {onUnderlayRotate}
-      {onLongPress}
+      onLongPress={full ? undefined : onLongPress}
     />
     {#if menu}
       <div
@@ -1037,7 +1100,7 @@
           <button
             type="button"
             role="menuitem"
-            onclick={() => menuAction(() => (full ? (moreOpen = true) : (sheetOpen = true)))}
+            onclick={() => menuAction(() => (sheetOpen = true))}
           >
             Edit details
           </button>
@@ -1335,39 +1398,41 @@
         onchange={(e) => commit({ ...map, north: numberOrNull(e.currentTarget.value) ?? 0 })}
       />
     </label>
-    <div class="xy">
-      <label>
-        Origin lat
-        <input
-          type="number"
-          step="any"
-          value={map.origin?.lat ?? ''}
-          placeholder="of (0, 0)"
-          onchange={(e) => {
-            const lat = numberOrNull(e.currentTarget.value);
-            commit({
-              ...map,
-              origin: lat === null ? null : { lat, lon: map.origin?.lon ?? 0 },
-            });
-          }}
-        />
-      </label>
-      <label>
-        Origin lon
-        <input
-          type="number"
-          step="any"
-          value={map.origin?.lon ?? ''}
-          onchange={(e) => {
-            const lon = numberOrNull(e.currentTarget.value);
-            commit({
-              ...map,
-              origin: lon === null ? null : { lat: map.origin?.lat ?? 0, lon },
-            });
-          }}
-        />
-      </label>
-    </div>
+    {#if !full}
+      <div class="xy">
+        <label>
+          Origin lat
+          <input
+            type="number"
+            step="any"
+            value={map.origin?.lat ?? ''}
+            placeholder="of (0, 0)"
+            onchange={(e) => {
+              const lat = numberOrNull(e.currentTarget.value);
+              commit({
+                ...map,
+                origin: lat === null ? null : { lat, lon: map.origin?.lon ?? 0 },
+              });
+            }}
+          />
+        </label>
+        <label>
+          Origin lon
+          <input
+            type="number"
+            step="any"
+            value={map.origin?.lon ?? ''}
+            onchange={(e) => {
+              const lon = numberOrNull(e.currentTarget.value);
+              commit({
+                ...map,
+                origin: lon === null ? null : { lat: map.origin?.lat ?? 0, lon },
+              });
+            }}
+          />
+        </label>
+      </div>
+    {/if}
     <label>
       Notes
       <textarea
@@ -1787,7 +1852,9 @@
     Drag the picture into place; the round handle turns it. Then set the scale.
   {:else if tool === 'area' || tool === 'line'}
     {draft.length
-      ? `${draft.length} ${draft.length === 1 ? 'point' : 'points'}. Tap the next, then Finish.`
+      ? finishable
+        ? `${draft.length} points. Tap the next, or Finish.`
+        : `${draft.length} ${draft.length === 1 ? 'point' : 'points'}. Tap the next.`
       : tool === 'area'
         ? 'Tap the corners of the area.'
         : 'Tap along the line.'}
@@ -1809,7 +1876,8 @@
     {:else if map.kind === 'sitemap'}
       Tap where the next point is, or tap a point to change it.
     {:else if node && !isObjectNode(node)}
-      Tap the next point after {node.label || node.id}. To branch, tap another station first.
+      Tap the next point after {node.label || 'the ringed one'}. To branch, tap another station
+      first.
     {:else}
       Tap to place a point, or tap a station to go on from it.
     {/if}
@@ -1896,8 +1964,11 @@
       closeLabel="Close the drawing"
       onclose={() => (expanded = false)}
       saveLabel={saving ? 'Saving…' : 'Save'}
-      canSave={canSave && !saving && !draft.length}
-      onsave={() => onsave?.()}
+      canSave={canSave && !saving && (!draft.length || finishable)}
+      onsave={() => {
+        finishShape();
+        onsave?.();
+      }}
       bind:sheetOpen={moreOpen}
       sheetLabel="More"
       hint={phoneHint}
@@ -1914,7 +1985,7 @@
     <div class="toolbar">
       <Toolbar
         items={toolItems}
-        bind:value={tool}
+        value={tool}
         label="Drawing tool"
         showShortcuts={shortcutsOn}
         class="tools"
@@ -2282,6 +2353,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .in-sheet .section summary {
+    min-height: 44px;
   }
   .section summary {
     min-height: 32px;

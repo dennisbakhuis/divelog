@@ -33,6 +33,7 @@
     pinch,
     rotateAt,
     toSvgTransform,
+    MIN_ZOOM,
     visibleBox,
     zoomAt,
     zoomOf,
@@ -188,9 +189,31 @@
   let fullscreen = $state(false);
   let canFullscreen = $state(false);
   const extent = $derived(mapBounds(map, 0));
-  const fitted = $derived(
-    mapBounds(map, Math.max(10, Math.min(30, (extent.maxX - extent.minX) * 0.12))),
-  );
+  /** The picture being traced belongs to what the editor frames. */
+  const picture = $derived.by(() => {
+    const under = map.underlay;
+    if (!editable || !showUnderlay || !under || !underlayHref || !underlaySize) return [];
+    const { w, h } = underlaySize;
+    return [
+      { x: 0, y: 0 },
+      { x: w, y: 0 },
+      { x: 0, y: h },
+      { x: w, y: h },
+    ].map((corner) => underlayPoint(under, corner));
+  });
+  const fitted = $derived.by(() => {
+    const drawn = mapBounds(map, Math.max(10, Math.min(30, (extent.maxX - extent.minX) * 0.12)));
+    if (!picture.length) return drawn;
+    const empty = !map.nodes.length && !map.areas.length && !map.lines.length;
+    const xs = [...picture.map((p) => p.x), ...(empty ? [] : [drawn.minX, drawn.maxX])];
+    const ys = [...picture.map((p) => p.y), ...(empty ? [] : [drawn.minY, drawn.maxY])];
+    return {
+      minX: Math.min(...xs),
+      minY: Math.min(...ys),
+      maxX: Math.max(...xs),
+      maxY: Math.max(...ys),
+    };
+  });
   // A steady view: its top left corner and metres per pixel, set once per frame width.
   let held = $state.raw<{ minX: number; minY: number; scale: number; width: number } | null>(null);
   const box = $derived(
@@ -234,6 +257,8 @@
     });
   });
   const width = $derived(box.maxX - box.minX);
+  /** An editor starts small and may need room: it zooms out until some 2 km are in view. */
+  const leastZoom = $derived(steady ? Math.min(MIN_ZOOM, width / 2000) : MIN_ZOOM);
   const height = $derived(box.maxY - box.minY);
   /**
    * Where the dive happened, in map units: the route and track of one dive, or else the drawn
@@ -306,19 +331,21 @@
   const visible = $derived(visibleBox(view, box));
   const visibleWidth = $derived(Math.min(visible.maxX - visible.minX, visible.maxY - visible.minY));
   const gridStep = $derived(
-    visibleWidth > 800
-      ? 100
-      : visibleWidth > 400
-        ? 50
-        : visibleWidth > 150
-          ? 20
-          : visibleWidth > 60
-            ? 10
-            : visibleWidth > 25
-              ? 5
-              : visibleWidth > 10
-                ? 2
-                : 1,
+    visibleWidth > 3000
+      ? 500
+      : visibleWidth > 800
+        ? 100
+        : visibleWidth > 400
+          ? 50
+          : visibleWidth > 150
+            ? 20
+            : visibleWidth > 60
+              ? 10
+              : visibleWidth > 25
+                ? 5
+                : visibleWidth > 10
+                  ? 2
+                  : 1,
   );
   const gridLines = $derived.by(() => {
     const xs: number[] = [];
@@ -363,10 +390,10 @@
   }
 
   export function zoomIn(factor = 1.5) {
-    setView(zoomAt(view, centre(), factor));
+    setView(zoomAt(view, centre(), factor, leastZoom));
   }
   export function zoomOut(factor = 1.5) {
-    setView(zoomAt(view, centre(), 1 / factor));
+    setView(zoomAt(view, centre(), 1 / factor, leastZoom));
   }
   export function rotate(degrees: number) {
     setView(rotateAt(view, centre(), degrees));
@@ -383,6 +410,11 @@
     const dx = Math.max(0, box.minX + margin - p.x) - Math.max(0, p.x - (box.maxX - margin));
     const dy = Math.max(0, box.minY + margin - p.y) - Math.max(0, p.y - (box.maxY - margin));
     if (dx || dy) setView(pan(view, dx, dy));
+  }
+
+  /** One pixel of the screen in map units. */
+  export function pixel(): number {
+    return k;
   }
 
   /** The part of the map in view, in map units. */
@@ -437,7 +469,7 @@
     e.preventDefault();
     const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     const factor = Math.exp(-delta * (pinching ? 0.01 : 0.002));
-    setView(zoomAt(view, toView(e.clientX, e.clientY), factor));
+    setView(zoomAt(view, toView(e.clientX, e.clientY), factor, leastZoom));
   }
 
   /** Screen pixels a press may wander and still be a tap; a finger needs more than a mouse. */
@@ -450,7 +482,7 @@
   let panned = false;
   // A press on a station that only clicks (no `onNodeMove`): it pans like the canvas and
   // counts as a click on the station when it ends without moving.
-  let nodeTap: (Drag & { id: string }) | null = null;
+  let nodeTap: (Drag & { id: string; edge: MapEdge | null }) | null = null;
 
   function viewDown(e: PointerEvent) {
     // Stop the browser starting a text selection or moving focus on a drag;
@@ -460,6 +492,9 @@
     if (Object.keys(pointers).length > 1) {
       nodeTap = null;
       if (panning) panning.moved = true;
+      // A second finger means the view, not the picture under the first one.
+      if (underlayDrag?.moved) onUnderlayMove?.(underlayDrag.last.x, underlayDrag.last.y, true);
+      underlayDrag = null;
     }
     if (
       alignUnderlay &&
@@ -474,6 +509,7 @@
         pointerId: e.pointerId,
         start: { x: e.clientX, y: e.clientY },
         from: at,
+        last: { x: 0, y: 0 },
         slop: slopOf(e),
       };
       return;
@@ -498,6 +534,7 @@
       return;
     }
     if (underlayDrag) {
+      pointers[e.pointerId] = toView(e.clientX, e.clientY);
       underlayMove(e);
       return;
     }
@@ -562,7 +599,8 @@
       if (tapped) {
         // The click that follows is the station's, not the canvas's.
         panned = true;
-        onNodeClick?.(current.id, e.shiftKey);
+        if (current.edge) onEdgeClick?.(current.edge);
+        else onNodeClick?.(current.id, e.shiftKey);
       }
     }
     // Only a deliberate tap hands wheel and touch gestures to the map; a press that
@@ -639,10 +677,12 @@
     };
   });
   type Drag = { moved: boolean; pointerId: number; start: Point; slop: number };
-  let drag: (Drag & { id: string }) | null = null;
-  let pointDrag: (Drag & { id: string; index: number; shape: 'line' | 'area' }) | null = null;
+  let drag: (Drag & { id: string; edge: MapEdge | null; dx: number; dy: number }) | null = null;
+  let pointDrag:
+    (Drag & { id: string; index: number; shape: 'line' | 'area'; dx: number; dy: number }) | null =
+    null;
   let pinDrag: (Drag & { id: string; dx: number; dy: number }) | null = null;
-  let underlayDrag: (Drag & { from: Point }) | null = null;
+  let underlayDrag: (Drag & { from: Point; last: Point }) | null = null;
   let rotating: { pointerId: number; centre: Point } | null = null;
 
   /** A press only becomes a drag after a few screen pixels; a click may jitter, a tap more. */
@@ -689,6 +729,26 @@
     return best;
   }
 
+  /**
+   * The short line a finger meant, though it landed within reach of a station: on the line's
+   * middle third and clear of both ends.
+   */
+  function edgeUnder(e: PointerEvent): MapEdge | null {
+    if (!editable || !onEdgeClick) return null;
+    const at = toMap(e);
+    for (const edge of map.edges) {
+      const a = map.nodes.find((n) => n.id === edge.from);
+      const b = map.nodes.find((n) => n.id === edge.to);
+      if (!a || !b) continue;
+      const long = Math.hypot(b.x - a.x, b.y - a.y);
+      if (long < 36 * k) continue;
+      const along = ((at.x - a.x) * (b.x - a.x) + (at.y - a.y) * (b.y - a.y)) / (long * long);
+      const aside = Math.abs((at.x - a.x) * (b.y - a.y) - (at.y - a.y) * (b.x - a.x)) / long;
+      if (along > 1 / 3 && along < 2 / 3 && aside < 10 * k) return edge;
+    }
+    return null;
+  }
+
   function nodeDown(e: PointerEvent, pressed: MapNode) {
     if (!editable || alignUnderlay || !(onNodeMove || onNodeClick)) return;
     const touch = e.pointerType === 'touch';
@@ -699,6 +759,7 @@
       pointerId: e.pointerId,
       start: { x: e.clientX, y: e.clientY },
       slop: slopOf(e),
+      edge: touch ? edgeUnder(e) : null,
     };
     // A finger moves only the station it selected before, so a pan that happens to start on a
     // station never changes the map.
@@ -708,7 +769,9 @@
     }
     e.stopPropagation();
     if (e.button === 0) e.preventDefault();
-    drag = press;
+    // Held where it was taken, so it does not jump to the finger.
+    const at = toMap(e);
+    drag = { ...press, dx: node.x - at.x, dy: node.y - at.y };
   }
 
   function pinDown(e: PointerEvent, pin: DiveMapPin) {
@@ -726,6 +789,26 @@
       dx: pin.x - at.x,
       dy: pin.y - at.y,
     };
+  }
+
+  /** While stations are being picked, a pin does not cover the one under it. */
+  function tapPin(e: MouseEvent, pin: DiveMapPin) {
+    const at = toMap(e);
+    const near = (n: MapPoint) => Math.hypot(n.x - at.x, n.y - at.y);
+    // The number stands above the tip, upright however the map is turned.
+    const turned = (-rotation * Math.PI) / 180;
+    const head = {
+      x: pin.x + 15.5 * k * Math.sin(turned),
+      y: pin.y - 15.5 * k * Math.cos(turned),
+    };
+    const under =
+      onNodeClick && selection?.pin !== pin.id
+        ? map.nodes
+            .filter((n) => near(n) < Math.min(REACH * k, near(head)))
+            .sort((a, b) => near(a) - near(b))[0]
+        : undefined;
+    if (under) onNodeClick?.(under.id, e.shiftKey);
+    else onPinClick?.(pin);
   }
 
   /** Follow a pin, held where it was taken: its tip is what counts, not the finger. */
@@ -750,7 +833,7 @@
     const { x, y } = toMap(e);
     if (!drag.moved) capture(e);
     drag.moved = true;
-    onNodeMove?.(drag.id, x, y, false);
+    onNodeMove?.(drag.id, x + drag.dx, y + drag.dy, false);
   }
 
   function nodeUp(e: PointerEvent) {
@@ -761,7 +844,9 @@
     panned = true;
     if (current.moved) {
       const { x, y } = toMap(e);
-      onNodeMove?.(current.id, x, y, true);
+      onNodeMove?.(current.id, x + current.dx, y + current.dy, true);
+    } else if (current.edge) {
+      onEdgeClick?.(current.edge);
     } else {
       onNodeClick?.(current.id, e.shiftKey);
     }
@@ -776,7 +861,11 @@
     if (!editable || alignUnderlay) return;
     e.stopPropagation();
     if (e.button === 0) e.preventDefault();
+    const at = toMap(e);
+    const held = shape.points[index];
     pointDrag = {
+      dx: held.x - at.x,
+      dy: held.y - at.y,
       id: shape.id,
       index,
       shape: kind,
@@ -793,7 +882,7 @@
     if (!pointDrag.moved) capture(e);
     pointDrag.moved = true;
     const move = pointDrag.shape === 'area' ? onAreaPointMove : onLinePointMove;
-    move?.(pointDrag.id, pointDrag.index, x, y, false);
+    move?.(pointDrag.id, pointDrag.index, x + pointDrag.dx, y + pointDrag.dy, false);
   }
 
   function pointUp(e: PointerEvent) {
@@ -805,7 +894,7 @@
       const area = map.areas.find((a) => a.id === current.id);
       if (current.moved) {
         const { x, y } = toMap(e);
-        onAreaPointMove?.(current.id, current.index, x, y, true);
+        onAreaPointMove?.(current.id, current.index, x + current.dx, y + current.dy, true);
       } else if (area) {
         onAreaClick?.(area);
       }
@@ -814,7 +903,7 @@
     const line = map.lines.find((l) => l.id === current.id);
     if (current.moved) {
       const { x, y } = toMap(e);
-      onLinePointMove?.(current.id, current.index, x, y, true);
+      onLinePointMove?.(current.id, current.index, x + current.dx, y + current.dy, true);
     } else if (line) {
       onLineClick?.(line);
     }
@@ -826,7 +915,8 @@
     if (!underlayDrag.moved) capture(e);
     underlayDrag.moved = true;
     const at = toMap(e);
-    onUnderlayMove?.(at.x - underlayDrag.from.x, at.y - underlayDrag.from.y, false);
+    underlayDrag.last = { x: at.x - underlayDrag.from.x, y: at.y - underlayDrag.from.y };
+    onUnderlayMove?.(underlayDrag.last.x, underlayDrag.last.y, false);
   }
 
   function underlayUp(e: PointerEvent) {
@@ -1755,6 +1845,9 @@
             }}
           >
             <circle class="hit" r={(coarse ? REACH : 14) * k} />
+            {#if editable && selection?.node === node.id}
+              <circle class="chosen-ring" r={12 * k} />
+            {/if}
             {#if turn === node.id}
               <circle class="turn-ring" r={13 * k} />
             {/if}
@@ -1850,7 +1943,7 @@
               if (!editable) return;
               e.stopPropagation();
               if (panned) panned = false;
-              else onPinClick?.(pin);
+              else tapPin(e, pin);
             }}
             onkeydown={(e) => {
               if (editable && (e.key === 'Enter' || e.key === ' ')) {
@@ -2231,10 +2324,15 @@
   .editable .area {
     cursor: pointer;
   }
-  .area.selected polygon,
-  .editable .area:hover polygon {
+  .area.selected polygon {
     stroke: var(--dl-color-accent2);
     stroke-width: 3px;
+  }
+  @media (hover: hover) {
+    .editable .area:hover polygon {
+      stroke: var(--dl-color-accent2);
+      stroke-width: 3px;
+    }
   }
   .area-label {
     fill: var(--dl-color-text-muted);
@@ -2297,10 +2395,15 @@
   .editable .line {
     cursor: pointer;
   }
-  .line.selected .stroke,
-  .editable .line:hover .stroke {
+  .line.selected .stroke {
     stroke: var(--dl-color-accent2);
     stroke-width: 3px;
+  }
+  @media (hover: hover) {
+    .editable .line:hover .stroke {
+      stroke: var(--dl-color-accent2);
+      stroke-width: 3px;
+    }
   }
   .line-label {
     fill: var(--dl-color-text-muted);
@@ -2471,9 +2574,13 @@
   .editable .pin {
     cursor: pointer;
   }
-  .pin.selected .pin-shape,
-  .editable .pin:hover .pin-shape {
+  .pin.selected .pin-shape {
     fill: var(--dl-color-accent2-ink);
+  }
+  @media (hover: hover) {
+    .editable .pin:hover .pin-shape {
+      fill: var(--dl-color-accent2-ink);
+    }
   }
   .edge .hit {
     stroke: transparent;
@@ -2483,10 +2590,15 @@
   .editable .edge {
     cursor: pointer;
   }
-  .editable .edge:hover .line,
   .edge.selected .line {
     stroke: var(--dl-color-accent2);
     stroke-width: 3px;
+  }
+  @media (hover: hover) {
+    .editable .edge:hover .line {
+      stroke: var(--dl-color-accent2);
+      stroke-width: 3px;
+    }
   }
   .distance {
     fill: var(--dl-color-text-muted);
@@ -2501,13 +2613,27 @@
   .editable .node {
     cursor: grab;
   }
-  .node.selected,
-  .editable .node:hover {
+  .chosen-ring {
+    fill: none;
+    stroke: var(--dl-color-accent2);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+  }
+  .node.selected {
     color: var(--dl-color-accent2);
   }
-  .node.selected :global(.object),
-  .editable .node:hover :global(.object) {
+  @media (hover: hover) {
+    .editable .node:hover {
+      color: var(--dl-color-accent2);
+    }
+  }
+  .node.selected :global(.object) {
     color: inherit;
+  }
+  @media (hover: hover) {
+    .editable .node:hover :global(.object) {
+      color: inherit;
+    }
   }
   .label {
     fill: var(--map-ink);

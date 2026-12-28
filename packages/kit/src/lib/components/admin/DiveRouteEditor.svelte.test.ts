@@ -388,4 +388,26 @@ describe('DiveRouteEditor full screen', () => {
     expect(ed.button('Draw on the map')).toBeTruthy();
     ed.destroy();
   });
+
+  it('closes an open note with the next tap, whatever the tool, and adds nothing', () => {
+    stubMedia({ narrow: true, coarse: true });
+    const ed = editor([lake]);
+    ed.button('Draw on the map').click();
+    flushSync();
+    const dialog = ed.target.querySelector('dialog')!;
+    tap(svgOf(dialog), 5, 5);
+    ed.button('Note').click();
+    flushSync();
+    tap(svgOf(dialog), 40, 40);
+    ed.button('Route').click();
+    flushSync();
+    tap(dialog.querySelector('.pin')!, 40, 38);
+    expect(dialog.querySelector('.pin.selected')).not.toBeNull();
+    tap(svgOf(dialog), 90, 90);
+    expect(dialog.querySelector('.pin.selected')).toBeNull();
+    expect(ed.current()?.path).toHaveLength(1);
+    tap(svgOf(dialog), 90, 90);
+    expect(ed.current()?.path).toHaveLength(2);
+    ed.destroy();
+  });
 });

@@ -346,6 +346,40 @@ describe('AdminSiteMapsPage unsaved work', () => {
     second.destroy();
   });
 
+  it('puts back a line that was still being drawn, and saves it with the map', async () => {
+    fakeFetch({});
+    kept.set(
+      KEY,
+      JSON.stringify({
+        id: stored.id,
+        revision: stored.revision,
+        map: stored,
+        note: '',
+        savedAt: 1,
+        shape: {
+          tool: 'line',
+          kind: 'wall',
+          closed: false,
+          points: [
+            { x: 1, y: 1 },
+            { x: 9, y: 1 },
+          ],
+        },
+      }),
+    );
+    const { target, button, destroy } = mountPage(site());
+    await settle();
+    expect(target.textContent).toContain('Unsaved changes');
+    button('Save map')!.click();
+    await settle();
+    const put = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(JSON.parse(String(put[1]!.body)).data.lines.at(-1)).toMatchObject({
+      kind: 'wall',
+      points: [{ x: 1 }, { x: 9 }],
+    });
+    destroy();
+  });
+
   it('says so when the map was saved elsewhere in the meantime', async () => {
     fakeFetch({});
     const first = mountPage(site());

@@ -66,10 +66,10 @@ export function pan(m: View, dx: number, dy: number): View {
   return multiply(translation(dx, dy), m);
 }
 
-/** Scale by `factor` about the fixed point `p`, keeping the zoom within bounds. */
-export function zoomAt(m: View, p: Point, factor: number): View {
+/** Scale by `factor` about the fixed point `p`, keeping the zoom between `least` and `MAX_ZOOM`. */
+export function zoomAt(m: View, p: Point, factor: number, least = MIN_ZOOM): View {
   const current = zoomOf(m);
-  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current * factor)) / current;
+  const clamped = Math.min(MAX_ZOOM, Math.max(least, current * factor)) / current;
   if (Math.abs(clamped - 1) < 1e-9) return m;
   const s: View = { a: clamped, b: 0, c: 0, d: clamped, e: 0, f: 0 };
   return multiply(translation(p.x, p.y), multiply(s, multiply(translation(-p.x, -p.y), m)));

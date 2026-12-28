@@ -2,7 +2,12 @@
   import { onMount } from 'svelte';
   import { afterNavigate, goto, refreshAll } from '$app/navigation';
   import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
-  import { clearMapDraft, readMapDraft, writeMapDraft } from '#lib/core/admin/map-draft.js';
+  import {
+    clearMapDraft,
+    readMapDraft,
+    writeMapDraft,
+    type UnfinishedShape,
+  } from '#lib/core/admin/map-draft.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { PHONE_QUERY } from '#lib/components/map/EditorFrame.svelte';
   import SiteMapEditor, { type UnderlayOption } from '#lib/components/map/SiteMapEditor.svelte';
@@ -99,8 +104,12 @@
       : (drawn[0]?.id ?? null),
   );
 
+  /** A line or area still being drawn in the editor. */
+  let shape = $state.raw<UnfinishedShape | null>(null);
+  let editor = $state<ReturnType<typeof SiteMapEditor>>();
+
   /** A new draft holds unsaved work from the start (it exists nowhere else), unless blank. */
-  const unsaved = $derived(dirty || (isNew && !blank));
+  const unsaved = $derived(dirty || !!shape || (isNew && !blank));
 
   // ── Unsaved work stays in this browser ──
 
@@ -114,6 +123,7 @@
       revision: shownMap?.revision ?? 0,
       map: draft,
       note,
+      shape,
     });
   }
 
@@ -132,6 +142,7 @@
     const stored = kept?.id ? drawn.find((m) => m.id === kept.id) : undefined;
     if (kept && (!kept.id || stored)) {
       show(kept.id, kept.map, true, false);
+      shape = kept.shape;
       if (stored) base = JSON.stringify(normalizeSiteMap(stored));
       note = kept.note;
       restored = { at: kept.savedAt, newer: !!stored && stored.revision > kept.revision };
@@ -161,6 +172,7 @@
     draft = map;
     dirty = changed;
     blank = false;
+    shape = null;
     note = '';
     lastSaved = null;
     failure = '';
@@ -302,6 +314,7 @@
   }
 
   async function save() {
+    editor?.finishShape();
     if (!draft || openId === null) return;
     const sent = draft;
     const sentNote = note;
@@ -335,7 +348,7 @@
       base = JSON.stringify(sent);
       // Drawing went on while the save was running: that part is still to be saved.
       dirty = JSON.stringify(draft) !== base;
-      if (dirty) keep();
+      if (unsaved) keep();
       else forget();
       await refreshAll();
     } catch (err) {
@@ -560,11 +573,24 @@
     <div class="editor dl-card">
       {#key editorKey}
         <SiteMapEditor
+          bind:this={editor}
+          {shape}
+          onShape={(next) => {
+            shape = next;
+            if (unsaved) keepSoon();
+            else forget();
+          }}
           value={draft}
           {underlays}
           fresh={isNew}
           bind:expanded
-          status={saving ? 'Saving…' : isNew ? 'New, not saved' : dirty ? 'Not saved yet' : 'Saved'}
+          status={saving
+            ? 'Saving…'
+            : isNew
+              ? 'New, not saved'
+              : unsaved
+                ? 'Not saved yet'
+                : 'Saved'}
           message={failure}
           canSave={unsaved}
           {saving}
@@ -581,7 +607,7 @@
       {/key}
       <div class="save-row">
         <span class="muted" role="status">
-          {isNew ? 'New map, not saved yet' : dirty ? 'Unsaved changes' : 'Saved'} · every save is one
+          {isNew ? 'New map, not saved yet' : unsaved ? 'Unsaved changes' : 'Saved'} · every save is one
           git commit
         </span>
         <span class="save-controls">

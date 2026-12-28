@@ -225,13 +225,21 @@
     shortening = false;
   }
 
+  /** While a note is open over the full-screen map, the next tap only closes it. */
+  function closesNote(): boolean {
+    if (!pin || !expanded) return false;
+    selectedPin = null;
+    return true;
+  }
+
   function onEdgeClick(edge: MapEdge) {
+    if (closesNote()) return;
     if (!value || !map || tool !== 'route' || free || shortening) return;
     step(extendRouteAlong(map, value, edge));
   }
 
   function onNodeClick(id: string) {
-    if (!value || !map) return;
+    if (!value || !map || closesNote()) return;
     if (shortening && !free) {
       endAt(id);
       return;
@@ -253,13 +261,8 @@
   const edgeTarget = $derived(tool === 'route' && !free);
 
   function onCanvasClick(x: number, y: number) {
-    if (!value) return;
+    if (!value || closesNote()) return;
     if (tool === 'pin') {
-      if (selectedPin && expanded) {
-        // The tap that closes a note does not drop the next one.
-        selectedPin = null;
-        return;
-      }
       const added = addPin(value, Math.round(x * 2) / 2, Math.round(y * 2) / 2);
       step(added.annotation);
       selectedPin = added.id;
