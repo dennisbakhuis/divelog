@@ -374,6 +374,31 @@ describe('AdminSiteMapsPage unsaved work', () => {
     destroy();
   });
 
+  it('keeps what is drawn while a save is running as unsaved', async () => {
+    let answer!: () => void;
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await waiting;
+        return new Response(JSON.stringify({ ...stored, title: 'First', revision: 2 }));
+      }),
+    );
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'First');
+    button('Save map')!.click();
+    await settle();
+    retitle(target, 'Second');
+    answer();
+    await settle();
+    await settle();
+    expect(button('Save map')!.disabled).toBe(false);
+    expect(JSON.parse(kept.get(KEY)!).map.title).toBe('Second');
+    destroy();
+  });
+
   it('keeps the drawing when saving fails because the session ended', async () => {
     fakeFetch({ 'PUT /api/v1/admin/maps/nld-example-1': () => [401, { detail: 'Not signed in' }] });
     const { target, button, destroy } = mountPage(site());

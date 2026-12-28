@@ -4,6 +4,7 @@
   import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { clearMapDraft, readMapDraft, writeMapDraft } from '#lib/core/admin/map-draft.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { PHONE_QUERY } from '#lib/components/map/EditorFrame.svelte';
   import SiteMapEditor, { type UnderlayOption } from '#lib/components/map/SiteMapEditor.svelte';
   import type { Attachment, MapRef, Site } from '#lib/core/dive/types.js';
   import {
@@ -295,8 +296,15 @@
     }
   }
 
+  /** On a phone the drawing covers the page, and its own bar says how the save went. */
+  function covered(): boolean {
+    return expanded && !!window.matchMedia?.(PHONE_QUERY).matches;
+  }
+
   async function save() {
     if (!draft || openId === null) return;
+    const sent = draft;
+    const sentNote = note;
     saving = true;
     failure = '';
     try {
@@ -304,28 +312,31 @@
         const created = await adminJson<SiteMapOut>(
           `/admin/sites/${encodeURIComponent(site.id)}/maps`,
           'POST',
-          { data: draft, note: note.trim() || 'Created' },
+          { data: sent, note: sentNote.trim() || 'Created' },
         );
         openId = created.id;
         lastSaved = created;
-        toast.show({ kind: 'success', message: 'Map saved' });
+        if (!covered()) toast.show({ kind: 'success', message: 'Map saved' });
       } else {
         const before = openMap?.revision;
         const saved = await adminJson<SiteMapOut>(`/admin/maps/${openId}`, 'PUT', {
-          data: draft,
-          note: note.trim(),
+          data: sent,
+          note: sentNote.trim(),
         });
-        toast.show({
-          kind: 'success',
-          message: saved.revision === before ? 'Nothing changed' : 'Map saved',
-        });
+        if (!covered())
+          toast.show({
+            kind: 'success',
+            message: saved.revision === before ? 'Nothing changed' : 'Map saved',
+          });
         lastSaved = saved;
       }
-      dirty = false;
-      note = '';
+      if (note === sentNote) note = '';
       restored = null;
-      base = JSON.stringify(draft);
-      forget();
+      base = JSON.stringify(sent);
+      // Drawing went on while the save was running: that part is still to be saved.
+      dirty = JSON.stringify(draft) !== base;
+      if (dirty) keep();
+      else forget();
       await refreshAll();
     } catch (err) {
       keep();
@@ -335,7 +346,7 @@
           : err instanceof AdminApiError
             ? err.message
             : 'No connection. Your drawing is kept in this browser; try again later.';
-      toast.show({ kind: 'error', message: failure });
+      if (!covered()) toast.show({ kind: 'error', message: failure });
     } finally {
       saving = false;
     }
