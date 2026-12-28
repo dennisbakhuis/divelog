@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { afterNavigate, goto, refreshAll } from '$app/navigation';
+  import { onMount, untrack } from 'svelte';
+  import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
   import {
     adminJson,
     adminUpload,
@@ -9,8 +9,10 @@
   } from '#lib/core/admin/client.js';
   import {
     clearMapDraft,
+    drawingOf,
     readMapDraft,
     writeMapDraft,
+    type SentMap,
     type UnfinishedShape,
   } from '#lib/core/admin/map-draft.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
@@ -35,6 +37,9 @@
   import ChangeList from '#lib/components/shell/ChangeList.svelte';
 
   let { site }: { site: Site } = $props();
+
+  /** The site this page was opened for: a drawing is never filed under another one. */
+  const siteId = untrack(() => site.id);
 
   const drawn = $derived(
     site.maps.flatMap((m: MapRef) => (m.collection === 'drawn' && m.drawn ? [m.drawn] : [])),
@@ -79,6 +84,12 @@
   let blank = $state(false);
   /** The open map as it is stored, to tell a change from a change taken back. */
   let base = '';
+  /** The stored revision the drawing started from. */
+  let startedFrom = 0;
+  /** A new map that was sent without an answer. */
+  let sentMap: SentMap | null = null;
+  /** The browser refuses to keep the drawing: leaving would lose it. */
+  let unkept = $state(false);
   /** On a phone: whether the drawing fills the screen. */
   let expanded = $state(false);
   let failure = $state('');
@@ -123,12 +134,13 @@
   function keep() {
     clearTimeout(keepTimer);
     if (!unsaved || !draft || openId === null) return;
-    writeMapDraft(site.id, {
+    unkept = !writeMapDraft(siteId, {
       id: openId,
-      revision: shownMap?.revision ?? 0,
+      revision: startedFrom,
       map: draft,
       note,
       shape,
+      sent: sentMap,
     });
   }
 
@@ -139,17 +151,20 @@
 
   function forget() {
     clearTimeout(keepTimer);
-    clearMapDraft(site.id);
+    unkept = false;
+    clearMapDraft(siteId);
   }
 
   onMount(() => {
-    const kept = readMapDraft(site.id);
+    const kept = readMapDraft(siteId);
     const stored = kept?.id ? drawn.find((m) => m.id === kept.id) : undefined;
     if (kept && (!kept.id || stored)) {
       show(kept.id, kept.map, true, false);
       shape = kept.shape;
       if (stored) base = JSON.stringify(normalizeSiteMap(stored));
       note = kept.note;
+      startedFrom = kept.revision;
+      sentMap = kept.sent ?? null;
       restored = { at: kept.savedAt, newer: !!stored && stored.revision > kept.revision };
     }
     const hide = () => document.visibilityState === 'hidden' && keep();
@@ -160,6 +175,31 @@
       window.removeEventListener('pagehide', keep);
       keep();
     };
+  });
+
+  // Only where the browser keeps nothing: else the drawing waits here for the next visit.
+  let leaving = false;
+
+  function beforeUnload(e: BeforeUnloadEvent) {
+    if (unsaved && unkept) e.preventDefault();
+  }
+
+  beforeNavigate((nav) => {
+    const to = nav.to?.url;
+    if (!unsaved || !unkept || leaving || nav.type === 'leave' || !to) return;
+    if (to.pathname === window.location.pathname) return;
+    nav.cancel();
+    void confirmDialog({
+      title: 'Leave without saving?',
+      body: 'This browser cannot keep the drawing; it is lost when you leave.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Stay',
+      danger: true,
+    }).then((ok) => {
+      if (!ok) return;
+      leaving = true;
+      void goto(to);
+    });
   });
 
   async function mayDiscard(): Promise<boolean> {
@@ -182,8 +222,11 @@
     lastSaved = null;
     failure = '';
     restored = null;
+    startedFrom = map && 'revision' in map ? Number(map.revision) : 0;
+    sentMap = null;
     // Work that was never stored has nothing to go back to.
     base = map && !changed ? JSON.stringify(normalizeSiteMap(map)) : '';
+    unkept = false;
     if (changed && draw) keepSoon();
     expanded = draw && map !== null;
     editorKey += 1;
@@ -208,8 +251,11 @@
     copying = true;
     try {
       const copy = await adminJson<SiteMapOut>(`/admin/maps/${map.id}/copy`, 'POST');
-      show(copy.id, copy, false);
-      lastSaved = copy;
+      // Something may have been drawn while the server was busy.
+      if (!unsaved || (await mayDiscard())) {
+        show(copy.id, copy, false);
+        lastSaved = copy;
+      }
       toast.show({ kind: 'success', message: 'This is your own copy now' });
       await refreshAll();
     } catch (err) {
@@ -272,6 +318,7 @@
         'POST',
         body,
       );
+      if (unsaved && !(await mayDiscard())) return;
       show(NEW, seedDraft(seed.map, origin), true);
       toast.show({
         kind: 'info',
@@ -323,34 +370,36 @@
     if (!draft || openId === null) return;
     const sent = draft;
     const sentNote = note;
+    // Another map may be opened before the answer comes: the answer is for this one.
+    const key = editorKey;
+    const title = isNew ? 'Created' : '';
+    let id = openId;
     saving = true;
     failure = '';
     try {
-      if (isNew) {
-        const created = await adminJson<SiteMapOut>(
-          `/admin/sites/${encodeURIComponent(site.id)}/maps`,
-          'POST',
-          { data: sent, note: sentNote.trim() || 'Created' },
-          SAVE_TIMEOUT_MS,
-        );
-        openId = created.id;
-        lastSaved = created;
-        if (!covered()) toast.show({ kind: 'success', message: 'Map saved' });
-      } else {
-        const before = openMap?.revision;
-        const saved = await adminJson<SiteMapOut>(
-          `/admin/maps/${openId}`,
-          'PUT',
-          { data: sent, note: sentNote.trim() },
-          SAVE_TIMEOUT_MS,
-        );
-        if (!covered())
-          toast.show({
-            kind: 'success',
-            message: saved.revision === before ? 'Nothing changed' : 'Map saved',
-          });
-        lastSaved = saved;
+      if (id === NEW && sentMap) id = (await arrived(sentMap)) ?? NEW;
+      const before = drawn.find((m) => m.id === id)?.revision;
+      if (id === NEW) sentMap = { known: drawn.map((m) => m.id), drawing: drawingOf(sent) };
+      const stored = await adminJson<SiteMapOut>(
+        id === NEW ? `/admin/sites/${encodeURIComponent(siteId)}/maps` : `/admin/maps/${id}`,
+        id === NEW ? 'POST' : 'PUT',
+        { data: sent, note: sentNote.trim() || title },
+        SAVE_TIMEOUT_MS,
+      );
+      if (key !== editorKey) {
+        toast.show({ kind: 'success', message: 'The map you closed was saved' });
+        await refreshAll();
+        return;
       }
+      if (!covered())
+        toast.show({
+          kind: 'success',
+          message: stored.revision === before ? 'Nothing changed' : 'Map saved',
+        });
+      openId = stored.id;
+      lastSaved = stored;
+      startedFrom = stored.revision;
+      sentMap = null;
       if (note === sentNote) note = '';
       restored = null;
       base = JSON.stringify(sent);
@@ -360,17 +409,40 @@
       else forget();
       await refreshAll();
     } catch (err) {
+      const reason = err instanceof AdminApiError ? err.message : 'No connection.';
+      if (key !== editorKey) {
+        toast.show({ kind: 'error', message: `The map you closed was not saved: ${reason}` });
+        return;
+      }
+      if (err instanceof AdminApiError) sentMap = null;
       keep();
-      failure =
-        err instanceof AdminApiError && err.status === 401
-          ? 'You are signed out. Your drawing is kept in this browser: sign in and open this page again.'
-          : err instanceof AdminApiError
-            ? err.message
-            : 'No connection. Your drawing is kept in this browser; try again later.';
+      const where = unkept
+        ? 'This browser cannot keep your drawing: do not close this page.'
+        : 'Your drawing is kept in this browser.';
+      if (err instanceof AdminApiError && err.status === 401)
+        failure = unkept
+          ? `You are signed out. ${where} Sign in from another tab.`
+          : 'You are signed out. Your drawing is kept in this browser: sign in and open this page again.';
+      else
+        failure =
+          err instanceof AdminApiError ? err.message : `${reason} ${where} Try again later.`;
       if (!covered()) toast.show({ kind: 'error', message: failure });
     } finally {
       saving = false;
     }
+  }
+
+  /** The id of a new map that was stored although its answer never came. */
+  async function arrived(sent: SentMap): Promise<string | null> {
+    const now = await adminJson<Site>(
+      `/admin/sites/${encodeURIComponent(siteId)}`,
+      'GET',
+      undefined,
+      SAVE_TIMEOUT_MS,
+    );
+    const maps = now.maps.flatMap((m: MapRef) => (m.drawn ? [m.drawn] : []));
+    const found = maps.find((m) => !sent.known.includes(m.id) && drawingOf(m) === sent.drawing);
+    return found?.id ?? null;
   }
 
   async function remove(map: SiteMapOut) {
@@ -437,6 +509,8 @@
     if ((unsaved || isNew) && !saving) save();
   }
 </script>
+
+<svelte:window onbeforeunload={beforeUnload} />
 
 <section class="editor-page">
   <div class="head">

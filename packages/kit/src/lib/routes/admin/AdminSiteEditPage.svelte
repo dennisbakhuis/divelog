@@ -170,7 +170,9 @@
         </section>
       {/if}
     {:else if id === 'maps'}
-      <AdminSiteMapsPage {site} />
+      {#key site.id}
+        <AdminSiteMapsPage {site} />
+      {/key}
     {:else if id === 'photos'}
       <Attachments {site} />
     {:else if id === 'dives'}

@@ -391,6 +391,10 @@ describe('AdminSiteMapsPage unsaved work', () => {
     await settle();
     expect(second.target.textContent).toContain('was saved elsewhere');
     second.destroy();
+    const third = mountPage(site({ revision: stored.revision + 1 }));
+    await settle();
+    expect(third.target.textContent).toContain('was saved elsewhere');
+    third.destroy();
   });
 
   it('counts a change that is taken back as no change', async () => {
@@ -405,6 +409,86 @@ describe('AdminSiteMapsPage unsaved work', () => {
     expect(button('Save map')!.disabled).toBe(true);
     window.dispatchEvent(new Event('pagehide'));
     expect(kept.size).toBe(0);
+    destroy();
+  });
+
+  it('leaves the map opened during a slow save alone', async () => {
+    let answer!: () => void;
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        sent.push(`${init.method} ${url}`);
+        await waiting;
+        return new Response(JSON.stringify({ ...stored, id: 'new-1' }), { status: 201 });
+      }),
+    );
+    const { target, button, destroy } = mountPage(site());
+    button('Blank stick map')!.click();
+    await settle();
+    retitle(target, 'New');
+    button('Save map')!.click();
+    await settle();
+    button('Edit Shore')!.click();
+    await settle();
+    answer();
+    await settle();
+    await settle();
+    retitle(target, 'Shore two');
+    button('Save map')!.click();
+    await settle();
+    expect(sent.at(-1)).toBe('PUT /api/v1/admin/maps/nld-example-1');
+    destroy();
+  });
+
+  it('does not store a new map twice when only the answer was lost', async () => {
+    let made: unknown = null;
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        sent.push(`${init.method} ${url}`);
+        if (init.method === 'POST') {
+          made = { ...stored, ...JSON.parse(String(init.body)).data, id: 'new-1', revision: 1 };
+          throw new DOMException('no answer', 'TimeoutError');
+        }
+        if (init.method === 'GET')
+          return new Response(JSON.stringify({ maps: [{ collection: 'drawn', drawn: made }] }));
+        return new Response(JSON.stringify(made));
+      }),
+    );
+    const { target, button, destroy } = mountPage(site());
+    button('Blank stick map')!.click();
+    await settle();
+    retitle(target, 'New');
+    button('Save map')!.click();
+    await settle();
+    expect(toast.items.at(-1)?.message).toContain('kept in this browser');
+    button('Save map')!.click();
+    await settle();
+    await settle();
+    expect(sent).toEqual([
+      'POST /api/v1/admin/sites/nld-example/maps',
+      'GET /api/v1/admin/sites/nld-example',
+      'PUT /api/v1/admin/maps/new-1',
+    ]);
+    destroy();
+  });
+
+  it('says so when the browser cannot keep the drawing', async () => {
+    fakeFetch({ 'PUT /api/v1/admin/maps/nld-example-1': () => [500, { detail: 'Broken' }] });
+    localStorage.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'Lost');
+    window.dispatchEvent(new Event('pagehide'));
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
     destroy();
   });
 
