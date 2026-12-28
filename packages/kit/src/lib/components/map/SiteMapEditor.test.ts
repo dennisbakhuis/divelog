@@ -464,6 +464,20 @@ describe('SiteMapEditor on a phone', () => {
     destroy();
   });
 
+  it('joins stations on a cave map only', () => {
+    for (const [kind, lines] of [
+      ['stickmap', 1],
+      ['sitemap', 0],
+    ] as const) {
+      const { svg, last, destroy } = phone({ value: emptySiteMap(kind, ORIGIN), fresh: true });
+      tap(svg(), 0, 0);
+      tap(svg(), 40, 0);
+      expect(last().nodes).toHaveLength(2);
+      expect(last().edges).toHaveLength(lines);
+      destroy();
+    }
+  });
+
   it('keeps typing depths while stations are placed one after another', () => {
     const { svg, depth, type, last, destroy } = phone({
       value: emptySiteMap('stickmap', ORIGIN),

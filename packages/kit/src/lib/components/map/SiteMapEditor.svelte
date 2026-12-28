@@ -407,7 +407,9 @@
     selectedArea = null;
     selectedLine = null;
     if (tool === 'add') {
-      const { map: next, id } = addNode(map, sx, sy, selectedNode);
+      // A cave is laid station after station along its line; on open water points stand alone.
+      const from = map.kind === 'stickmap' ? selectedNode : null;
+      const { map: next, id } = addNode(map, sx, sy, from);
       commit(next);
       selectedNode = id;
       if (typingDepth) {
@@ -1804,6 +1806,8 @@
   {:else if tool === 'add'}
     {#if !map.nodes.some((n) => !isObjectNode(n))}
       Tap where the {map.kind === 'sitemap' ? 'entry' : 'entrance'} is.
+    {:else if map.kind === 'sitemap'}
+      Tap where the next point is, or tap a point to change it.
     {:else if node && !isObjectNode(node)}
       Tap the next point after {node.label || node.id}. To branch, tap another station first.
     {:else}
@@ -2038,12 +2042,14 @@
               : 'Select the station to shoot from first.'}
           {:else if tool === 'object'}
             Click to place a {OBJECT_KINDS.find((o) => o.kind === objectKind)?.label.toLowerCase()}.
-          {:else if map.nodes.length === 0}
-            Click or tap anywhere to place the {map.kind === 'sitemap'
+          {:else if tool === 'add' && map.nodes.every(isObjectNode)}
+            Click anywhere to place the {map.kind === 'sitemap'
               ? 'entry point'
-              : 'entrance'}, then keep clicking to lay the line. Drag to move, shift-click two
+              : 'entrance, then keep clicking to lay the line'}. Drag to move, shift-click two
             stations to connect them; on a touch screen, pinch to zoom and press and hold for
             actions.
+          {:else if tool === 'add' && map.kind === 'sitemap'}
+            Click where the next point is. Shift-click two points to connect them.
           {:else if tool === 'add'}
             Adding after <strong>{node?.label || node?.id || 'nothing'}</strong>. Click a station
             first to branch from it.
