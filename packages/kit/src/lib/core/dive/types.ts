@@ -141,6 +141,12 @@ export type SignSkipReason = Schemas['SignSkip']['reason'];
 /** Body of `POST /admin/dives/{n}/sign-requests`; `resend` needs explicit `people`. */
 export type SignRequestsIn = Required<Schemas['SignRequestsIn']>;
 
+/** `POST /admin/dives/{n}/sign-requests/{slug}/link`: a new link for the owner to pass on. */
+export type SignLinkOut = Schemas['SignLinkOut'];
+
+/** How many of a dive's buddies who were asked to sign did. */
+export type SignCount = Schemas['SignCount'];
+
 /** `POST /admin/dives/{n}/sign-requests`: who was mailed, who not and why, the new states. */
 export type SignRequestsOut = Schemas['SignRequestsOut'];
 

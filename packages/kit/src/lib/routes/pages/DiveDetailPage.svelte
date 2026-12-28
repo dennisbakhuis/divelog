@@ -62,6 +62,8 @@
         : signing.note
       : null,
   );
+  /** This buddy can still sign, so the map offers the way back to the sign box. */
+  const canSign = $derived(!!signing && signing.state === 'open' && !ownNote);
 
   /** The public notes, with the signing buddy's own in place of theirs (shown even if private). */
   const notes = $derived.by(() => {
@@ -331,6 +333,7 @@
       signer={signing.signer}
       state={ownNote ? 'used' : signing.state}
       note={ownNote}
+      mapHref={dive.map ? '#dive-map' : null}
       onsigned={(note) => (signedHere = { token: signing.token, note })}
     />
   {/if}
@@ -465,7 +468,7 @@
   {/if}
 
   {#if dive.map}
-    <section class="block">
+    <section class="block" id="dive-map">
       <div class="map-head">
         <h2>On the map</h2>
         <p class="map-title">
@@ -506,6 +509,7 @@
           {#each routeAnnotation.pins as pin (pin.id)}<li>{pin.note || '—'}</li>{/each}
         </ol>
       {/if}
+      {#if canSign}<a class="to-sign" href="#dl-sign-box-title">Back to signing the dive</a>{/if}
     </section>
   {/if}
 
@@ -649,6 +653,15 @@
   .map-title {
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
+  }
+  #dive-map,
+  :global(#dl-sign-box-title) {
+    scroll-margin-top: calc(var(--dl-header-h) + 16px);
+  }
+  .to-sign {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .map-note {
     margin: 10px 0 0;

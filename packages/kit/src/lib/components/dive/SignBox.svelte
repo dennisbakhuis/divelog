@@ -13,6 +13,7 @@
     signer,
     state: linkState,
     note = null,
+    mapHref = null,
     onsigned,
   }: {
     /** The sign token from the mailed link. */
@@ -22,6 +23,8 @@
     state: 'open' | 'used';
     /** The buddy's note, once signed. */
     note?: BuddyNote | null;
+    /** Where the dive's map is on the page, when it has one. */
+    mapHref?: string | null;
     /** Called with the stored note after a successful signing. */
     onsigned?: (note: BuddyNote) => void;
   } = $props();
@@ -115,6 +118,7 @@
     <h2 id="dl-sign-box-title" class="title">
       Hi {signer.first_name}, {owner} logged this dive with you. Sign it:
     </h2>
+    {#if mapHref}<a class="to-map" href={mapHref}>See the map of the dive</a>{/if}
     <form class="form" onsubmit={submit} novalidate>
       <Field
         label="Comment"
@@ -124,6 +128,7 @@
         {#snippet children(c)}
           <textarea
             {...c}
+            class="dl-textarea"
             bind:this={commentEl}
             bind:value={comment}
             rows="2"
@@ -169,6 +174,12 @@
   .line {
     margin: 0;
     color: var(--dl-color-text-muted);
+  }
+  .to-map {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 44px;
   }
   .form {
     display: flex;

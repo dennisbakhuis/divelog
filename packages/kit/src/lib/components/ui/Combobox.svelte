@@ -485,7 +485,13 @@
   </div>
 
   <div
-    class={['dl-combobox-popup', { 'dl-combobox-popup--above': above }]}
+    class={[
+      'dl-combobox-popup',
+      {
+        'dl-combobox-popup--above': above,
+        'dl-combobox-popup--low': maxHeight !== null && maxHeight < POPUP_FLIP,
+      },
+    ]}
     style:max-height={maxHeight === null ? undefined : `${maxHeight}px`}
     hidden={!expanded}
     onmousedown={(e) => e.preventDefault()}
@@ -717,6 +723,10 @@
     padding: var(--dl-space-2);
     border-top: 1px solid var(--dl-color-border);
     background: var(--dl-color-bg-elevated);
+  }
+  /* Little room, as above a phone's keyboard: the buttons come after the matches, not over them. */
+  .dl-combobox-popup--low .dl-combobox-footer {
+    position: static;
   }
   @media (pointer: coarse) {
     .dl-combobox .dl-combobox-input {

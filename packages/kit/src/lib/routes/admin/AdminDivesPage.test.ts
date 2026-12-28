@@ -26,6 +26,7 @@ function row(overrides: Partial<AdminDiveRow>): AdminDiveRow {
     time_in: null,
     site_id: null,
     trip: null,
+    signatures: null,
     ...overrides,
   };
 }
@@ -141,6 +142,18 @@ describe('AdminDivesPage', () => {
     expect(shearwater.classList.contains('dl-btn-ghost')).toBe(true);
     expect(shearwater.nextElementSibling?.getAttribute('href')).toBe('/admin/dives/new');
     expect(target.querySelector('[role=status]')?.textContent).toContain('Showing 3 of 250');
+    unmount(app);
+  });
+
+  it('says how signing stands on a dive with requests out, and nothing on the others', () => {
+    const { target, app } = render({
+      rows: [
+        row({ number: 12, title: 'Sump two', signatures: { signed: 1, asked: 2 } }),
+        row({ number: 11, title: 'Cabouy' }),
+      ],
+    });
+    expect(cells(target).map((r) => r[3])).toEqual(['Sump two 1 of 2 signed', 'Cabouy']);
+    expect(target.querySelector('.signed')!.closest('a')).toBeNull();
     unmount(app);
   });
 

@@ -1,8 +1,9 @@
 """Buddies sign a dive through a mailed one-time link.
 
-Only the owner's explicit request mails anyone: there is no scheduler and no reminder. A
+Only the owner's explicit request mails a buddy: there is no scheduler and no reminder. A
 buddy is mailed once per dive; only a resend mails again, with a new link that replaces the
-old one. The link opens the dive as visitors see it (a private one too) and signs once.
+old one. The owner can also take a buddy's link to pass it on themselves. The link opens the
+dive as visitors see it (a private one too) and signs once; the owner gets a mail when it does.
 """
 
 import logging
@@ -16,6 +17,7 @@ from divelog_server.schemas.dive import DiveOut
 from divelog_server.schemas.signing import (
     Signer,
     SignIn,
+    SignLinkOut,
     SignPageOut,
     SignRequestsOut,
     SignSkip,
@@ -96,17 +98,50 @@ def invite_mail(store: Store, dive: DiveRecord, person: PersonRecord, link: str)
         f"Hi {person.first_name},\n\n"
         f"{settings.OWNER_NAME} logged a dive with you{where} on {_long_date(dive)}. "
         f"Have a look and sign it:\n\n{link}\n\n"
+        "Draw your signature or a doodle with your finger or the mouse, write a few words "
+        "about the dive, or do both.\n\n"
         f"The link works for {lifetime} and signs once.\n\n"
         f"-- \n{settings.SITE_NAME}\n"
     )
     return subject, text
 
 
+def signed_mail(store: Store, dive: DiveRecord, note: BuddyNoteRecord) -> tuple[str, str]:
+    """Subject and text of the mail telling the owner that a buddy signed ``dive``."""
+    settings = get_settings()
+    person = store.people.get(note.person)
+    name = " ".join((person.first_name if person else note.person).split())
+    site_name = dive_service.dive_site_name(store, dive)
+    where = f" at {site_name}" if site_name else ""
+    wrote = f"{name} wrote:\n\n{note.comment}\n\n" if note.comment else ""
+    text = (
+        f"{name} signed dive #{dive.number}{where} on {_long_date(dive)}.\n\n{wrote}"
+        f"{settings.SITE_URL.rstrip('/')}/admin/dives/{dive.number}\n\n"
+        f"-- \n{settings.SITE_NAME}\n"
+    )
+    return f"{name} signed dive #{dive.number}", text
+
+
+async def tell_owner(store: Store, number: int, note: BuddyNoteRecord) -> None:
+    """Mail the owner that ``note`` was left on dive ``number``; a failure is only logged."""
+    dive = store.dives.get(number)
+    owner = get_settings().OWNER_EMAIL
+    if dive is None or not owner:
+        return
+    try:
+        subject, text = signed_mail(store, dive, note)
+        await send_mail(owner, subject, text)
+    except Exception:
+        logger.exception("mail about the signature on dive #%d failed", number)
+
+
 def _skip_reason(
     store: Store, dive: DiveRecord, person: PersonRecord, invite: SignInvite | None, resend: bool
 ) -> SignSkip | None:
     state = notes_service.request_state(store, dive, person.id, invite, _now())
-    if state == "none" or (resend and state in ("open", "expired")):
+    if resend and state in ("open", "expired"):
+        return None if person.email else SignSkip(person=person.slug, reason="no_email")
+    if state == "none":
         return None
     return SignSkip(person=person.slug, reason=cast(SkipReason, state))
 
@@ -160,6 +195,37 @@ async def request_signatures(
     )
 
 
+async def take_link(
+    store: Store, state: AuthState, dive: DiveRecord, person: PersonRecord
+) -> SignLinkOut:
+    """A new sign link for ``person``, for the owner to pass on; nothing is mailed.
+
+    Only a hash of a token is kept, so an earlier link cannot be shown again: the new one
+    takes its place.
+
+    Raises
+    ------
+    DraftDive
+        The dive is a draft.
+    AlreadySigned
+        The buddy's note exists already.
+    """
+    async with state.lock:
+        dive = store.dives.get(dive.number, dive)
+        if dive.visibility == "draft":
+            raise DraftDive(f"Dive #{dive.number} is a draft; publish it before asking buddies")
+        if notes_service.note_of(dive, person.id) is not None:
+            raise AlreadySigned(f"{person.first_name} signed this dive already")
+        target = _claim(state, dive.number, person, get_settings().SIGN_INVITE_DAYS)
+        state.save()
+        invites = dive_invites(state, dive.number)
+    return SignLinkOut(
+        url=sign_link(dive.number, target.token),
+        expires_at=invites[person.id].expires_at,
+        sign_requests=notes_service.sign_requests(store, dive, invites, _now()),
+    )
+
+
 def _slugs(store: Store, dive: DiveRecord) -> list[str]:
     return [notes_service.person_slug(store, pid) for pid in dive.people]
 
@@ -205,10 +271,11 @@ async def _mail(
 
 
 async def _roll_back(state: AuthState, failed: list[_Target]) -> None:
+    """Bring back the links that ``failed`` replaced, unless a newer link took their place."""
     async with state.lock:
         for target in failed:
-            state.sign_invites.pop(target.token_hash, None)
-            state.sign_invites.update(target.replaced)
+            if state.sign_invites.pop(target.token_hash, None) is not None:
+                state.sign_invites.update(target.replaced)
         state.save()
 
 
@@ -292,8 +359,10 @@ def sign_page(store: Store, state: AuthState, token: str) -> SignPageOut:
     )
 
 
-async def sign(store: Store, state: AuthState, token: str, body: SignIn) -> BuddyNoteRecord:
-    """Store the buddy's note on the dive and spend the link.
+async def sign(
+    store: Store, state: AuthState, token: str, body: SignIn
+) -> tuple[int, BuddyNoteRecord]:
+    """Store the buddy's note on the dive and spend the link; the dive's number and the note.
 
     The note is written through :meth:`Store.update_dive`, under the dive lock, and committed;
     the invite is marked used under the state lock held around it, so a link signs once.
@@ -333,4 +402,4 @@ async def sign(store: Store, state: AuthState, token: str, body: SignIn) -> Budd
             raise SignLinkGone("This sign link has expired") from None
         link.invite.used_at = _now()
         state.save()
-    return note
+    return link.dive.number, note

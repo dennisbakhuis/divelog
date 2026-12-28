@@ -60,6 +60,9 @@ describe('phone styles', () => {
     const footer = rule(read('components/ui/Combobox.svelte'), '.dl-combobox-footer');
     expect(footer).toMatch(/position:\s*sticky/);
     expect(footer).toMatch(/bottom:\s*0/);
+    expect(
+      rule(read('components/ui/Combobox.svelte'), '.dl-combobox-popup--low .dl-combobox-footer'),
+    ).toMatch(/position:\s*static/);
   });
 
   it('locks the page behind a modal dialog and sizes its close button', () => {
@@ -109,10 +112,19 @@ describe('phone styles', () => {
     expect(rule(box, '  .sign')).toMatch(/min-height:\s*44px/);
     expect(rule(box, '  textarea')).toMatch(/min-height:\s*44px/);
     expect(coarse('components/admin/BuddyNotesPanel.svelte')).toMatch(
-      /\.check,\s*\.actions \.dl-btn\s*\{\s*min-height:\s*var\(--dl-tap-min, 44px\)/,
+      /\.check,\s*\.who > a,\s*\.dl-buddy-notes-panel \.dl-btn\s*\{\s*min-height:\s*var\(--dl-tap-min, 44px\)/,
     );
     expect(rule(coarse('components/admin/DiveForm.svelte'), '.save-bar .ask')).toMatch(
       /min-height:\s*var\(--dl-tap-min, 44px\)/,
+    );
+  });
+
+  it('gives the links between the sign box and the map 44 px, and stops below the header', () => {
+    expect(rule(read('components/dive/SignBox.svelte'), '  .to-map')).toMatch(/min-height:\s*44px/);
+    const page = read('routes/pages/DiveDetailPage.svelte');
+    expect(rule(page, '  .to-sign')).toMatch(/min-height:\s*44px/);
+    expect(page).toMatch(
+      /#dive-map,\s*:global\(#dl-sign-box-title\)\s*\{\s*scroll-margin-top:\s*calc\(var\(--dl-header-h\) \+ 16px\)/,
     );
   });
 

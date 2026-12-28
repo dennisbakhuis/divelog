@@ -55,6 +55,14 @@ class SignRequestsOut(ApiModel):
     sign_requests: list[SignRequestOut]
 
 
+class SignLinkOut(ApiModel):
+    """A buddy's new sign link for the owner to pass on, and every buddy's request afterwards."""
+
+    url: str
+    expires_at: datetime
+    sign_requests: list[SignRequestOut]
+
+
 class Signer(ApiModel):
     slug: str
     first_name: str

@@ -3,7 +3,7 @@
  * only: the loaders project the world map, so page components import just
  * the data types from here.
  */
-import { error, isHttpError, type RequestEvent } from '@sveltejs/kit';
+import { error, isHttpError, redirect, type RequestEvent } from '@sveltejs/kit';
 import type {
   BuddyNote,
   Dive,
@@ -209,7 +209,10 @@ export const diveRoute = defineRoute({
       });
       const page = await signPageOf(divelog, event, token);
       if (page === 'gone') signing = { state: 'expired', number };
-      else if (page && page.dive.number === number) {
+      else if (page) {
+        // The dive got another number after the mail went out: the link follows it.
+        if (page.dive.number !== number)
+          redirect(303, divelog.urls.dive(page.dive.number, { sign: token }));
         const { dive, ...rest } = page;
         return { dive, editHref, signing: { ...rest, number, token } };
       }

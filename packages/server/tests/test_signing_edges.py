@@ -380,7 +380,7 @@ async def test_resend_skips_signed_and_strangers(
         {"person": "alex", "reason": "signed"},
         {"person": "nobody", "reason": "not_a_buddy"},
     ]
-    assert len(mails) == 1
+    assert [m[0] for m in mails] == ["alex@example.com", "owner@example.com"]
 
 
 async def test_withdrawing_kills_the_link_and_allows_asking_again(
@@ -403,7 +403,7 @@ async def test_deleting_a_note_lets_the_owner_resend_but_not_reuse_the_old_link(
     assert (await client.post(f"{SIGN}/{token}", json={"comment": "Again"})).status_code == 409
     result = await ask(owner_client, 1, people=["alex"], resend=True)
     assert result["sent"] == ["alex"]
-    fresh = token_of(mails[1])
+    fresh = token_of(mails[2])
     assert (await client.post(f"{SIGN}/{fresh}", json={"comment": "Second"})).status_code == 200
 
 

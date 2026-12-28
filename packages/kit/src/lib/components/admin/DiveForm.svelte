@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import { beforeNavigate, goto, refreshAll } from '$app/navigation';
   import { resumeNavigation } from '#lib/components/dive/follow.js';
   import { page } from '$app/state';
@@ -58,6 +58,7 @@
     DiveTemplateOut,
     GearSetup,
     MarkdownPreviewOut,
+    PersonDetail,
     PersonPrivate,
     Region,
     SignRequestsIn,
@@ -65,7 +66,7 @@
     Site,
     Trip,
   } from '#lib/core/dive/types.js';
-  import { buddyRows, signRequestsMessage } from '#lib/core/dive/buddy-notes.js';
+  import { buddyRows, signRequestsMessage, type BuddyRow } from '#lib/core/dive/buddy-notes.js';
   import { readFlag, writeFlag } from '#lib/core/admin/remembered-flag.js';
   import type { NewDiveParams } from '#lib/core/dive/config.js';
   import { formatDate } from '#lib/core/dive/format.js';
@@ -81,7 +82,7 @@
   import AnnotationStale from './AnnotationStale.svelte';
   import CommonsSearch from './CommonsSearch.svelte';
   import SiteCreate from './SiteCreate.svelte';
-  import BuddyNotesPanel from './BuddyNotesPanel.svelte';
+  import BuddyNotesPanel, { openForNewRequest } from './BuddyNotesPanel.svelte';
   import DiaryEditor from './DiaryEditor.svelte';
   import { legLabel } from '#lib/core/dive/sharing.js';
   import type { DiveMapAnnotation, MapEdgeRef } from '#lib/core/dive/sitemap.js';
@@ -168,8 +169,6 @@
   let queueKind = $state<Attachment['kind']>('photo');
   let queuePublic = $derived(startsPublic(queueKind));
 
-  const dirty = $derived(formSnapshot(form, computerText) !== saved || queue.length > 0);
-
   // ── Buddies signing: the checkbox by Save, the notes and requests of a saved dive ──
 
   const ASK_KEY = 'dl-dive-ask-buddies';
@@ -181,15 +180,17 @@
   let signRequests = $derived(dive?.sign_requests ?? []);
   const buddyList = $derived(buddyRows(form.people_ids, people, storedNotes, signRequests));
   const canAsk = $derived(form.people_ids.length > 0 && form.visibility !== 'draft');
-  const noEmail = $derived(buddyList.filter((row) => !row.email));
+  const noEmail = $derived(buddyList.filter((row) => row.state === 'no_email'));
 
+  // The remembered box is for new dives: on a stored one, correcting any field would otherwise
+  // mail the buddies of a dive of years ago.
   onMount(() => {
-    askBuddies = readFlag(ASK_KEY);
+    if (isNew) askBuddies = readFlag(ASK_KEY);
   });
 
   function rememberAsk(value: boolean) {
     askBuddies = value;
-    writeFlag(ASK_KEY, value);
+    if (isNew) writeFlag(ASK_KEY, value);
   }
 
   function firstNameOf(slug: string): string {
@@ -206,6 +207,10 @@
         body,
       );
       signRequests = result.sign_requests;
+      if (result.sent.length) {
+        openForNewRequest(number);
+        notesOpen = true;
+      }
       toast.show(signRequestsMessage(result, firstNameOf));
     } catch (err) {
       toast.show({
@@ -213,6 +218,207 @@
         message: `Asking buddies to sign failed: ${err instanceof AdminApiError ? err.message : 'no answer'}`,
       });
     }
+  }
+
+  // ── An e-mail address for a buddy who has none, without leaving the dive ──
+
+  /** Where the address is typed: the Buddy notes panel, or the hint by the Save button. */
+  type AddressPlace = 'notes' | 'ask';
+  type AddressEntry = { value: string; error: string; busy: boolean; place: AddressPlace };
+
+  /** What was typed and not saved yet, by person id. */
+  let addresses = $state<Record<string, AddressEntry>>({});
+  /** The buddies whose address field is open by the Save button. */
+  let addingAddress = $state<string[]>([]);
+  /** The address saves under way, by person id. */
+  const addressSaves: Partial<Record<string, Promise<boolean>>> = {};
+  let askBox = $state<HTMLInputElement>();
+
+  const addressId = (place: AddressPlace, id: string) => `dl-dive-${place}-email-${id}`;
+  const addAddressId = (id: string) => `dl-dive-add-email-${id}`;
+
+  function setAddress(id: string, change: Partial<AddressEntry>) {
+    const blank: AddressEntry = { value: '', error: '', busy: false, place: 'notes' };
+    addresses[id] = Object.assign(blank, addresses[id], change);
+  }
+
+  function forgetAddress(id: string) {
+    delete addresses[id];
+    addingAddress = addingAddress.filter((other) => other !== id);
+  }
+
+  /** Where the buddy has an address field now: the place it was typed in, if that still shows. */
+  function placeOf(row: BuddyRow): AddressPlace | null {
+    const shown: AddressPlace[] = [];
+    if (dive && !row.email && row.state !== 'signed') shown.push('notes');
+    if (canAsk && askBuddies && row.state === 'no_email' && addingAddress.includes(row.id))
+      shown.push('ask');
+    return shown.find((place) => place === addresses[row.id]?.place) ?? shown[0] ?? null;
+  }
+
+  /** The addresses typed and not saved; they belong to the person, not to the dive's backup. */
+  const typedAddresses = $derived(
+    buddyList.flatMap((row) => {
+      const place = addresses[row.id]?.value.trim() ? placeOf(row) : null;
+      return place ? [{ row, place }] : [];
+    }),
+  );
+
+  const dirty = $derived(
+    formSnapshot(form, computerText) !== saved || queue.length > 0 || typedAddresses.length > 0,
+  );
+
+  /** Open the field by the Save button; Safari shows the keyboard only for a focus in the tap. */
+  function typeAddress(id: string) {
+    flushSync(() => (addingAddress = [...addingAddress, id]));
+    document.getElementById(addressId('ask', id))?.focus();
+  }
+
+  /**
+   * Store the address with the person's other fields as they are now. The API replaces the
+   * whole person, and the people this form holds are as old as the page and lack the bio; only
+   * the owner's view of the person page has every field.
+   */
+  async function storeAddress(row: BuddyRow, email: string): Promise<PersonPrivate> {
+    const { person } = await adminJson<PersonDetail>(
+      `/dive/people/${encodeURIComponent(row.slug)}`,
+      'GET',
+      undefined,
+      SAVE_TIMEOUT_MS,
+    );
+    const current = person.private;
+    if (!current)
+      throw new AdminApiError(
+        401,
+        'You are signed out. Sign in from another tab, then save the address again.',
+      );
+    if (current.id !== row.id)
+      throw new AdminApiError(409, `${row.name} was changed elsewhere. Reload the page first.`);
+    return adminJson<PersonPrivate>(
+      adminApi('people', encodeURIComponent(row.id)),
+      'PUT',
+      {
+        first_name: current.first_name,
+        last_name: current.last_name,
+        alias: current.alias,
+        aliases: current.aliases,
+        email,
+        display: current.display,
+        notes: current.notes,
+        bio_md: person.bio_md ?? '',
+      },
+      SAVE_TIMEOUT_MS,
+    );
+  }
+
+  /** Save what was typed; a save already under way answers for both. */
+  function saveAddress(row: BuddyRow, place: AddressPlace, withDive = false): Promise<boolean> {
+    const running = addressSaves[row.id];
+    if (running) return running;
+    const save = sendAddress(row, place, withDive).finally(() => {
+      delete addressSaves[row.id];
+    });
+    addressSaves[row.id] = save;
+    return save;
+  }
+
+  /** `withDive`: the dive is saved next, so the focus stays and the mails may still follow. */
+  async function sendAddress(
+    row: BuddyRow,
+    place: AddressPlace,
+    withDive: boolean,
+  ): Promise<boolean> {
+    const inputId = addressId(place, row.id);
+    const input = document.getElementById(inputId) as HTMLInputElement | null;
+    const email = input?.value.trim() ?? '';
+    if (!email || !input?.checkValidity()) {
+      setAddress(row.id, {
+        error: email ? 'This is not an e-mail address' : 'Type an e-mail address',
+      });
+      input?.focus();
+      return false;
+    }
+    setAddress(row.id, { error: '', busy: true });
+    const field = input.closest('.address');
+    try {
+      const person = await storeAddress(row, email);
+      const active = document.activeElement;
+      const hadFocus = !active || active === document.body || !!field?.contains(active);
+      // The server derives the slug again, and requests are named by it.
+      signRequests = signRequests.map((r) =>
+        r.person === row.slug ? { ...r, person: person.slug } : r,
+      );
+      people = people.map((p) => (p.id === person.id ? person : p));
+      forgetAddress(row.id);
+      toast.show({
+        kind: 'success',
+        message: `E-mail address of ${row.name} saved${withDive ? '' : '; no mail was sent'}`,
+      });
+      if (hadFocus && !withDive) await focusAfterAddress(row, place);
+      return true;
+    } catch (err) {
+      const refused = err instanceof AdminApiError;
+      setAddress(row.id, {
+        busy: false,
+        error: refused
+          ? (err.fieldErrors.email ?? err.message)
+          : 'No connection. The address is not saved; try again.',
+      });
+      const active = document.activeElement;
+      if (!active || active === document.body || field?.contains(active)) {
+        await tick();
+        document.getElementById(inputId)?.focus();
+      }
+      return false;
+    }
+  }
+
+  /** Save every typed address before the dive; one that fails is shown and stops the save. */
+  async function saveTypedAddresses(): Promise<boolean> {
+    error = '';
+    if (!typedAddresses.length) return true;
+    // The buddy can leave the dive, or the field be cancelled, while another address is saved.
+    const wanted = (id: string) => typedAddresses.some((typed) => typed.row.id === id);
+    busy = true;
+    try {
+      for (const { row, place } of typedAddresses) {
+        if (!wanted(row.id) || (await saveAddress(row, place, true)) || !wanted(row.id)) continue;
+        if (place === 'notes') notesOpen = true;
+        await tick();
+        const input = document.getElementById(addressId(place, row.id));
+        input?.scrollIntoView?.({ block: 'center' });
+        input?.focus();
+        error = `Dive not saved: check the e-mail address for ${row.name}.`;
+        announce(`Dive not saved. ${row.name}: ${addresses[row.id]?.error ?? ''}`, {
+          assertive: true,
+        });
+        return false;
+      }
+      return true;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** The field is gone: on to the buddy's Ask button, the next address, or the tick box. */
+  async function focusAfterAddress(row: BuddyRow, place: AddressPlace) {
+    await tick();
+    if (place === 'ask') {
+      const id = noEmail[0]?.id;
+      const next =
+        id &&
+        (document.getElementById(addAddressId(id)) ??
+          document.getElementById(addressId('ask', id)));
+      (next || askBox)?.focus({ preventScroll: true });
+      return;
+    }
+    const item = [...(formEl?.querySelectorAll<HTMLElement>('[data-buddy]') ?? [])].find(
+      (el) => el.dataset.buddy === row.id,
+    );
+    const next =
+      item?.querySelector<HTMLElement>('.actions button:not(:disabled)') ??
+      item?.querySelector<HTMLElement>('a');
+    next?.focus({ preventScroll: true });
   }
 
   function setNotePublic(person: string, value: boolean) {
@@ -243,7 +449,7 @@
     untrack(() => {
       if (!isNew || next === numberFrom) return;
       if (Number(form.number) === numberFrom) {
-        const clean = !dirty;
+        const clean = formSnapshot(form, computerText) === saved;
         form.number = next;
         if (clean) saved = formSnapshot(form, computerText);
       }
@@ -681,6 +887,7 @@
     unplaced = [];
     failure = '';
     signedOut = false;
+    if (!(await saveTypedAddresses())) return false;
     if (form.tanks.some(isBlankTank)) form.tanks = form.tanks.filter((t) => !isBlankTank(t));
     const missing = validateEssentials(form);
     if (Object.keys(missing).length) {
@@ -789,6 +996,8 @@
 
   /** Save as a draft; a save that does not go through keeps the visibility it had. */
   async function saveAsDraft() {
+    // Before the visibility changes: a draft has no address field by the Save button.
+    if (!(await saveTypedAddresses())) return;
     const before = form.visibility;
     form.visibility = 'draft';
     if (!(await persist())) form.visibility = before;
@@ -1962,12 +2171,67 @@
     </div>
   </Disclosure>
 
+  {#snippet addressField(row: BuddyRow, place: AddressPlace)}
+    {const entry = $derived(addresses[row.id])}
+    <div class="address">
+      <Field
+        label="E-mail address for {row.name}"
+        id={addressId(place, row.id)}
+        error={entry?.error}
+      >
+        {#snippet children(c)}
+          <input
+            {...c}
+            type="email"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            value={entry?.value ?? ''}
+            readonly={entry?.busy || busy}
+            oninput={(e) => setAddress(row.id, { value: e.currentTarget.value, error: '', place })}
+            onkeydown={(e) => {
+              if (e.key !== 'Enter' || e.isComposing) return;
+              e.preventDefault();
+              void saveAddress(row, place);
+            }}
+          />
+        {/snippet}
+      </Field>
+      <div class="address-actions">
+        <button
+          type="button"
+          class="dl-btn dl-btn-ghost dl-btn-sm"
+          disabled={entry?.busy}
+          onclick={() => saveAddress(row, place)}
+        >
+          {entry?.busy ? 'Saving…' : 'Save address'}
+          <span class="dl-visually-hidden">for {row.name}</span>
+        </button>
+        {#if place === 'ask'}
+          <button
+            type="button"
+            class="dl-btn dl-btn-ghost dl-btn-sm"
+            disabled={entry?.busy}
+            onclick={async () => {
+              forgetAddress(row.id);
+              await tick();
+              document.getElementById(addAddressId(row.id))?.focus({ preventScroll: true });
+            }}
+          >
+            Cancel
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/snippet}
+
   {#if dive && buddyList.length}
     <BuddyNotesPanel
       number={dive.number}
       rows={buddyList}
       choices={form.buddy_notes}
       draft={isDraft}
+      savedPeople={dive.people_ids}
       bind:open={notesOpen}
       onpublic={setNotePublic}
       onrequests={(next) => {
@@ -1976,7 +2240,9 @@
         void refreshAll();
       }}
       ondeleted={forgetNote}
-    />
+    >
+      {#snippet address(row)}{@render addressField(row, 'notes')}{/snippet}
+    </BuddyNotesPanel>
   {/if}
 
   {#if attachments}
@@ -2075,6 +2341,7 @@
       <label class="check ask">
         <input
           type="checkbox"
+          bind:this={askBox}
           bind:checked={askBuddies}
           onchange={(e) => rememberAsk(e.currentTarget.checked)}
           aria-describedby={askBuddies && noEmail.length ? 'dl-dive-ask-hint' : undefined}
@@ -2090,6 +2357,22 @@
               : ''}<a href={urls.admin.person(encodeURIComponent(row.id))}>{row.name}</a>{/each}, so
           not asked.
         </span>
+        <div class="ask-addresses">
+          {#each noEmail as row (row.id)}
+            {#if addingAddress.includes(row.id)}
+              {@render addressField(row, 'ask')}
+            {:else}
+              <button
+                type="button"
+                class="dl-btn dl-btn-ghost dl-btn-sm"
+                id={addAddressId(row.id)}
+                onclick={() => typeAddress(row.id)}
+              >
+                Add address for {row.name}
+              </button>
+            {/if}
+          {/each}
+        </div>
       {/if}
     {/if}
     <span class="status" role="status">
@@ -2423,6 +2706,29 @@
     flex-basis: 100%;
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
+  }
+  .ask-addresses {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dl-space-2);
+  }
+  .address {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--dl-space-2);
+    max-width: 32rem;
+  }
+  .ask-addresses .address {
+    flex: 1 1 100%;
+  }
+  .address > :global(.dl-field) {
+    flex: 1 1 14rem;
+  }
+  .address-actions {
+    display: flex;
+    gap: var(--dl-space-2);
   }
   .unsaved,
   .saved {

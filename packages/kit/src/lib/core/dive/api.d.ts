@@ -132,6 +132,8 @@ export interface paths {
     /**
      * Sign Dive
      * @description Store the buddy's note on the dive and spend the link: 409 once it was used.
+     *
+     *     The owner is mailed after the answer went out.
      */
     post: operations['sign_dive_api_v1_dive_sign__token__post'];
     delete?: never;
@@ -583,6 +585,29 @@ export interface paths {
      *     that cannot be sent gives 502 and leaves that buddy's invite as it was.
      */
     post: operations['admin_request_signatures_api_v1_admin_dives__number__sign_requests_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/dives/{number}/sign-requests/{person}/link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Admin Take Sign Link
+     * @description A new sign link for the buddy with slug ``person``, to pass on by hand; mails nobody.
+     *
+     *     It takes the place of an earlier link, which stops working. A draft is refused with 422,
+     *     a buddy who signed already with 409.
+     */
+    post: operations['admin_take_sign_link_api_v1_admin_dives__number__sign_requests__person__link_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1094,7 +1119,10 @@ export interface paths {
     };
     /** Admin Get Person */
     get: operations['admin_get_person_api_v1_admin_people__person_id__get'];
-    /** Admin Update Person */
+    /**
+     * Admin Update Person
+     * @description Replace a person's fields; without ``bio_md`` the bio stays as it is.
+     */
     put: operations['admin_update_person_api_v1_admin_people__person_id__put'];
     post?: never;
     /**
@@ -1549,6 +1577,7 @@ export interface components {
       /** Site Id */
       site_id: string | null;
       trip: components['schemas']['TripRef'] | null;
+      signatures: components['schemas']['SignCount'] | null;
     };
     /** AttachmentOut */
     AttachmentOut: {
@@ -3804,11 +3833,8 @@ export interface components {
       display?: 'alias-or-first' | 'full' | 'hidden';
       /** Notes */
       notes?: string | null;
-      /**
-       * Bio Md
-       * @default
-       */
-      bio_md?: string;
+      /** Bio Md */
+      bio_md?: string | null;
     };
     /** PersonOut */
     PersonOut: {
@@ -4168,6 +4194,16 @@ export interface components {
       time_in: string | null;
     };
     /**
+     * SignCount
+     * @description How many of the buddies asked to sign a dive did; a buddy who signed counts as asked.
+     */
+    SignCount: {
+      /** Signed */
+      signed: number;
+      /** Asked */
+      asked: number;
+    };
+    /**
      * SignIn
      * @description A buddy's note: a comment, a drawing, or both, and whether visitors may see it.
      *
@@ -4184,6 +4220,21 @@ export interface components {
        * @default true
        */
       public?: boolean;
+    };
+    /**
+     * SignLinkOut
+     * @description A buddy's new sign link for the owner to pass on, and every buddy's request afterwards.
+     */
+    SignLinkOut: {
+      /** Url */
+      url: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Sign Requests */
+      sign_requests: components['schemas']['SignRequestOut'][];
     };
     /**
      * SignPageOut
@@ -6040,6 +6091,38 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SignRequestsOut'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_take_sign_link_api_v1_admin_dives__number__sign_requests__person__link_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        number: number;
+        person: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SignLinkOut'];
         };
       };
       /** @description Validation Error */

@@ -460,6 +460,7 @@ describe('Combobox', () => {
       input.click();
       flushSync();
       expect(popup.classList.contains('dl-combobox-popup--above')).toBe(false);
+      expect(popup.classList.contains('dl-combobox-popup--low')).toBe(false);
       expect(popup.style.maxHeight).toBe('228px');
 
       rect = { top: 240, bottom: 280 };
@@ -473,6 +474,7 @@ describe('Combobox', () => {
       viewport.dispatchEvent(new Event('resize'));
       flushSync();
       expect(popup.style.maxHeight).toBe('138px');
+      expect(popup.classList.contains('dl-combobox-popup--low')).toBe(true);
       destroy();
     });
   });

@@ -22,7 +22,6 @@
       email: p.email ?? '',
       display: p.display,
       notes: p.notes ?? '',
-      bio_md: '',
     };
   }
 
@@ -46,7 +45,6 @@
       email: form.email.trim() || null,
       display: form.display,
       notes: form.notes.trim() || null,
-      bio_md: form.bio_md,
     };
   }
 

@@ -13,6 +13,7 @@ vi.mock('$app/navigation', () => ({
 
 import { goto } from '$app/navigation';
 import DiveDetailPage from './DiveDetailPage.svelte';
+import { emptySiteMap } from '#lib/core/dive/sitemap.js';
 import type { DiveSigning } from '../public.js';
 import type { BuddyNote, Dive } from '#lib/core/dive/types.js';
 import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
@@ -260,6 +261,32 @@ describe('the dive page opened from a mailed sign link', () => {
     expect(target.querySelector('[role="alert"]')!.textContent).toBe(
       'This dive is signed already.',
     );
+  });
+
+  it('leads from the sign box to the map and back, until the dive is signed', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const map = { ...emptySiteMap('sitemap'), id: 'm', title: 'The bay' };
+    const mapped = { ...publicDive(), map } as unknown as Dive;
+    const links = (target: HTMLElement) =>
+      [...target.querySelectorAll<HTMLAnchorElement>('.to-map, .to-sign')].map((a) => [
+        a.textContent?.trim(),
+        !!target.querySelector(a.getAttribute('href')!),
+      ]);
+    expect(links(mountPage(open, mapped))).toEqual([
+      ['See the map of the dive', true],
+      ['Back to signing the dive', true],
+    ]);
+    destroy?.();
+    expect(links(mountPage({ ...open, state: 'used', note }, mapped))).toEqual([]);
+    destroy?.();
+    expect(links(mountPage(open))).toEqual([]);
   });
 
   it('shows the signing day instead of the box once the link is used', () => {

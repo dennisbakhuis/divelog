@@ -1,6 +1,6 @@
 """Read-only endpoints. The owner's cookie unlocks private fields and turns caching off."""
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 
 from divelog_server.core.deps import OptionalOwnerDep, StateDep, StoreDep
 from divelog_server.schemas.dive import (
@@ -154,18 +154,27 @@ async def sign_page(
 
 @router.post("/sign/{token}", response_model=SignedOut)
 async def sign_dive(
-    token: str, body: SignIn, request: Request, store: StoreDep, state: StateDep
+    token: str,
+    body: SignIn,
+    request: Request,
+    store: StoreDep,
+    state: StateDep,
+    background: BackgroundTasks,
 ) -> SignedOut:
-    """Store the buddy's note on the dive and spend the link: 409 once it was used."""
+    """Store the buddy's note on the dive and spend the link: 409 once it was used.
+
+    The owner is mailed after the answer went out.
+    """
     ip = request.client.host if request.client else "unknown"
     if auth_service.is_rate_limited(ip, signing=True):
         raise HTTPException(status_code=429, detail="Too many requests, try again later")
     try:
-        note = await signing.sign(store, state, token, body)
+        number, note = await signing.sign(store, state, token, body)
     except signing.SignLinkGone as exc:
         raise _gone(exc) from exc
     except signing.AlreadySigned as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background.add_task(signing.tell_owner, store, number, note)
     return SignedOut(note=notes_service.note_out(store, note))
 
 

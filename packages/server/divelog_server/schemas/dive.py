@@ -186,7 +186,7 @@ class PersonIn(ApiModel):
     email: str | None = Field(default=None, max_length=200)
     display: Display = "alias-or-first"
     notes: str | None = None
-    bio_md: str = ""
+    bio_md: str | None = None
 
 
 class Attribution(ApiModel):

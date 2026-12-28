@@ -1,7 +1,7 @@
 """What the editor's helper endpoints compute from the store: the new-dive template, the paged
 dive list and the possible duplicates of a site being created."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
@@ -18,6 +18,7 @@ from divelog_server.schemas.admin import (
     NearbyCommonsSite,
     NearbyLogSite,
     NearbySitesOut,
+    SignCount,
     SiteLastDive,
     TemplatePerson,
     TemplateSite,
@@ -26,6 +27,7 @@ from divelog_server.schemas.dive import DiveIn, TripOut, TripRef
 from divelog_server.services import dives as dive_service
 from divelog_server.store.models import DiveRecord, SiteRecord, TripRecord
 from divelog_server.store.site_search import words
+from divelog_server.store.state import AuthState
 from divelog_server.store.store import Store
 from divelog_server.store.trips import Trip
 
@@ -236,14 +238,25 @@ def _matches(store: Store, dive: DiveRecord, tokens: list[str]) -> bool:
     return True
 
 
-def admin_row(store: Store, dive: DiveRecord) -> AdminDiveRow:
-    """The list row of ``dive`` with its start time, site id and trip."""
+def sign_count(dive: DiveRecord, invited: set[str]) -> SignCount | None:
+    """How asking ``dive``'s buddies to sign stands; None when nobody was asked or signed."""
+    signed = {note.person for note in dive.buddy_notes} & set(dive.people)
+    asked = signed | (invited & set(dive.people))
+    return SignCount(signed=len(signed), asked=len(asked)) if asked else None
+
+
+def admin_row(store: Store, dive: DiveRecord, invited: set[str]) -> AdminDiveRow:
+    """The list row of ``dive`` with its start time, site id, trip and signatures.
+
+    ``invited`` holds the ids of the people with a sign link for this dive, used or not.
+    """
     trip = dive_service.dive_trip(store, dive, owner=True)
     return AdminDiveRow(
         **dive_service.admin_list_item(store, dive).model_dump(),
         time_in=dive.time_in,
         site_id=dive.site,
         trip=TripRef(slug=trip.slug, name=trip.name) if trip else None,
+        signatures=sign_count(dive, invited),
     )
 
 
@@ -264,12 +277,13 @@ def dive_page(
     sort: DiveSort,
     asc: bool,
     site: str | None = None,
+    state: AuthState | None = None,
 ) -> AdminDivePage:
     """A filtered, sorted slice of every dive as list rows.
 
     Every word of ``q`` must match: a number (``650`` or ``#650``) the dive number, anything
     else a substring of the title, the site's names or a buddy's names. ``site`` keeps only
-    the dives at that site id.
+    the dives at that site id. ``state`` holds the sign links, for the rows' signatures.
     """
     tokens = q.casefold().split()
     rows = [
@@ -280,8 +294,11 @@ def dive_page(
         and (not tokens or _matches(store, d, tokens))
     ]
     rows.sort(key=SORT_KEYS[sort], reverse=not asc)
+    invited: defaultdict[int, set[str]] = defaultdict(set)
+    for invite in state.sign_invites.values() if state else ():
+        invited[invite.dive].add(invite.person)
     return AdminDivePage(
-        items=[admin_row(store, d) for d in rows[offset : offset + limit]],
+        items=[admin_row(store, d, invited[d.number]) for d in rows[offset : offset + limit]],
         total=len(rows),
         offset=offset,
         limit=limit,

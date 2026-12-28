@@ -16,6 +16,7 @@
     type DiveStatus,
   } from '#lib/core/admin/dive-list.js';
   import type { AdminDivePage, AdminDiveRow, DivesPublishOut } from '#lib/core/dive/types.js';
+  import { signedOf } from '#lib/core/dive/buddy-notes.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { announce } from '#lib/core/ui/announce.js';
@@ -291,6 +292,7 @@
               <a class="row-link" href={urls.admin.dive(dive.number)}>
                 {dive.title || dive.site_name || 'Untitled'}
               </a>
+              {#if dive.signatures}<span class="signed">{signedOf(dive.signatures)}</span>{/if}
               {#if siteLink || dive.trip}
                 <span class="secondary">
                   {#if siteLink && dive.site_id}<a href={urls.admin.site(dive.site_id)}>
@@ -433,6 +435,13 @@
   .secondary {
     display: block;
     font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+  }
+  .signed {
+    margin-left: var(--dl-space-2);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    white-space: nowrap;
     color: var(--dl-color-text-muted);
   }
   .sep {

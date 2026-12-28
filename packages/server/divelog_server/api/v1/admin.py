@@ -61,7 +61,7 @@ from divelog_server.schemas.dive import (
     TripOut,
 )
 from divelog_server.schemas.gear import GearItemIn, GearItemOut, GearSetupIn, GearSetupOut
-from divelog_server.schemas.signing import SignRequestsIn, SignRequestsOut
+from divelog_server.schemas.signing import SignLinkOut, SignRequestsIn, SignRequestsOut
 from divelog_server.schemas.sitemap import SiteMap
 from divelog_server.services import admin_views, cloud_import, computer_import, signing
 from divelog_server.services import buddy_notes as notes_service
@@ -164,6 +164,7 @@ async def admin_dive_template(
 @router.get("/dives/page", response_model=AdminDivePage)
 async def admin_dive_page(
     store: StoreDep,
+    state: StateDep,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
     status: Literal["public", "private", "draft"] | None = None,
@@ -178,7 +179,9 @@ async def admin_dive_page(
     buddy's names; every word must match. ``site`` keeps the dives at that site id. Newest
     first unless ``sort``/``asc`` say otherwise.
     """
-    return admin_views.dive_page(store, offset, limit, status, q, sort, asc, site=site or None)
+    return admin_views.dive_page(
+        store, offset, limit, status, q, sort, asc, site=site or None, state=state
+    )
 
 
 @router.post("/dives/publish", response_model=DivesPublishOut)
@@ -285,6 +288,26 @@ async def admin_request_signatures(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except signing.MailFailed as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/dives/{number}/sign-requests/{person}/link", response_model=SignLinkOut)
+async def admin_take_sign_link(
+    number: int, person: str, store: StoreDep, state: StateDep, response: Response
+) -> SignLinkOut:
+    """A new sign link for the buddy with slug ``person``, to pass on by hand; mails nobody.
+
+    It takes the place of an earlier link, which stops working. A draft is refused with 422,
+    a buddy who signed already with 409.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    dive = _dive_or_404(store, number)
+    buddy = _buddy_or_404(store, dive, person)
+    try:
+        return await signing.take_link(store, state, dive, buddy)
+    except signing.DraftDive as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except signing.AlreadySigned as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.delete("/dives/{number}/sign-requests/{person}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1196,7 +1219,7 @@ async def admin_create_person(body: PersonIn, store: StoreDep) -> PersonPrivate:
         id=person_id,
         slug=unique_slug(store, body.first_name, body.alias),
         **body.model_dump(exclude={"bio_md"}),
-        body_md=body.bio_md,
+        body_md=body.bio_md or "",
     )
     await store.save_person(person, f"Add person {person_id}")
     return dive_service.person_private(store, person)
@@ -1204,12 +1227,13 @@ async def admin_create_person(body: PersonIn, store: StoreDep) -> PersonPrivate:
 
 @router.put("/people/{person_id}", response_model=PersonPrivate)
 async def admin_update_person(person_id: str, body: PersonIn, store: StoreDep) -> PersonPrivate:
+    """Replace a person's fields; without ``bio_md`` the bio stays as it is."""
     existing = _person_or_404(store, person_id)
     payload = existing.model_dump()
     payload.update(body.model_dump(exclude={"bio_md"}))
     payload["slug"] = unique_slug(store, body.first_name, body.alias, keep=person_id)
     person = PersonRecord.model_validate(payload)
-    person.body_md = body.bio_md
+    person.body_md = existing.body_md if body.bio_md is None else body.bio_md
     await store.save_person(person, f"Update person {person_id}")
     return dive_service.person_private(store, person)
 

@@ -11,6 +11,19 @@ unless a section says otherwise.
   work uploaded to trace over. The map editor warns when the picture under a map is public.
 - A sign link that no longer works, on a dive a visitor cannot see, answers 410 with "This sign
   link has expired" instead of 404. The answer is the same when there is no such dive.
+- A mailed sign link keeps working after the dive got another number: it leads to the new one.
+- On a phone with the keyboard open the buttons of a search list no longer cover its matches.
+- Server: the owner gets a mail when a buddy signs a dive, `POST
+  /admin/dives/{number}/sign-requests/{person}/link` gives a buddy's sign link to pass on by
+  hand, and the rows of `/admin/dives/page` count the signatures. The mail to a buddy says what
+  signing is.
+- Saving a person's page no longer empties the person's bio, which has no field on that page.
+- Buddy notes in the dive editor: "Ask" per buddy, a new link for everyone who has not signed,
+  "Copy link" to send a link yourself, and a missing e-mail address typed on the spot. The
+  heading and the dives list tell how many buddies signed.
+- "E-mail buddies to sign" is remembered for new dives only; on an existing dive it starts off, so
+  correcting an old dive mails nobody.
+- The sign box leads to the map of the dive, and the map leads back to the box.
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 
