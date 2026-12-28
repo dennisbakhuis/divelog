@@ -60,6 +60,8 @@
 
   let dialog = $state<HTMLDialogElement>();
   let opener: HTMLElement | null = null;
+  /** The `close` event of our own `close()` comes later, when `open` may be about a next one. */
+  let closing = false;
 
   function isShown(el: HTMLDialogElement): boolean {
     return el.open || el.hasAttribute('open');
@@ -87,8 +89,10 @@
 
   function hide(el: HTMLDialogElement) {
     if (!isShown(el)) return;
-    if (typeof el.close === 'function' && el.open) el.close();
-    else el.removeAttribute('open');
+    if (typeof el.close === 'function' && el.open) {
+      closing = true;
+      el.close();
+    } else el.removeAttribute('open');
     finish();
   }
 
@@ -130,6 +134,10 @@
   }
 
   function onNativeClose() {
+    if (closing) {
+      closing = false;
+      return;
+    }
     if (open) {
       open = false;
       finish();
