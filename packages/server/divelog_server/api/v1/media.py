@@ -24,6 +24,7 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 REPO_CACHE = "public, max-age=3600"
 COMMONS_CACHE = "public, max-age=86400"
 PRIVATE = "private, no-store"
+PUBLIC_PREFIXES = ("tiles/",)
 BYTE_RANGE = re.compile(r"^bytes=(\d+)-(\d*)$")
 VARIANT_FILE = re.compile(rf"^(?P<base>.+)-(?P<variant>{'|'.join(VARIANT_NAMES)})\.webp$")
 ORIGINAL_EXTENSIONS = ("jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG")
@@ -108,14 +109,16 @@ async def serve_commons_file(path: str, request: Request, store: StoreDep) -> Re
 async def serve_media(
     key: str, request: Request, store: StoreDep, owner: OptionalOwnerDep
 ) -> Response:
-    """Serve a stored file; anything recorded as non-public needs the owner's cookie.
+    """Serve a stored file; only one recorded as public, or a map tile, goes without the cookie.
+
+    A file no record points at, such as the raw file of an import, is the owner's alone.
 
     Single byte ranges are honoured on every backend so the map tiles (one large PMTiles
     archive per region) can be read piecemeal in the browser.
     """
     if ".." in key or key.startswith("/"):
         raise HTTPException(status_code=404)
-    public = store.media_public.get(media_base(key), True)
+    public = store.media_public.get(media_base(key), key.startswith(PUBLIC_PREFIXES))
     if not public and owner is None:
         raise HTTPException(status_code=404)
     cache = IMMUTABLE if public else PRIVATE

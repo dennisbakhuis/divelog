@@ -105,6 +105,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(require_owner)])
 
+PRIVATE_KINDS = frozenset({"scan", "map"})
+
 
 def slugify(value: str, sep: str = "-") -> str:
     ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
@@ -358,10 +360,10 @@ async def admin_upload_attachment(
     """Store a file and attach it to a dive; the first photo becomes the cover.
 
     Photos are recognised by their bytes, whatever type was declared. Without ``public`` a
-    photo is public unless it is a scan; a file that is not a photo is private.
+    photo is public unless it is a scan or a map; a file that is not a photo is private.
     """
     _dive_or_404(store, number)
-    media = await _store_upload(file, kind, public, image_public=kind != "scan")
+    media = await _store_upload(file, kind, public, image_public=kind not in PRIVATE_KINDS)
 
     def change(dive: DiveRecord) -> DiveRecord:
         media.sort = len(dive.media)
@@ -390,9 +392,9 @@ async def admin_upload_site_attachment(
     kind: str = "photo",
     public: bool | None = None,
 ) -> AttachmentOut:
-    """Store a file and attach it to a site; without ``public`` only a photo is public."""
+    """Store a file and attach it to a site; without ``public`` a photo is public, a map is not."""
     _site_or_404(store, site_id)
-    media = await _store_upload(file, kind, public, image_public=True)
+    media = await _store_upload(file, kind, public, image_public=kind not in PRIVATE_KINDS)
 
     def change(site: SiteRecord) -> SiteRecord:
         media.sort = len(site.media)

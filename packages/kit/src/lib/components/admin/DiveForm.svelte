@@ -41,6 +41,7 @@
   } from '#lib/core/admin/dive-input.js';
   import { draftNeighbours } from '#lib/core/admin/dive-list.js';
   import { slugify } from '#lib/core/admin/slug.js';
+  import { startsPublic } from '#lib/core/admin/uploads.js';
   import type { SiteDraft } from '#lib/core/admin/site-create.js';
   import { DEFAULT_SITE_TYPE, waterDefault } from '#lib/core/dive/site-types.js';
   import type {
@@ -149,7 +150,7 @@
   type Queued = { file: File; kind: Attachment['kind']; public: boolean };
   let queue = $state<Queued[]>([]);
   let queueKind = $state<Attachment['kind']>('photo');
-  let queuePublic = $state(true);
+  let queuePublic = $derived(startsPublic(queueKind));
 
   const dirty = $derived(formSnapshot(form, computerText) !== saved || queue.length > 0);
 

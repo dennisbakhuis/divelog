@@ -1,6 +1,12 @@
 <script lang="ts" module>
   /** A picture the editor can trace over: a sketch, a reference map or an upload. */
-  export type UnderlayOption = { ref: string; label: string; href: string };
+  export type UnderlayOption = {
+    ref: string;
+    label: string;
+    href: string;
+    /** Visitors see the picture itself on the site page. */
+    public?: boolean;
+  };
 
   /** The `localStorage` key of the "Enable single-key shortcuts" switch. */
   export const SHORTCUTS_KEY = 'dl-map-editor-shortcuts';
@@ -187,9 +193,8 @@
     }
     return list;
   });
-  const underlayHref = $derived(
-    map.underlay ? (underlays.find((u) => u.ref === map.underlay?.ref)?.href ?? null) : null,
-  );
+  const underlayPicture = $derived(underlays.find((u) => u.ref === map.underlay?.ref));
+  const underlayHref = $derived(underlayPicture?.href ?? null);
   const locatorLayer = $derived(
     locator && locatorShown ? { ...locator, opacity: locatorOpacity } : null,
   );
@@ -1497,9 +1502,14 @@
                 />
               </label>
               <p class="muted">
-                The underlay is a tracing aid only — it is never part of the published drawing, so a
-                copyrighted map is fine to trace over.
+                The underlay is a tracing aid only — it is never part of the published drawing.
               </p>
+              {#if underlayPicture?.public}
+                <p class="error" role="note">
+                  Visitors can see this picture on the site page. If it is not yours to publish,
+                  untick “public” in the Photos tab.
+                </p>
+              {/if}
             {/if}
           </details>
         {/if}

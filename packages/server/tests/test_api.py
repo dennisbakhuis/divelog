@@ -221,6 +221,33 @@ async def test_private_scan_served_only_to_owner(
     assert allowed.headers["cache-control"] == "private, no-store"
 
 
+async def test_unrecorded_file_served_only_to_owner(
+    client: AsyncClient, owner_client: AsyncClient, store: Store
+) -> None:
+    """The raw file of an import has no media record, so its address alone must not open it."""
+    imports = Path(store.root.parent / "media" / "imports" / "2026" / "12")
+    imports.mkdir(parents=True, exist_ok=True)
+    (imports / "abc.xml").write_bytes(b"<dive/>")
+    assert (await client.get("/media/imports/2026/12/abc.xml")).status_code == 404
+    allowed = await owner_client.get("/media/imports/2026/12/abc.xml")
+    assert allowed.status_code == 200
+    assert allowed.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("owner", ["dives/1", "sites/ressel"])
+async def test_uploaded_map_starts_private(owner_client: AsyncClient, owner: str) -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (900, 600), (0, 100, 200)).save(buf, "PNG")
+    url = f"/api/v1/admin/{owner}/attachments"
+    upload = {"file": ("map.png", buf.getvalue(), "image/png")}
+    body = (await owner_client.post(url, params={"kind": "map"}, files=upload)).json()
+    assert body["public"] is False
+    chosen = await owner_client.post(url, params={"kind": "map", "public": True}, files=upload)
+    assert chosen.json()["public"] is True
+    owner_client.cookies.clear()
+    assert (await owner_client.get(body["url"])).status_code == 404
+
+
 async def test_media_serves_byte_ranges(client: AsyncClient, store: Store) -> None:
     """Map tiles are one large archive per region, read piecemeal with Range requests."""
     tiles = Path(store.root.parent / "media" / "tiles")

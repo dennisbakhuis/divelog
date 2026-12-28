@@ -63,6 +63,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Attachments', () => {
+  it('starts a map private and a photo public', async () => {
+    const { target, app } = render();
+    const kind = target.querySelector('select')!;
+    const box = target.querySelector<HTMLInputElement>('.kind input[type="checkbox"]')!;
+    const choose = async (value: string) => {
+      kind.value = value;
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    };
+    expect(box.checked).toBe(true);
+    await choose('map');
+    expect(box.checked).toBe(false);
+    expect(target.textContent).toContain('stays private unless you tick');
+    box.click();
+    await settle();
+    expect(box.checked).toBe(true);
+    await choose('photo');
+    expect(box.checked).toBe(true);
+    await unmount(app);
+  });
+
   it('sets the cover with a PATCH of the cover alone', async () => {
     const calls = fakeFetch();
     const { target, app } = render();

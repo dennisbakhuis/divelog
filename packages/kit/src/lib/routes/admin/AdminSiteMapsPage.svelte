@@ -48,6 +48,7 @@
         ref: `upload:${a.id}`,
         label: a.caption || a.original_name || a.kind,
         href: a.variants.w1600 ?? a.url,
+        public: a.public,
       }));
     return [...fromMaps, ...uploads];
   });

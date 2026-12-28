@@ -3,6 +3,13 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## Unreleased
+
+- Server: a stored file that no record points at, such as the raw file of an import, is served to
+  the owner only. It was open to anyone with its address. Map tiles stay public.
+- An uploaded map starts private, in the kit and in the API, because it is often someone else's
+  work uploaded to trace over. The map editor warns when the picture under a map is public.
+
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 
 Breaking for hosts of `@divelog/kit`; the API major and data format stay at 1.

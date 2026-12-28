@@ -189,6 +189,18 @@ describe('SiteMapEditor underlays', () => {
     underlay: { ref: 'scan:a', scale: 0.2, dx: 0, dy: 0, rotation: 0, opacity: 0.5 },
   });
 
+  it('warns when the picture under the map is public', () => {
+    const open = mountEditor({
+      value: withUnderlay(),
+      underlays: [{ ...underlays[0], public: true }],
+    });
+    expect(open.target.textContent).toContain('Visitors can see this picture');
+    open.destroy();
+    const closed = mountEditor({ value: withUnderlay(), underlays });
+    expect(closed.target.textContent).not.toContain('Visitors can see this picture');
+    closed.destroy();
+  });
+
   it('scales the underlay from two clicked points and a typed distance', () => {
     const { target, button, onChange, destroy } = mountEditor({
       value: withUnderlay(),

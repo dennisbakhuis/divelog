@@ -1611,50 +1611,32 @@ export interface components {
     };
     /** Body_admin_import_shearwater_cloud_api_v1_admin_import_shearwater_cloud_post */
     Body_admin_import_shearwater_cloud_api_v1_admin_import_shearwater_cloud_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       file: string;
     };
     /** Body_admin_import_subsurface_api_v1_admin_import_subsurface_post */
     Body_admin_import_subsurface_api_v1_admin_import_subsurface_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       file: string;
     };
     /** Body_admin_upload_attachment_api_v1_admin_dives__number__attachments_post */
     Body_admin_upload_attachment_api_v1_admin_dives__number__attachments_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       file: string;
     };
     /** Body_admin_upload_avatar_api_v1_admin_people__person_id__avatar_post */
     Body_admin_upload_avatar_api_v1_admin_people__person_id__avatar_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       file: string;
     };
     /** Body_admin_upload_gear_photo_api_v1_admin_gear_items__item_id__photo_post */
     Body_admin_upload_gear_photo_api_v1_admin_gear_items__item_id__photo_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       file: string;
     };
     /** Body_admin_upload_site_attachment_api_v1_admin_sites__site_id__attachments_post */
     Body_admin_upload_site_attachment_api_v1_admin_sites__site_id__attachments_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       file: string;
     };
     /** Body_verify_post_api_v1_auth_verify_post */

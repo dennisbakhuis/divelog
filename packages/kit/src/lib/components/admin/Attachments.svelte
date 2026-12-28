@@ -3,6 +3,7 @@
   import { refreshAll } from '$app/navigation';
   import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { fetchLicences } from '#lib/core/admin/lookups.js';
+  import { startsPublic } from '#lib/core/admin/uploads.js';
   import type {
     Attachment,
     AttachmentPatch,
@@ -32,7 +33,8 @@
   const credits = $derived(!!site);
 
   let kind = $state<Attachment['kind']>('photo');
-  let makePublic = $state(true);
+  /** Follows the kind until it is ticked by hand; choosing another kind starts over. */
+  let makePublic = $derived(startsPublic(kind));
   let uploading = $state(0);
   let dragging = $state(false);
   let licences = $state<LicenceOut[]>([]);
@@ -175,6 +177,9 @@
     </label>
     <span class="muted">
       or drop them here. Photos get resized variants and stripped EXIF; scans keep full size.
+      {#if kind === 'map'}
+        A map to trace over stays private unless you tick “public”.
+      {/if}
     </span>
   </div>
 
