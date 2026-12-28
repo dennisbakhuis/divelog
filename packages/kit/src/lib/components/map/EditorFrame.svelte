@@ -13,6 +13,7 @@
     select: 'M6 3l12 9-5.5 1.2L9.5 19z',
     point: 'M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M12 2v3M12 19v3M2 12h3M19 12h3',
     line: 'M4 18l5-9 6 5 5-9',
+    connect: 'M5 20a2 2 0 1 0 0-4a2 2 0 1 0 0 4M19 8a2 2 0 1 0 0-4a2 2 0 1 0 0 4M6.5 16.5l11-9',
     area: 'M5 8l8-4 7 7-4 9H6z',
     object: 'M12 5a2 2 0 1 0 0-4a2 2 0 1 0 0 4M12 5v17M5 13c0 5 3 9 7 9s7-4 7-9M8 9h8',
     more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -36,6 +37,7 @@
     label,
     status,
     message = '',
+    signIn = '',
     tools,
     tool,
     ontool,
@@ -61,6 +63,8 @@
     status: string;
     /** Something that went wrong, said over the drawing. */
     message?: string;
+    /** Where to sign in again; opens beside the drawing, so the work stays. */
+    signIn?: string;
     tools: FrameTool[];
     tool: string;
     ontool: (value: string) => void;
@@ -195,7 +199,11 @@
     </header>
     <div class="drawing" bind:this={drawing} tabindex="-1">
       {@render children()}
-      {#if message}<p class="message" role="alert">{message}</p>{/if}
+      {#if message}
+        <p class="message" role="alert">
+          {message}{#if signIn}<a href={signIn} target="_blank" rel="noopener">Sign in</a>{/if}
+        </p>
+      {/if}
     </div>
     <p class="hint" aria-live="polite">{@render hint()}</p>
     <div class="strip">{@render strip()}</div>
@@ -340,6 +348,13 @@
     border-radius: var(--dl-radius);
     background: var(--dl-color-error);
     color: var(--dl-color-bg);
+  }
+  .message a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: inherit;
+    font-weight: 600;
   }
   .hint {
     grid-area: hint;

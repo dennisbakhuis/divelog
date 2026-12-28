@@ -511,6 +511,72 @@ describe('SiteMapEditor on a phone', () => {
     destroy();
   });
 
+  it('takes back a number typed again after a tap on the station by itself', () => {
+    const { svg, depth, type, last, button, frame, destroy } = phone({
+      value: emptySiteMap('stickmap', ORIGIN),
+      fresh: true,
+    });
+    tap(svg(), 0, 0);
+    type(depth(), '14');
+    tap(frame.querySelector('.node')!, 0, 0);
+    type(depth(), '12');
+    button('Undo')!.click();
+    flushSync();
+    expect(last().nodes[0].depth).toBe(14);
+    destroy();
+  });
+
+  it('lets a tap through the depth beside a station while stations are placed', () => {
+    const { frame, svg, depth, type, destroy } = phone({
+      value: emptySiteMap('stickmap', ORIGIN),
+      fresh: true,
+    });
+    tap(svg(), 0, 0);
+    type(depth(), '14');
+    const words = () => frame.querySelector('.node text')!.getAttribute('pointer-events');
+    expect(words()).toBe('none');
+    pick(frame, 'Select');
+    expect(words()).toBeNull();
+    destroy();
+  });
+
+  it('offers to connect stations on a cave map and a loose line on open water', () => {
+    for (const [kind, third] of [
+      ['stickmap', 'Connect'],
+      ['sitemap', 'Line'],
+    ] as const) {
+      const { frame, destroy } = phone({ value: emptySiteMap(kind, ORIGIN) });
+      const names = [...frame.querySelectorAll('.tool')].map((b) => b.textContent?.trim());
+      expect(names[2]).toBe(third);
+      destroy();
+    }
+  });
+
+  it('puts the keyboard away with the tap after naming an object, and places the next one after', () => {
+    const { frame, svg, type, last, destroy } = phone({ value: emptySiteMap('sitemap', ORIGIN) });
+    pick(frame, 'Object');
+    tap(svg(), 0, 0);
+    const name = [...frame.querySelectorAll('label')]
+      .find((l) => l.textContent?.includes('Name'))!
+      .querySelector('input')!;
+    name.focus();
+    type(name, 'Old bus');
+    tap(svg(), 40, 0);
+    expect(last().nodes).toHaveLength(1);
+    expect(document.activeElement).not.toBe(name);
+    tap(svg(), 40, 0);
+    expect(last().nodes.map((n) => n.label)).toEqual(['Old bus', '']);
+    destroy();
+  });
+
+  it('links to the sign-in page when that is what went wrong', () => {
+    const { frame, destroy } = phone({ message: 'You are signed out.', signIn: '/admin/login' });
+    const link = frame.querySelector('[role="alert"] a')!;
+    expect(link.getAttribute('href')).toBe('/admin/login');
+    expect(link.getAttribute('target')).toBe('_blank');
+    destroy();
+  });
+
   it('takes the points of a line back one at a time, and lets a point fall on an area', () => {
     const map = {
       ...emptySiteMap('sitemap', ORIGIN),

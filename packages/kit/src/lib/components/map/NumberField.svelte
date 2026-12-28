@@ -68,12 +68,15 @@
     flex-direction: column;
     justify-content: center;
     gap: 2px;
+    /* On the label: the forms around it make every input as wide as its place. */
+    flex: 0 0 96px;
     min-width: 0;
     font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
   input {
-    width: 5.5em;
+    width: 100%;
+    min-width: 0;
     min-height: 44px;
     padding: 0 10px;
     border: 1px solid var(--dl-color-border-strong);

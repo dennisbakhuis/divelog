@@ -2,7 +2,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import DiveRouteEditor from './DiveRouteEditor.svelte';
 import { fakeMap } from '#lib/testing/sharing.js';
-import type { DiveMapAnnotation, SiteMapOut } from '#lib/core/dive/sitemap.js';
+import {
+  emptyAnnotation,
+  type DiveMapAnnotation,
+  type SiteMapOut,
+} from '#lib/core/dive/sitemap.js';
 
 const stick = fakeMap();
 const lake = fakeMap({ id: 'lake-1', kind: 'sitemap', title: 'Lake', edges: [] });
@@ -341,10 +345,10 @@ describe('DiveRouteEditor corrections', () => {
 });
 
 describe('DiveRouteEditor map choice', () => {
-  it('stays without a map after Remove, even with a single map', () => {
+  it('stays without a map after Remove route, even with a single map', () => {
     const ed = editor([lake]);
     tap(svgOf(ed.target), 0, 0);
-    ed.button('Remove').click();
+    ed.button('Remove route').click();
     flushSync();
     expect(ed.onChange).toHaveBeenLastCalledWith(null);
     expect(ed.target.querySelector('select')!.value).toBe('');
@@ -450,6 +454,47 @@ describe('DiveRouteEditor full screen', () => {
     expect(ed.current()?.path).toHaveLength(1);
     tap(svgOf(dialog), 90, 90);
     expect(ed.current()?.path).toHaveLength(2);
+    ed.destroy();
+  });
+});
+
+describe('DiveRouteEditor on a large cave map', () => {
+  it('finds a station by name until the route begins', () => {
+    stubMedia({ narrow: true, coarse: true });
+    const nodes = Array.from({ length: 30 }, (_, i) => ({
+      ...stick.nodes[0],
+      id: `s${i}`,
+      type: i ? ('station' as const) : ('entrance' as const),
+      x: i * 10,
+      y: 0,
+      label: i === 25 ? 'Breakdown Room' : '',
+    }));
+    const edges = nodes.slice(1).map((n, i) => ({
+      from: nodes[i].id,
+      to: n.id,
+      distance: null,
+      azimuth: null,
+      note: '',
+      style: 'line' as const,
+    }));
+    const ed = editor([fakeMap({ nodes, edges })], emptyAnnotation(fakeMap({ nodes, edges })));
+    ed.button('Draw on the map').click();
+    flushSync();
+    const field = ed.target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'break';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    ed.button('Breakdown Room').click();
+    flushSync();
+    expect(ed.target.querySelector('dialog .chosen-ring')).not.toBeNull();
+    ed.target
+      .querySelector('dialog .node[data-id="s3"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    flushSync();
+    expect(ed.target.querySelector('input[type="search"]')).toBeNull();
+    expect(ed.target.querySelector('dialog .hint')?.textContent).toContain(
+      'Ends at the ringed station',
+    );
     ed.destroy();
   });
 });

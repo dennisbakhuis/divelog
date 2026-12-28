@@ -6,6 +6,7 @@
     PHONE_QUERY,
     type FrameTool,
   } from '#lib/components/map/EditorFrame.svelte';
+  import FindStation, { FIND_FROM, spanAround } from '#lib/components/map/FindStation.svelte';
   import { flushSync, tick, untrack } from 'svelte';
   import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
@@ -40,6 +41,7 @@
     unsaved = false,
     saving = false,
     failure = '',
+    signIn = '',
     onSave,
   }: {
     /** The site's drawn maps. */
@@ -51,6 +53,8 @@
     saving?: boolean;
     /** Why the last save failed, when nothing on the form can be done about it. */
     failure?: string;
+    /** Where to sign in again, when that is why. */
+    signIn?: string;
     /** Save the dive from the full-screen drawing; false when it could not. */
     onSave?: () => Promise<boolean>;
   } = $props();
@@ -138,6 +142,11 @@
     const node = end && map ? findNode(map, end) : undefined;
     return node ? node.label || node.id : '';
   });
+  /** For the phone: an id like "s6" is nowhere on the map, the ring around the end is. */
+  const endName = $derived((end && map && findNode(map, end)?.label) || 'the ringed station');
+  let view = $state<ReturnType<typeof SiteMapView>>();
+  /** A station looked up by name, ringed until the route begins. */
+  let sought = $state<string | null>(null);
   const hasRoute = $derived(!!value && (value.route.length > 0 || value.path.length > 0));
   const canTurnHere = $derived.by(() => {
     if (!value) return false;
@@ -376,7 +385,10 @@
       pathTurn={value.turn_at}
       turn={value.turn}
       pins={value.pins}
-      selection={{ pin: selectedPin ?? undefined }}
+      selection={selectedPin
+        ? { pin: selectedPin }
+        : { node: (hasRoute ? end : sought) ?? undefined }}
+      bind:this={view}
       onEdgeClick={edgeTarget ? onEdgeClick : undefined}
       onNodeClick={nodeTarget ? onNodeClick : undefined}
       {onCanvasClick}
@@ -526,7 +538,7 @@
         {narrow ? 'Draw on the map' : 'Expand'}
       </button>
       <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => choose('')}>
-        Remove
+        Remove route
       </button>
     {/if}
   </div>
@@ -582,7 +594,7 @@
         ? `${points} ${points === 1 ? 'point' : 'points'}, ${Math.round(pathLength(value.path))} m. Tap where you swam next.`
         : 'Tap along the way you swam, starting at the entry.'}
     {:else if value.route.length}
-      Ends at {endLabel}. Tap the next station you reached; to swim back, tap where you got out.
+      Ends at {endName}. Tap the next station you reached; to swim back, tap where you got out.
     {:else}
       Tap the first station you reached. The line from the entrance fills in.
     {/if}
@@ -618,6 +630,14 @@
     >
       Delete
     </button>
+  {:else if tool === 'route' && map && !free && !hasRoute && map.nodes.length > FIND_FROM}
+    <FindStation
+      nodes={map.nodes}
+      onfind={(n) => {
+        sought = n.id;
+        view?.focusOn(n, spanAround(map.nodes, n));
+      }}
+    />
   {:else if tool === 'route'}
     <button type="button" class="chip" disabled={!canTurnHere} onclick={turnHere}>
       Turned here
@@ -649,6 +669,7 @@
   label="Route on the map"
   status={saving ? 'Saving…' : unsaved ? 'Not saved yet' : 'Saved'}
   message={failure}
+  {signIn}
   tools={frameTools}
   {tool}
   ontool={setTool}

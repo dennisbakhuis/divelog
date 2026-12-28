@@ -33,10 +33,12 @@
     type SiteMapSeedOut,
   } from '#lib/core/dive/sitemap.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
   import { announce } from '#lib/core/ui/announce.js';
   import ChangeList from '#lib/components/shell/ChangeList.svelte';
 
   let { site }: { site: Site } = $props();
+  const { urls } = getDivelog();
 
   /** The site this page was opened for: a drawing is never filed under another one. */
   const siteId = untrack(() => site.id);
@@ -93,6 +95,7 @@
   /** On a phone: whether the drawing fills the screen. */
   let expanded = $state(false);
   let failure = $state('');
+  let signedOut = $state(false);
   /** Unsaved work of an earlier visit that was put back. */
   let restored = $state<{ at: number; newer: boolean } | null>(null);
   /** Pictures added while drawing, until the page has them itself. */
@@ -226,6 +229,7 @@
     note = '';
     lastSaved = null;
     failure = '';
+    signedOut = false;
     restored = null;
     startedFrom = map && 'revision' in map ? Number(map.revision) : 0;
     sentMap = null;
@@ -345,6 +349,7 @@
   /** Add a picture to the site, seen by the owner only, to trace over. */
   async function addPicture(file: File): Promise<UnderlayOption | null> {
     failure = '';
+    signedOut = false;
     try {
       const attachment = await adminUpload<Attachment>(
         `/admin/sites/${encodeURIComponent(site.id)}/attachments`,
@@ -382,6 +387,7 @@
     let posted = false;
     saving = true;
     failure = '';
+    signedOut = false;
     try {
       if (id === NEW && sentMap) id = (await arrived(sentMap)) ?? NEW;
       const before = drawn.find((m) => m.id === id)?.revision;
@@ -427,10 +433,11 @@
       const where = unkept
         ? 'This browser cannot keep your drawing: do not close this page.'
         : 'Your drawing is kept in this browser.';
-      if (err instanceof AdminApiError && err.status === 401)
+      signedOut = err instanceof AdminApiError && err.status === 401;
+      if (signedOut)
         failure = unkept
           ? `You are signed out. ${where} Sign in from another tab.`
-          : 'You are signed out. Your drawing is kept in this browser: sign in and open this page again.';
+          : 'You are signed out. Your drawing is kept in this browser. Sign in from another tab, then come back here and save.';
       else
         failure =
           err instanceof AdminApiError ? err.message : `${reason} ${where} Try again later.`;
@@ -682,6 +689,7 @@
                 ? 'Not saved yet'
                 : 'Saved'}
           message={failure}
+          signIn={signedOut ? urls.admin.login() : ''}
           canSave={unsaved}
           {saving}
           onsave={save}

@@ -151,6 +151,7 @@
   let error = $state('');
   /** The part of `error` that is not about a field: the drawing shows it too. */
   let failure = $state('');
+  let signedOut = $state(false);
   let fieldErrors = $state<Record<string, string>>({});
   let savedAt = $state<Date | null>(null);
   let restoredAt = $state<string | null>(null);
@@ -679,6 +680,7 @@
   async function persist(after: After = 'stay'): Promise<boolean> {
     unplaced = [];
     failure = '';
+    signedOut = false;
     if (form.tanks.some(isBlankTank)) form.tanks = form.tanks.filter((t) => !isBlankTank(t));
     const missing = validateEssentials(form);
     if (Object.keys(missing).length) {
@@ -749,12 +751,13 @@
         error =
           err instanceof AdminApiError
             ? err.status === 401
-              ? 'You are signed out. Your changes are kept in this browser: sign in and open this page again.'
+              ? 'You are signed out. Your changes are kept in this browser. Sign in from another tab, then come back here and save.'
               : unanswered && err.status === 409
                 ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
                 : err.message
             : 'No connection. Your changes are kept in this browser; try again later.';
         failure = error;
+        signedOut = err instanceof AdminApiError && err.status === 401;
         announce(`Save failed: ${error}`, { assertive: true });
       }
       return false;
@@ -1749,6 +1752,7 @@
             unsaved={dirty}
             saving={busy}
             {failure}
+            signIn={signedOut ? urls.admin.login() : ''}
             onSave={dive ? () => persist() : undefined}
           />
         {/if}

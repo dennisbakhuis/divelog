@@ -32,6 +32,7 @@
 
 <script lang="ts">
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
+  import FindStation, { FIND_FROM, spanAround } from './FindStation.svelte';
   import EditorFrame, { FRAME_ICONS, PHONE_QUERY, type FrameTool } from './EditorFrame.svelte';
   import NumberField from './NumberField.svelte';
   import ObjectPicker from './ObjectPicker.svelte';
@@ -105,6 +106,7 @@
     expanded = $bindable(false),
     status = '',
     message = '',
+    signIn = '',
     canSave = false,
     saving = false,
     onsave,
@@ -127,6 +129,8 @@
     /** For the bar over the full-screen drawing: whether the map is saved, and what went wrong. */
     status?: string;
     message?: string;
+    /** Where to sign in again, when that is what went wrong. */
+    signIn?: string;
     canSave?: boolean;
     saving?: boolean;
     onsave?: () => void;
@@ -366,26 +370,11 @@
 
   // ── Find a station on a large map ──
 
-  const FIND_FROM = 20;
-  let findText = $state('');
-  const found = $derived.by(() => {
-    const text = findText.trim().toLowerCase();
-    if (!text) return [];
-    const named = map.nodes.filter((n) => (n.label || n.id).toLowerCase().includes(text));
-    const starts = (n: MapNode) => Number(!(n.label || n.id).toLowerCase().startsWith(text));
-    return named.sort((a, b) => starts(a) - starts(b)).slice(0, 5);
-  });
-
   function goTo(n: MapNode) {
     clearSelection();
     tool = 'move';
     selectedNode = n.id;
-    findText = '';
-    const near = map.nodes
-      .filter((other) => other.id !== n.id)
-      .map((other) => Math.hypot(other.x - n.x, other.y - n.y))
-      .sort((a, b) => a - b);
-    view?.focusOn(n, Math.max(20, (near[2] ?? 10) * 8));
+    view?.focusOn(n, spanAround(map.nodes, n));
   }
 
   // ── A picture from the phone to trace over ──
@@ -436,8 +425,15 @@
     measure = null;
   }
 
+  /** What a station is called on the screen: its name, else what it is. */
+  function nameOf(n: MapNode): string {
+    return n.label || (NODE_TYPES.find((t) => t.type === n.type)?.label ?? 'The point');
+  }
+
   let depthField = $state<HTMLInputElement>();
   let typingDepth = false;
+  let nameInput = $state<HTMLInputElement>();
+  let typingName = false;
 
   function onCanvasClick(x: number, y: number) {
     if (menu) {
@@ -446,7 +442,12 @@
       return;
     }
     if (measure) {
-      measure = measure.length >= 2 ? [{ x, y }] : [...measure, { x, y }];
+      if (measure.length < 2) measure = [...measure, { x, y }];
+      else {
+        // Both are there: this tap puts the nearer one right.
+        const [a, b] = measure.map((p) => Math.hypot(p.x - x, p.y - y));
+        measure = a < b ? [{ x, y }, measure[1]] : [measure[0], { x, y }];
+      }
       if (measure.length === 2) {
         // At once: a phone opens its keyboard only while the tap is being handled.
         flushSync();
@@ -483,6 +484,11 @@
         depthField?.focus();
       }
     } else if (tool === 'object') {
+      if (full && typingName) {
+        // The tap after naming one is there to put the keyboard away.
+        nameInput?.blur();
+        return;
+      }
       const { map: added, id } = addNode(map, sx, sy, null);
       commit(updateNode(added, id, { type: 'object', object_kind: objectKind }));
       selectedNode = id;
@@ -841,6 +847,9 @@
 
   function onCanvasPointerDown() {
     typingDepth = !!depthField && document.activeElement === depthField;
+    // Typing a number again after a tap on the map is another step for Undo.
+    steps = { ...steps, tag: null };
+    typingName = !!nameInput && document.activeElement === nameInput;
     if (full) return;
     if (canvasEl && !canvasEl.contains(document.activeElement))
       canvasEl.focus({ preventScroll: true });
@@ -998,7 +1007,10 @@
       label: map.kind === 'sitemap' ? 'Point' : 'Station',
       icon: FRAME_ICONS.point,
     },
-    { value: 'line', label: 'Line', icon: FRAME_ICONS.line },
+    // On a cave map the line runs between stations; a loose line is under "More".
+    map.kind === 'stickmap'
+      ? { value: 'connect', label: 'Connect', icon: FRAME_ICONS.connect }
+      : { value: 'line', label: 'Line', icon: FRAME_ICONS.line },
     { value: 'area', label: 'Area', icon: FRAME_ICONS.area },
     { value: 'object', label: 'Object', icon: FRAME_ICONS.object },
   ]);
@@ -1070,6 +1082,7 @@
       draft={measure ?? draft}
       {underlayHref}
       {showUnderlay}
+      placing={tool === 'add' || tool === 'object'}
       locator={showUnderlay ? locatorLayer : null}
       alignUnderlay={aligning}
       {underlaySize}
@@ -1192,7 +1205,7 @@
       </label>
     {/if}
     <label>
-      Label
+      Name
       <input
         type="text"
         value={node.label}
@@ -1316,7 +1329,7 @@
       </select>
     </label>
     <label>
-      Label
+      Name
       <input
         type="text"
         value={line.label}
@@ -1357,7 +1370,7 @@
       </select>
     </label>
     <label>
-      Label
+      Name
       <input
         type="text"
         value={area.label}
@@ -1376,7 +1389,7 @@
       />
     </label>
     <p class="muted">{area.points.length} corners. Drag the corners to reshape.</p>
-  {:else}
+  {:else if !full}
     <h3>{map.title || defaultTitle(map.kind)}</h3>
     <p class="muted">{mapSummary(map)}</p>
     <p class="muted">
@@ -1661,7 +1674,9 @@
     <input
       type="text"
       {value}
+      bind:this={nameInput}
       maxlength="80"
+      placeholder="optional"
       autocomplete="off"
       enterkeyhint="done"
       oninput={(e) => onname(e.currentTarget.value)}
@@ -1815,32 +1830,7 @@
     {@render nameField(area.label, (label) => patchArea({ label }, 'label'))}
     {@render deleteButton('area')}
   {:else if map.nodes.length > FIND_FROM}
-    <div class="find">
-      {#if found.length}
-        <ul>
-          {#each found as n (n.id)}
-            <li>
-              <button type="button" onclick={() => goTo(n)}>
-                {n.label || n.id}{n.depth === null ? '' : ` · ${n.depth} m`}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      <label class="name">
-        <span>Find a station</span>
-        <input
-          type="search"
-          autocomplete="off"
-          enterkeyhint="search"
-          placeholder="Name"
-          bind:value={findText}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' && found[0]) goTo(found[0]);
-          }}
-        />
-      </label>
-    </div>
+    <FindStation nodes={map.nodes} onfind={goTo} />
   {/if}
 {/snippet}
 
@@ -1848,7 +1838,7 @@
   {#if measure}
     {measure.length < 2
       ? `Tap ${measure.length ? 'the second' : 'the first'} of two spots you know the distance between.`
-      : 'How far apart are they in reality?'}
+      : 'How far apart are they in reality? Tap beside a spot to move it.'}
   {:else if aligning}
     Drag the picture into place; the round handle turns it. Then set the scale.
   {:else if tool === 'area' || tool === 'line'}
@@ -1875,7 +1865,8 @@
     {#if !map.nodes.some((n) => !isObjectNode(n))}
       Tap where the {map.kind === 'sitemap' ? 'entry' : 'entrance'} is.
     {:else if map.kind === 'sitemap'}
-      Tap where the next point is, or tap a point to change it.
+      {node ? `${nameOf(node)} is ringed. ` : ''}Tap where the next point is, or tap a point to
+      change it.
     {:else if node && !isObjectNode(node)}
       Tap the next point after {node.label || 'the ringed one'}. To branch, tap another station
       first.
@@ -1918,11 +1909,14 @@
         <button type="button" class="chip" onclick={() => setTool('survey')}>
           Survey by numbers
         </button>
+        <button type="button" class="chip" onclick={() => setTool('line')}>
+          Draw a shore or contour
+        </button>
+      {:else}
+        <button type="button" class="chip" onclick={() => setTool('connect')}>
+          Connect points
+        </button>
       {/if}
-      <button type="button" class="chip" onclick={() => setTool('connect')}>
-        Connect stations
-      </button>
-      <button type="button" class="chip" onclick={clear}>Remove everything</button>
     </div>
     <label>
       Snap to
@@ -1934,6 +1928,7 @@
     </label>
     {@render meta()}
     {@render details()}
+    <button type="button" class="chip" onclick={clear}>Remove everything</button>
   </div>
 {/snippet}
 
@@ -1955,8 +1950,9 @@
       label="Map editor"
       {status}
       {message}
+      {signIn}
       tools={frameTools}
-      {tool}
+      tool={aligning || measure ? '' : tool}
       ontool={setTool}
       canUndo={steps.past.length > 0}
       canRedo={steps.future.length > 0}
@@ -2215,32 +2211,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .find {
-    position: relative;
-    flex: 1;
-    display: flex;
-  }
-  .find ul {
-    position: absolute;
-    bottom: 100%;
-    left: 0;
-    right: 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border: 1px solid var(--dl-color-border-strong);
-    background: var(--dl-color-bg-elevated);
-  }
-  .find li button {
-    width: 100%;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
   }
   .editor {
     display: flex;

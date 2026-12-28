@@ -105,6 +105,7 @@
     onPinMove,
     steady = false,
     opening = null,
+    placing = false,
     underlayHref = null,
     showUnderlay = false,
     locator = null,
@@ -150,6 +151,8 @@
      * keyboard, a strip of fields), instead of fitting it again; for editing.
      */
     steady?: boolean;
+    /** A tap is for a new point: names and depths beside a station let it through. */
+    placing?: boolean;
     /** With `steady`: the part of the map to open on; "Reset view" shows all of it. */
     opening?: { minX: number; minY: number; maxX: number; maxY: number } | null;
     /** A rendered locator basemap under everything, placed at the map's origin; editing only. */
@@ -376,6 +379,20 @@
     if (!ctm) return { x: 0, y: 0 };
     const p = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
     return { x: p.x, y: p.y };
+  }
+
+  const typicalLeg = $derived.by(() => {
+    const at = new Map(map.nodes.map((n) => [n.id, n]));
+    const legs = map.edges
+      .map((e) => [at.get(e.from), at.get(e.to)])
+      .map(([a, b]) => (a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0))
+      .sort((a, b) => a - b);
+    return legs.length ? legs[Math.floor(legs.length / 2)] : Infinity;
+  });
+  /** Stations closer together than their own dots would hide the line, so those get smaller. */
+  const dotScale = $derived(Math.min(1, Math.max(0.35, typicalLeg / k / 12)));
+  function glyph(node: MapNode): number {
+    return node.type === 'station' && selection?.node !== node.id ? k * dotScale : k;
   }
 
   /** What zooming and turning keep in place: the selected station when in sight, else the middle. */
@@ -1854,6 +1871,41 @@
         {/each}
       </g>
 
+      {#if tracks.length}
+        <g class="track tracks" role="img" aria-label="Tracks of the dives">
+          {#each tracks as t, n (n)}
+            {#each t.path.slice(1) as p, i (i)}
+              {const a = $derived(t.path[i])}
+              <line class="track-leg all" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
+            {/each}
+          {/each}
+        </g>
+      {/if}
+
+      {#if path.length > 1 || (editable && path.length)}
+        <g class="track" role="img" aria-label="Track of the dive">
+          {#if editable}
+            <circle class="track-start" cx={path[0].x} cy={path[0].y} r={5 * k} />
+            {#each path.slice(1) as p, i (i)}
+              <circle class="track-point" cx={p.x} cy={p.y} r={3 * k} />
+            {/each}
+          {/if}
+          {#each path.slice(1) as p, i (i)}
+            {const a = $derived(path[i])}
+            {const phase = $derived(pathTurn !== null && i >= pathTurn ? 'out' : 'in')}
+            <line class="track-leg {phase}" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
+            <path
+              class="route-arrow {phase}"
+              d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
+              transform="translate({(a.x + p.x) / 2} {(a.y + p.y) / 2}) rotate({heading(a, p)})"
+            />
+          {/each}
+          {#if pathTurn !== null && path[pathTurn]}
+            <circle class="turn-ring" cx={path[pathTurn].x} cy={path[pathTurn].y} r={9 * k} />
+          {/if}
+        </g>
+      {/if}
+
       <g class="nodes">
         {#each map.nodes as node (node.id)}
           {const name = $derived(nodeText(`n:${node.id}`, node, node.label ? NAME : SOUNDING))}
@@ -1904,12 +1956,18 @@
               />
             {/if}
             <g class="upright" transform="rotate({-rotation})">
-              <MapGlyph type={node.type} objectKind={node.object_kind} color={node.color} {k} />
+              <MapGlyph
+                type={node.type}
+                objectKind={node.object_kind}
+                color={node.color}
+                k={glyph(node)}
+              />
               {#if name}
                 {const sounding = $derived(
                   node.label ? nodeText(`d:${node.id}`, node, SOUNDING) : null,
                 )}
                 <text
+                  pointer-events={placing ? 'none' : undefined}
                   class={[node.label ? 'label' : 'depth', { land: LAND_TYPES.has(node.type) }]}
                   x={name.x}
                   y={name.y}
@@ -1920,6 +1978,7 @@
                 </text>
                 {#if sounding}
                   <text
+                    pointer-events={placing ? 'none' : undefined}
                     class="depth"
                     x={sounding.x}
                     y={sounding.y}
@@ -1934,41 +1993,6 @@
           </g>
         {/each}
       </g>
-
-      {#if tracks.length}
-        <g class="track tracks" role="img" aria-label="Tracks of the dives">
-          {#each tracks as t, n (n)}
-            {#each t.path.slice(1) as p, i (i)}
-              {const a = $derived(t.path[i])}
-              <line class="track-leg all" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
-            {/each}
-          {/each}
-        </g>
-      {/if}
-
-      {#if path.length > 1 || (editable && path.length)}
-        <g class="track" role="img" aria-label="Track of the dive">
-          {#if editable}
-            <circle class="track-start" cx={path[0].x} cy={path[0].y} r={5 * k} />
-            {#each path.slice(1) as p, i (i)}
-              <circle class="track-point" cx={p.x} cy={p.y} r={3 * k} />
-            {/each}
-          {/if}
-          {#each path.slice(1) as p, i (i)}
-            {const a = $derived(path[i])}
-            {const phase = $derived(pathTurn !== null && i >= pathTurn ? 'out' : 'in')}
-            <line class="track-leg {phase}" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
-            <path
-              class="route-arrow {phase}"
-              d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
-              transform="translate({(a.x + p.x) / 2} {(a.y + p.y) / 2}) rotate({heading(a, p)})"
-            />
-          {/each}
-          {#if pathTurn !== null && path[pathTurn]}
-            <circle class="turn-ring" cx={path[pathTurn].x} cy={path[pathTurn].y} r={9 * k} />
-          {/if}
-        </g>
-      {/if}
 
       <g class="pins">
         {#each pins as pin, i (pin.id)}
@@ -2156,9 +2180,7 @@
         title="Back to the opening view (0)"
         aria-label="Reset view"
       >
-        {@render icon(
-          'M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5',
-        )}
+        {@render icon('M2 5V2h3M14 5V2h-3M2 11v3h3M14 11v3h-3M5 6h6v4H5z')}
       </button>
     {/if}
   </div>
