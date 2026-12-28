@@ -107,6 +107,20 @@
     });
   });
 
+  // The keyboard makes Safari scroll the page behind to the field in use. A page that is held in
+  // place cannot move, and is where it was when the drawing closes.
+  $effect(() => {
+    if (!open) return;
+    const { style } = document.body;
+    const before = { position: style.position, top: style.top, width: style.width };
+    const at = window.scrollY;
+    Object.assign(style, { position: 'fixed', top: `${-at}px`, width: '100%' });
+    return () => {
+      Object.assign(style, before);
+      window.scrollTo({ top: at, behavior: 'instant' });
+    };
+  });
+
   $effect(() => {
     if (!open || typeof window === 'undefined') return;
     const view = window.visualViewport;
