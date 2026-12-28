@@ -1621,8 +1621,10 @@ describe('DiveForm buddy notes section', () => {
       'DELETE /api/v1/admin/dives/7/sign-requests/alex': () => new Response(null, { status: 204 }),
     });
     const { target, app } = render({ dive: signed(), people: [kim, alex] });
+    vi.mocked(refreshAll).mockClear();
     button(rows(target)[1], 'Withdraw the request to Alex').click();
     await settle();
+    expect(refreshAll).toHaveBeenCalledOnce();
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       'DELETE /api/v1/admin/dives/7/sign-requests/alex',
     ]);

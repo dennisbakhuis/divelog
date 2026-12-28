@@ -1966,7 +1966,11 @@
       draft={isDraft}
       bind:open={notesOpen}
       onpublic={setNotePublic}
-      onrequests={(next) => (signRequests = next)}
+      onrequests={(next) => {
+        signRequests = next;
+        // A reload after a save may still be on its way with the old requests: this one wins.
+        void refreshAll();
+      }}
       ondeleted={forgetNote}
     />
   {/if}
