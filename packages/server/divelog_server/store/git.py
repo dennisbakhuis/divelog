@@ -60,6 +60,7 @@ class GitRepo:
         commit or rebase without a committer identity.
         """
         env = dict(os.environ)
+        env["GIT_OPTIONAL_LOCKS"] = "0"
         env["GIT_AUTHOR_NAME"] = self.author_name
         env["GIT_AUTHOR_EMAIL"] = self.author_email
         env["GIT_COMMITTER_NAME"] = self.author_name

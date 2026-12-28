@@ -146,3 +146,13 @@ async def test_a_conflict_is_not_masked_by_the_next_commit(remote: Path, tmp_pat
     assert await repo._pending is False
     assert repo.state == "conflict"
     assert (await repo.status())["state"] == "conflict"
+
+
+async def test_asking_for_the_status_leaves_the_index_alone(remote: Path, tmp_path: Path) -> None:
+    """A refresh of the index takes its lock, and a commit at that moment would fail."""
+    repo = _clone(remote, tmp_path / "log")
+    os.utime(repo.root / "a.md", (1, 1))
+    index = repo.root / ".git" / "index"
+    before = index.stat().st_mtime_ns, index.read_bytes()
+    assert (await repo.status())["state"] == "clean"
+    assert (index.stat().st_mtime_ns, index.read_bytes()) == before
