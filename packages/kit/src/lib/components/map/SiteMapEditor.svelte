@@ -1793,6 +1793,8 @@
     {node
       ? `From ${node.label || node.id}: type distance and bearing, then Add.`
       : 'Tap the station to measure from.'}
+  {:else if tool === 'object' && node}
+    Placed. Give it a name, or tap where the next one is.
   {:else if tool === 'object'}
     Tap where the {OBJECT_KINDS.find((o) => o.kind === objectKind)?.label.toLowerCase()} is.
   {:else if tool === 'connect'}
@@ -1865,7 +1867,7 @@
 {#if phone}
   <div class="phone">
     {#if !expanded}
-      <SiteMapView {map} title={map.title || defaultTitle(map.kind)} />
+      <SiteMapView {map} title={map.title || defaultTitle(map.kind)} zoomControls={false} />
       <button
         type="button"
         class="dl-btn dl-btn-solid"

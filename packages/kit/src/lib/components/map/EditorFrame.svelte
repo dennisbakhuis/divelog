@@ -85,6 +85,7 @@
   } = $props();
 
   let dialog = $state<HTMLDialogElement>();
+  let drawing = $state<HTMLDivElement>();
   /** What the keyboard and the address bar leave of the screen. */
   let height = $state(0);
   let top = $state(0);
@@ -99,6 +100,8 @@
       if (shown) {
         if (typeof el.showModal === 'function') el.showModal();
         else el.setAttribute('open', '');
+        // The drawing first: a button in focus looks like a choice already made.
+        drawing?.focus({ preventScroll: true });
       } else if (typeof el.close === 'function') el.close();
       else el.removeAttribute('open');
     });
@@ -166,7 +169,7 @@
       </button>
       <button type="button" class="save" disabled={!canSave} onclick={onsave}>{saveLabel}</button>
     </header>
-    <div class="drawing">
+    <div class="drawing" bind:this={drawing} tabindex="-1">
       {@render children()}
       {#if message}<p class="message" role="alert">{message}</p>{/if}
     </div>
@@ -235,6 +238,9 @@
     overflow: hidden;
     overscroll-behavior: none;
   }
+  .map-frame :global(*) {
+    box-sizing: border-box;
+  }
   .map-frame[open] {
     display: grid;
     grid-template:
@@ -296,6 +302,7 @@
     grid-area: drawing;
     position: relative;
     min-height: 0;
+    outline: none;
   }
   .message {
     position: absolute;
@@ -383,29 +390,44 @@
   @media (max-height: 500px) {
     .map-frame[open] {
       grid-template:
-        'bar bar' auto
+        'bar tools' auto
         'drawing tools' minmax(0, 1fr)
-        'hint tools' auto
         'strip tools' auto / minmax(0, 1fr) 76px;
     }
     .bar {
       padding-block: 0;
     }
+    /* Beside the state in the top bar, so the drawing keeps the height. */
     .hint {
-      min-height: 24px;
-      white-space: nowrap;
-      overflow: hidden;
+      position: absolute;
+      top: env(safe-area-inset-top);
+      left: calc(env(safe-area-inset-left) + 170px);
+      right: calc(env(safe-area-inset-right) + 270px);
+      height: 44px;
+    }
+    .status {
+      flex: none;
+      width: 110px;
+    }
+    .bar :global(.key[aria-label='Undo']) {
+      margin-left: auto;
     }
     .strip {
-      min-height: 48px;
+      min-height: 52px;
+      align-items: center;
+      padding-block: 4px;
     }
-    .strip :global(.number) {
+    .strip :global(.number),
+    .strip :global(.name),
+    .strip :global(.note) {
       flex-direction: row;
       align-items: center;
       gap: 6px;
     }
     .tools {
       flex-direction: column;
+      /* The line at the bottom of the phone is in the middle, so the tools can pass beside it. */
+      margin-bottom: calc(-1 * env(safe-area-inset-bottom));
       overflow-y: auto;
       border-top: 0;
       border-left: 1px solid var(--dl-color-border-strong);
@@ -413,14 +435,12 @@
     .tool {
       flex: 1 0 auto;
       min-height: 44px;
+      padding: 0;
       border-top: 0;
       border-left: 3px solid transparent;
     }
     .tool[aria-pressed='true'] {
       border-left-color: var(--dl-color-accent2);
-    }
-    .keyboard .bar {
-      display: none;
     }
   }
 </style>
