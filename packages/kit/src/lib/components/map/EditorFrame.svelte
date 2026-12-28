@@ -90,6 +90,8 @@
   let height = $state(0);
   let top = $state(0);
   let keyboard = $state(false);
+  /** The keyboard on a phone on its side leaves two or three rows: the field comes first. */
+  const tight = $derived(keyboard && height < 240);
 
   $effect(() => {
     const el = dialog;
@@ -159,7 +161,7 @@
 
 <dialog
   bind:this={dialog}
-  class={['map-frame', { keyboard }]}
+  class={['map-frame', { keyboard, tight, 'only-field': tight && height < 120 }]}
   aria-label={label}
   style:height={height ? `${height}px` : undefined}
   style:top={height ? `${top}px` : undefined}
@@ -401,6 +403,10 @@
   .keyboard .hint {
     display: none;
   }
+  .tight .drawing,
+  .only-field .bar {
+    display: none;
+  }
   @media (max-height: 500px) {
     .map-frame[open] {
       grid-template:
@@ -455,6 +461,11 @@
     }
     .tool[aria-pressed='true'] {
       border-left-color: var(--dl-color-accent2);
+    }
+    .map-frame.tight[open] {
+      grid-template:
+        'bar' auto
+        'strip' minmax(0, 1fr) / minmax(0, 1fr);
     }
   }
 </style>

@@ -315,7 +315,7 @@ describe('SiteMapEditor areas', () => {
       .querySelector<SVGGElement>('.area')!
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     flushSync();
-    expect(target.querySelectorAll('.area .vertex')).toHaveLength(3);
+    expect(target.querySelectorAll('.vertex')).toHaveLength(3);
     expect(target.textContent).toContain('Drag the corners to reshape');
     destroy();
   });

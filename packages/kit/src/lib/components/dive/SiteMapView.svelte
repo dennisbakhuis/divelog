@@ -408,7 +408,9 @@
     const p = applyView(view, at);
     const margin = 36 * hk;
     const dx = Math.max(0, box.minX + margin - p.x) - Math.max(0, p.x - (box.maxX - margin));
-    const dy = Math.max(0, box.minY + margin - p.y) - Math.max(0, p.y - (box.maxY - margin));
+    // The buttons to zoom lie over the lower edge.
+    const low = 72 * hk;
+    const dy = Math.max(0, box.minY + margin - p.y) - Math.max(0, p.y - (box.maxY - low));
     if (dx || dy) setView(pan(view, dx, dy));
   }
 
@@ -1027,6 +1029,14 @@
     );
   }
 
+  /** The line or area whose points can be dragged. */
+  const chosenShape = $derived.by(() => {
+    const area = map.areas.find((a) => a.id === selection?.area);
+    if (area) return { kind: 'area' as const, shape: area };
+    const line = map.lines.find((l) => l.id === selection?.line);
+    return line ? { kind: 'line' as const, shape: line } : null;
+  });
+
   const phases = $derived(legPhases(legs, turn));
 
   /** How the dive used an edge: on the way in, out, or both, and one arrow per way and phase. */
@@ -1638,20 +1648,6 @@
                 {area.label || depthLabel(area.depth)}
               </text>
             {/if}
-            {#if editable && selection?.area === area.id}
-              {#each area.points as p, i (i)}
-                <g
-                  class="vertex"
-                  role="button"
-                  tabindex="-1"
-                  aria-label="Corner {i + 1} of {area.label || area.kind}"
-                  onpointerdown={(e) => pointDown(e, area, i, 'area')}
-                >
-                  <circle class="hit" cx={p.x} cy={p.y} r={(coarse ? 18 : 6) * k} />
-                  <circle class="handle" cx={p.x} cy={p.y} r={(coarse ? 7 : 4.5) * k} />
-                </g>
-              {/each}
-            {/if}
           </g>
         {/each}
         {#if draft.length}
@@ -1720,23 +1716,31 @@
                 {lineText(line)}
               </text>
             {/if}
-            {#if editable && selection?.line === line.id}
-              {#each line.points as p, i (i)}
-                <g
-                  class="vertex"
-                  role="button"
-                  tabindex="-1"
-                  aria-label="Point {i + 1} of {line.label || line.kind}"
-                  onpointerdown={(e) => pointDown(e, line, i)}
-                >
-                  <circle class="hit" cx={p.x} cy={p.y} r={(coarse ? 18 : 6) * k} />
-                  <circle class="handle" cx={p.x} cy={p.y} r={(coarse ? 7 : 4.5) * k} />
-                </g>
-              {/each}
-            {/if}
           </g>
         {/each}
       </g>
+
+      <!-- Beside the shape, not in it: a button cannot hold other buttons. -->
+      {#if editable && chosenShape}
+        {const { kind, shape } = $derived(chosenShape)}
+        <g class="vertices">
+          {#each shape.points as p, i (i)}
+            <g
+              class="vertex"
+              data-hit={kind}
+              data-id={shape.id}
+              role="button"
+              tabindex="-1"
+              aria-label="{kind === 'area' ? 'Corner' : 'Point'} {i + 1} of {shape.label ||
+                shape.kind}"
+              onpointerdown={(e) => pointDown(e, shape, i, kind)}
+            >
+              <circle class="hit" cx={p.x} cy={p.y} r={(coarse ? 18 : 6) * k} />
+              <circle class="handle" cx={p.x} cy={p.y} r={(coarse ? 7 : 4.5) * k} />
+            </g>
+          {/each}
+        </g>
+      {/if}
 
       <g class="edges">
         {#each map.edges as edge (`${edge.from}-${edge.to}`)}
