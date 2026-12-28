@@ -163,7 +163,7 @@
 
 <dialog
   bind:this={dialog}
-  class={['map-frame', { keyboard, tight, 'only-field': tight && height < 120 }]}
+  class={['map-frame', { keyboard, tight, 'only-field': tight && height < 92 }]}
   aria-label={label}
   style:height={height ? `${height}px` : undefined}
   style:top={height ? `${top}px` : undefined}
@@ -255,6 +255,10 @@
     color: var(--dl-color-text);
     overflow: hidden;
     overscroll-behavior: none;
+  }
+  /* The strip Safari leaves between the frame and the keyboard shows no page. */
+  .map-frame::backdrop {
+    background: var(--dl-color-bg-elevated);
   }
   .map-frame :global(*) {
     box-sizing: border-box;
