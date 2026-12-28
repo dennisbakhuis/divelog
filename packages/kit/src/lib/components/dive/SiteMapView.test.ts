@@ -503,3 +503,28 @@ describe('a click that Safari moves to something close by', () => {
     destroy();
   });
 });
+
+describe('pins beside stations', () => {
+  it('takes the first click on a pin after a click on a station', () => {
+    const onPinClick = vi.fn();
+    const { target, destroy } = render(SiteMapView, {
+      map,
+      editable: true,
+      onNodeClick: () => {},
+      onPinClick,
+      onPinMove: () => {},
+      pins: [{ id: 'p1', x: 200, y: 200, note: 'Jump' }],
+    });
+    const click = (el: Element, at: number) => {
+      const init = { clientX: at, clientY: at };
+      pointer(el, 'pointerdown', { pointerType: 'mouse', ...init });
+      pointer(el, 'pointerup', { pointerType: 'mouse', ...init });
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, ...init }));
+      flushSync();
+    };
+    click(target.querySelector('.node')!, 0);
+    click(target.querySelector('.pin')!, 200);
+    expect(onPinClick).toHaveBeenCalledOnce();
+    destroy();
+  });
+});

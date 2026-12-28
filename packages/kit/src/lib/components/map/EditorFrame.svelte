@@ -172,6 +172,12 @@
     if (sheetOpen) sheetOpen = false;
     else onclose();
   }}
+  onclose={() => {
+    // A second Escape closes a dialog whatever `oncancel` says: open it again, then ask.
+    if (!open) return;
+    dialog?.showModal?.();
+    onclose();
+  }}
 >
   {#if open}
     <header class="bar">

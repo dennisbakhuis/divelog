@@ -527,7 +527,11 @@
     }
   }
 
+  /** Where the pointer was last: a cancelled drag ends there, its own event may say 0,0. */
+  let lastMove: PointerEvent | null = null;
+
   function viewMove(e: PointerEvent) {
+    lastMove = e;
     if (press && e.pointerId === press.pointerId) {
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) pressCancel();
     }
@@ -585,10 +589,11 @@
   function viewUp(e: PointerEvent) {
     if (press && e.pointerId === press.pointerId) pressCancel();
     if (rotating) rotateUp(e);
-    if (underlayDrag) underlayUp(e);
-    if (drag) nodeUp(e);
-    if (pointDrag) pointUp(e);
-    if (pinDrag) pinMove(e, true);
+    const end = e.type === 'pointercancel' && lastMove?.pointerId === e.pointerId ? lastMove : e;
+    if (underlayDrag) underlayUp(end);
+    if (drag) nodeUp(end);
+    if (pointDrag) pointUp(end);
+    if (pinDrag) pinMove(end, true);
     const tapped =
       e.type === 'pointerup' &&
       !!panning &&
@@ -777,6 +782,7 @@
   }
 
   function pinDown(e: PointerEvent, pin: DiveMapPin) {
+    panned = false;
     if (!editable || !onPinMove || e.button !== 0) return;
     if (e.pointerType === 'touch' && selection?.pin !== pin.id) return;
     e.stopPropagation();
