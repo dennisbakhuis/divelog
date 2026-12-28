@@ -643,7 +643,7 @@ export interface paths {
      * @description Store a file and attach it to a dive; the first photo becomes the cover.
      *
      *     Photos are recognised by their bytes, whatever type was declared. Without ``public`` a
-     *     photo is public unless it is a scan; a file that is not a photo is private.
+     *     photo is public unless it is a scan or a map; a file that is not a photo is private.
      */
     post: operations['admin_upload_attachment_api_v1_admin_dives__number__attachments_post'];
     delete?: never;
@@ -663,7 +663,7 @@ export interface paths {
     put?: never;
     /**
      * Admin Upload Site Attachment
-     * @description Store a file and attach it to a site; without ``public`` only a photo is public.
+     * @description Store a file and attach it to a site; without ``public`` a photo is public, a map is not.
      */
     post: operations['admin_upload_site_attachment_api_v1_admin_sites__site_id__attachments_post'];
     delete?: never;
