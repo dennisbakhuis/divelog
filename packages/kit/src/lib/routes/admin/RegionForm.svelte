@@ -81,7 +81,7 @@
     </Field>
     <Field label="Country (ISO3)" error={fieldErrors.country}>
       {#snippet children(c)}
-        <input {...c} type="text" maxlength="3" pattern="[A-Za-z]{3}" bind:value={form.country} />
+        <input {...c} type="text" maxlength="3" pattern={'[A-Za-z]{3}'} bind:value={form.country} />
       {/snippet}
     </Field>
   </div>
