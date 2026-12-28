@@ -1085,7 +1085,7 @@
       draft={measure ?? draft}
       {underlayHref}
       {showUnderlay}
-      placing={tool === 'add' || tool === 'object'}
+      placing={full && (tool === 'add' || tool === 'object')}
       locator={showUnderlay ? locatorLayer : null}
       alignUnderlay={aligning}
       {underlaySize}

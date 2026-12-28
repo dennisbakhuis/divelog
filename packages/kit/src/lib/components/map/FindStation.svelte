@@ -18,6 +18,7 @@
   let { nodes, onfind }: { nodes: MapNode[]; onfind: (node: MapNode) => void } = $props();
 
   let text = $state('');
+  let field = $state<HTMLInputElement>();
   const found = $derived.by(() => {
     const wanted = text.trim().toLowerCase();
     if (!wanted) return [];
@@ -29,6 +30,8 @@
 
   function pick(node: MapNode) {
     text = '';
+    // The keyboard would cover the station.
+    field?.blur();
     onfind(node);
   }
 </script>
@@ -48,6 +51,7 @@
   <label class="name">
     <span>Find a station</span>
     <input
+      bind:this={field}
       type="search"
       autocomplete="off"
       enterkeyhint="search"

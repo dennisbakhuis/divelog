@@ -403,7 +403,7 @@
     return legs.length ? legs[Math.floor(legs.length / 2)] : Infinity;
   });
   /** Stations closer together than their own dots would hide the line, so those get smaller. */
-  const dotScale = $derived(Math.min(1, Math.max(0.35, typicalLeg / k / 12)));
+  const dotScale = $derived(!steady ? 1 : Math.min(1, Math.max(0.35, typicalLeg / k / 12)));
   function glyph(node: MapNode): number {
     return node.type === 'station' && selection?.node !== node.id ? k * dotScale : k;
   }
@@ -1593,6 +1593,44 @@
   }
 </script>
 
+<!-- In the full-screen editors under the stations, so it does not cross out their names. -->
+{#snippet ways()}
+  {#if tracks.length}
+    <g class="track tracks" role="img" aria-label="Tracks of the dives">
+      {#each tracks as t, n (n)}
+        {#each t.path.slice(1) as p, i (i)}
+          {const a = $derived(t.path[i])}
+          <line class="track-leg all" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
+        {/each}
+      {/each}
+    </g>
+  {/if}
+
+  {#if path.length > 1 || (editable && path.length)}
+    <g class="track" role="img" aria-label="Track of the dive">
+      {#if editable}
+        <circle class="track-start" cx={path[0].x} cy={path[0].y} r={5 * k} />
+        {#each path.slice(1) as p, i (i)}
+          <circle class="track-point" cx={p.x} cy={p.y} r={3 * k} />
+        {/each}
+      {/if}
+      {#each path.slice(1) as p, i (i)}
+        {const a = $derived(path[i])}
+        {const phase = $derived(pathTurn !== null && i >= pathTurn ? 'out' : 'in')}
+        <line class="track-leg {phase}" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
+        <path
+          class="route-arrow {phase}"
+          d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
+          transform="translate({(a.x + p.x) / 2} {(a.y + p.y) / 2}) rotate({heading(a, p)})"
+        />
+      {/each}
+      {#if pathTurn !== null && path[pathTurn]}
+        <circle class="turn-ring" cx={path[pathTurn].x} cy={path[pathTurn].y} r={9 * k} />
+      {/if}
+    </g>
+  {/if}
+{/snippet}
+
 {#snippet icon(d: string)}
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path {d} /></svg>
 {/snippet}
@@ -1891,40 +1929,7 @@
         {/each}
       </g>
 
-      {#if tracks.length}
-        <g class="track tracks" role="img" aria-label="Tracks of the dives">
-          {#each tracks as t, n (n)}
-            {#each t.path.slice(1) as p, i (i)}
-              {const a = $derived(t.path[i])}
-              <line class="track-leg all" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
-            {/each}
-          {/each}
-        </g>
-      {/if}
-
-      {#if path.length > 1 || (editable && path.length)}
-        <g class="track" role="img" aria-label="Track of the dive">
-          {#if editable}
-            <circle class="track-start" cx={path[0].x} cy={path[0].y} r={5 * k} />
-            {#each path.slice(1) as p, i (i)}
-              <circle class="track-point" cx={p.x} cy={p.y} r={3 * k} />
-            {/each}
-          {/if}
-          {#each path.slice(1) as p, i (i)}
-            {const a = $derived(path[i])}
-            {const phase = $derived(pathTurn !== null && i >= pathTurn ? 'out' : 'in')}
-            <line class="track-leg {phase}" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
-            <path
-              class="route-arrow {phase}"
-              d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
-              transform="translate({(a.x + p.x) / 2} {(a.y + p.y) / 2}) rotate({heading(a, p)})"
-            />
-          {/each}
-          {#if pathTurn !== null && path[pathTurn]}
-            <circle class="turn-ring" cx={path[pathTurn].x} cy={path[pathTurn].y} r={9 * k} />
-          {/if}
-        </g>
-      {/if}
+      {#if steady}{@render ways()}{/if}
 
       <g class="nodes">
         {#each map.nodes as node (node.id)}
@@ -2013,6 +2018,8 @@
           </g>
         {/each}
       </g>
+
+      {#if !steady}{@render ways()}{/if}
 
       <g class="pins">
         {#each pins as pin, i (pin.id)}
@@ -2437,8 +2444,8 @@
   }
   .line .hit {
     fill: none;
-    stroke: none;
-    pointer-events: stroke;
+    stroke: currentColor;
+    opacity: 0;
     stroke-width: 14px;
     vector-effect: non-scaling-stroke;
   }
@@ -2668,10 +2675,10 @@
       fill: var(--dl-color-accent2-ink);
     }
   }
-  /* No colour at all: Safari sometimes paints a transparent line as a pale band. */
+  /* Not a transparent colour: Safari sometimes paints that as a pale band. */
   .edge .hit {
-    stroke: none;
-    pointer-events: stroke;
+    stroke: currentColor;
+    opacity: 0;
     stroke-width: 14px;
     vector-effect: non-scaling-stroke;
   }

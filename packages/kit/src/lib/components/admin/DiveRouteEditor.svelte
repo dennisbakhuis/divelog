@@ -148,6 +148,11 @@
   /** A station looked up by name, ringed until the route begins. */
   let sought = $state<string | null>(null);
   const hasRoute = $derived(!!value && (value.route.length > 0 || value.path.length > 0));
+  /** What the phone shows a ring around: where the route ends, or the station looked up. */
+  const ringed = $derived(hasRoute ? (end === value?.turn ? null : end) : sought);
+  $effect(() => {
+    if (hasRoute) sought = null;
+  });
   /** Something of this dive is on the map. */
   const drawn = $derived(hasRoute || !!value?.pins.length);
   const canTurnHere = $derived.by(() => {
@@ -223,6 +228,7 @@
     dismissedFor = target ? null : mapsKey;
     onChange(target ? (drawnOn[target.id] ?? emptyAnnotation(target)) : null);
     selectedPin = null;
+    sought = null;
     shortening = false;
     expanded = !!target && (narrow || expanded);
   }
@@ -387,9 +393,7 @@
       pathTurn={value.turn_at}
       turn={value.turn}
       pins={value.pins}
-      selection={selectedPin
-        ? { pin: selectedPin }
-        : { node: (!hasRoute ? sought : end === value.turn ? null : end) ?? undefined }}
+      selection={selectedPin ? { pin: selectedPin } : { node: (fill && ringed) || undefined }}
       bind:this={view}
       onEdgeClick={edgeTarget ? onEdgeClick : undefined}
       onNodeClick={nodeTarget ? onNodeClick : undefined}
