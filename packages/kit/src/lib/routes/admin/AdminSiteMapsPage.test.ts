@@ -453,6 +453,9 @@ describe('AdminSiteMapsPage unsaved work', () => {
           made = { ...stored, ...JSON.parse(String(init.body)).data, id: 'new-1', revision: 1 };
           throw new DOMException('no answer', 'TimeoutError');
         }
+        // The first look fails too, as when the session has just ended.
+        if (init.method === 'GET' && sent.length === 2)
+          return new Response(JSON.stringify({ detail: 'Bad gateway' }), { status: 502 });
         if (init.method === 'GET')
           return new Response(JSON.stringify({ maps: [{ collection: 'drawn', drawn: made }] }));
         return new Response(JSON.stringify(made));
@@ -468,8 +471,12 @@ describe('AdminSiteMapsPage unsaved work', () => {
     button('Save map')!.click();
     await settle();
     await settle();
+    button('Save map')!.click();
+    await settle();
+    await settle();
     expect(sent).toEqual([
       'POST /api/v1/admin/sites/nld-example/maps',
+      'GET /api/v1/admin/sites/nld-example',
       'GET /api/v1/admin/sites/nld-example',
       'PUT /api/v1/admin/maps/new-1',
     ]);

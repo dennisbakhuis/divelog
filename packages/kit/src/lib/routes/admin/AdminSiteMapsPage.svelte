@@ -322,7 +322,7 @@
       show(NEW, seedDraft(seed.map, origin), true);
       toast.show({
         kind: 'info',
-        message: `${seed.elements} OpenStreetMap feature${seed.elements === 1 ? '' : 's'} within ${seed.radius_m} m. Check the draft, then Save map.`,
+        message: `${seed.elements} OpenStreetMap feature${seed.elements === 1 ? '' : 's'} within ${seed.radius_m} m. Check the draft, then save it.`,
       });
     } catch (err) {
       toast.show({
@@ -374,12 +374,14 @@
     const key = editorKey;
     const title = isNew ? 'Created' : '';
     let id = openId;
+    let posted = false;
     saving = true;
     failure = '';
     try {
       if (id === NEW && sentMap) id = (await arrived(sentMap)) ?? NEW;
       const before = drawn.find((m) => m.id === id)?.revision;
-      if (id === NEW) sentMap = { known: drawn.map((m) => m.id), drawing: drawingOf(sent) };
+      posted = id === NEW;
+      if (posted) sentMap = { known: drawn.map((m) => m.id), drawing: drawingOf(sent) };
       const stored = await adminJson<SiteMapOut>(
         id === NEW ? `/admin/sites/${encodeURIComponent(siteId)}/maps` : `/admin/maps/${id}`,
         id === NEW ? 'POST' : 'PUT',
@@ -414,7 +416,8 @@
         toast.show({ kind: 'error', message: `The map you closed was not saved: ${reason}` });
         return;
       }
-      if (err instanceof AdminApiError) sentMap = null;
+      // Only a clear no to the map itself says that it was not stored.
+      if (posted && err instanceof AdminApiError && err.status < 500) sentMap = null;
       keep();
       const where = unkept
         ? 'This browser cannot keep your drawing: do not close this page.'
