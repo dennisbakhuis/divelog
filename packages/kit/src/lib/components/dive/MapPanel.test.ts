@@ -12,6 +12,7 @@ const drawn: SiteMapOut = {
   revision: 1,
   changelog: [],
   updated_at: null,
+  from_commons: false,
   version: 3,
   kind: 'stickmap',
   title: 'Lines',

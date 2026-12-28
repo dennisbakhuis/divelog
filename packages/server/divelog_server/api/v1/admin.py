@@ -62,6 +62,7 @@ from divelog_server.schemas.dive import (
 )
 from divelog_server.schemas.gear import GearItemIn, GearItemOut, GearSetupIn, GearSetupOut
 from divelog_server.schemas.signing import SignRequestsIn, SignRequestsOut
+from divelog_server.schemas.sitemap import SiteMap
 from divelog_server.services import admin_views, cloud_import, computer_import, signing
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
@@ -858,6 +859,18 @@ def _map_or_404(store: Store, map_id: str) -> SiteMapRecord:
 )
 async def admin_create_map(site_id: str, body: SiteMapIn, store: StoreDep) -> SiteMapOut:
     site = _site_or_404(store, site_id)
+    record = SiteMapRecord(
+        id=_new_map_id(store, site_id),
+        site_id=site.site_id,
+        sort=len(store.maps_by_site.get(site_id, [])),
+        **body.data.model_dump(by_alias=True),
+    )
+    await store.save_map(record, f"Add map {record.id}" + (f": {body.note}" if body.note else ""))
+    return dive_service.site_map_out(store, record)
+
+
+def _new_map_id(store: Store, site_id: str) -> str:
+    """A free id for a map of a site; ``-p<n>`` where the commons may add maps of its own."""
     existing = store.maps_by_site.get(site_id, [])
     if store.site_origin.get(site_id) in ("commons", "fork"):
         personal = sum(1 for m in existing if PERSONAL_MAP_ID.search(m))
@@ -865,15 +878,35 @@ async def admin_create_map(site_id: str, body: SiteMapIn, store: StoreDep) -> Si
         while map_id in store.maps:
             personal += 1
             map_id = f"{site_id}-p{personal + 1}"
-    else:
-        map_id = f"{site_id}-{len(existing) + 1}"
+        return map_id
+    map_id = f"{site_id}-{len(existing) + 1}"
     while map_id in store.maps:
         map_id = f"{site_id}-{uuid4().hex[:6]}"
+    return map_id
+
+
+@router.post("/maps/{map_id}/copy", response_model=SiteMapOut, status_code=status.HTTP_201_CREATED)
+async def admin_copy_map(map_id: str, store: StoreDep) -> SiteMapOut:
+    """Make a personal copy of a commons map and show it first on its site.
+
+    The commons map stays as it is, and so do the routes that dives have on it. 409 when the
+    map is already a personal one.
+    """
+    source = _map_or_404(store, map_id)
+    if store.map_origin.get(map_id) != "commons":
+        raise HTTPException(status_code=409, detail="This map is already your own")
+    site = _site_or_404(store, source.site_id)
     record = SiteMapRecord(
-        id=map_id, site_id=site.site_id, sort=len(existing), **body.data.model_dump(by_alias=True)
+        id=_new_map_id(store, source.site_id),
+        site_id=source.site_id,
+        sort=len(store.maps_by_site.get(source.site_id, [])),
+        copied_from=f"{source.id}@{source.revision}",
+        **source.model_dump(by_alias=True, include=set(SiteMap.model_fields)),
     )
-    await store.save_map(record, f"Add map {map_id}" + (f": {body.note}" if body.note else ""))
-    return dive_service.site_map_out(record)
+    await store.save_map(record, f"Copy commons map {map_id} to {record.id}")
+    shown = site.model_copy(deep=True, update={"default_map": f"drawn:{record.id}"})
+    await store.save_site(shown, f"Show map {record.id} first on {source.site_id}")
+    return dive_service.site_map_out(store, record)
 
 
 @router.post("/sites/{site_id}/maps/seed", response_model=SiteMapSeedOut)
@@ -913,20 +946,20 @@ async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Sit
     incoming = body.data.model_dump(by_alias=True)
     current = record.model_dump(by_alias=True, include=set(incoming))
     if current == incoming:
-        return dive_service.site_map_out(record)
+        return dive_service.site_map_out(store, record)
     revision, changelog = prepend_change(
         record.revision, record.changelog, body.note or "Updated the drawing", _author()
     )
-    updated = SiteMapRecord(
-        id=record.id,
-        site_id=record.site_id,
-        sort=record.sort,
-        revision=revision,
-        changelog=changelog,
-        **incoming,
+    updated = SiteMapRecord.model_validate(
+        {
+            **record.model_dump(by_alias=True),
+            **incoming,
+            "revision": revision,
+            "changelog": changelog,
+        }
     )
     await store.save_map(updated, f"Update map {map_id}" + (f": {body.note}" if body.note else ""))
-    return dive_service.site_map_out(updated)
+    return dive_service.site_map_out(store, updated)
 
 
 @router.delete("/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -946,7 +979,7 @@ async def admin_order_maps(site_id: str, body: list[str], store: StoreDep) -> li
         record.sort = position.get(record.id, len(body))
     await store.save_maps(records, f"Reorder maps of {site_id}")
     ordered = [store.maps[m] for m in store.maps_by_site.get(site_id, [])]
-    return [dive_service.site_map_out(m) for m in ordered]
+    return [dive_service.site_map_out(store, m) for m in ordered]
 
 
 # ── Trips ───────────────────────────────────────────────────────────────────

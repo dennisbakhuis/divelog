@@ -46,7 +46,10 @@ AttachmentKind = Literal["photo", "scan", "map", "avatar", "video", "export"]
 
 
 class SiteMapOut(SiteMap):
-    """A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first."""
+    """A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first.
+
+    ``from_commons`` marks a shared map: it cannot be changed here, only copied.
+    """
 
     id: str
     site_id: str
@@ -54,6 +57,7 @@ class SiteMapOut(SiteMap):
     revision: int
     changelog: list[ChangeEntry] = Field(default_factory=list)
     updated_at: datetime | None
+    from_commons: bool = False
 
 
 class SiteMapIn(ApiModel):

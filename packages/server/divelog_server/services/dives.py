@@ -190,8 +190,13 @@ def dive_buddies(store: Store, dive: DiveRecord, owner: bool) -> list[BuddyOut]:
 # ── sites and maps ─────────────────────────────────────────────────────────
 
 
-def site_map_out(record: SiteMapRecord) -> SiteMapOut:
-    return SiteMapOut.model_validate(record.model_dump(by_alias=True))
+def site_map_out(store: Store, record: SiteMapRecord) -> SiteMapOut:
+    return SiteMapOut.model_validate(
+        {
+            **record.model_dump(by_alias=True),
+            "from_commons": store.map_origin.get(record.id) == "commons",
+        }
+    )
 
 
 def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
@@ -215,7 +220,7 @@ def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
             ref=ref,
             collection="drawn",
             title=record.title or ("Stick map" if record.kind == "stickmap" else "Site map"),
-            drawn=site_map_out(record),
+            drawn=site_map_out(store, record),
         )
     if collection == "reference":
         entry = next((r for r in store.reference_maps if r.file == name), None)
@@ -561,7 +566,7 @@ def dive_map(store: Store, dive: DiveRecord) -> SiteMapOut | None:
     if dive.map_annotation:
         annotation = DiveMapAnnotation.model_validate(dive.map_annotation)
         record = store.maps.get(annotation.map_id)
-        return site_map_out(record) if record else None
+        return site_map_out(store, record) if record else None
     site = store.sites.get(dive.site) if dive.site else None
     if site is None:
         return None
@@ -569,7 +574,7 @@ def dive_map(store: Store, dive: DiveRecord) -> SiteMapOut | None:
     if not drawn:
         return None
     preferred = next((m for m in drawn if f"drawn:{m.id}" == site.default_map), None)
-    return site_map_out(preferred or min(drawn, key=lambda m: m.sort))
+    return site_map_out(store, preferred or min(drawn, key=lambda m: m.sort))
 
 
 def neighbours(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, int | None]:

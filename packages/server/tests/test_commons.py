@@ -683,6 +683,46 @@ async def test_commons_map_cannot_be_edited_or_deleted(
     assert commons_store.maps[f"{SITE}-1"].revision == 2
 
 
+async def test_a_commons_map_can_be_copied(
+    commons_store: Store, commons_owner_client: AsyncClient
+) -> None:
+    before = commons_store.maps[f"{SITE}-1"].model_copy(deep=True)
+    response = await commons_owner_client.post(f"{ADMIN}/maps/{SITE}-1/copy")
+    assert response.status_code == 201, response.text
+    copy = response.json()
+    assert copy["id"] == f"{SITE}-p1" and copy["from_commons"] is False
+    assert copy["revision"] == 1 and copy["changelog"] == []
+    stored = commons_store.maps[f"{SITE}-p1"]
+    assert stored.copied_from == f"{SITE}-1@2"
+    assert stored.nodes == before.nodes and stored.edges == before.edges
+    assert commons_store.maps[f"{SITE}-1"] == before
+    assert commons_store.site_origin[SITE] == "commons"
+    site = (await commons_owner_client.get(f"{ADMIN}/sites/{SITE}")).json()
+    drawn = [m["drawn"] for m in site["maps"] if m["collection"] == "drawn"]
+    assert [(m["id"], m["from_commons"]) for m in drawn] == [
+        (f"{SITE}-p1", False),
+        (f"{SITE}-1", True),
+    ]
+
+
+async def test_an_edited_copy_remembers_its_source(
+    commons_store: Store, commons_owner_client: AsyncClient
+) -> None:
+    await commons_owner_client.post(f"{ADMIN}/maps/{SITE}-1/copy")
+    saved = await commons_owner_client.put(
+        f"{ADMIN}/maps/{SITE}-p1", json={"data": stick("x", "y", "z")}
+    )
+    assert saved.json()["revision"] == 2
+    assert commons_store.maps[f"{SITE}-p1"].copied_from == f"{SITE}-1@2"
+
+
+async def test_only_a_commons_map_is_copied(commons_owner_client: AsyncClient) -> None:
+    await commons_owner_client.post(f"{ADMIN}/maps/{SITE}-1/copy")
+    again = await commons_owner_client.post(f"{ADMIN}/maps/{SITE}-p1/copy")
+    assert again.status_code == 409
+    assert (await commons_owner_client.post(f"{ADMIN}/maps/nowhere/copy")).status_code == 404
+
+
 async def test_map_order_leaves_commons_maps_alone(
     commons_store: Store, commons_owner_client: AsyncClient
 ) -> None:

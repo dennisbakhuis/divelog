@@ -898,6 +898,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/maps/{map_id}/copy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Admin Copy Map
+     * @description Make a personal copy of a commons map and show it first on its site.
+     *
+     *     The commons map stays as it is, and so do the routes that dives have on it. 409 when the
+     *     map is already a personal one.
+     */
+    post: operations['admin_copy_map_api_v1_admin_maps__map_id__copy_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/sites/{site_id}/maps/seed': {
     parameters: {
       query?: never;
@@ -4512,6 +4535,8 @@ export interface components {
     /**
      * SiteMapOut
      * @description A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first.
+     *
+     *     ``from_commons`` marks a shared map: it cannot be changed here, only copied.
      */
     SiteMapOut: {
       /**
@@ -4567,6 +4592,11 @@ export interface components {
       changelog: components['schemas']['ChangeEntry'][];
       /** Updated At */
       updated_at: string | null;
+      /**
+       * From Commons
+       * @default false
+       */
+      from_commons: boolean;
     };
     /**
      * SiteMapSeedIn
@@ -6628,6 +6658,37 @@ export interface operations {
         'application/json': components['schemas']['SiteMapIn'];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SiteMapOut'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_copy_map_api_v1_admin_maps__map_id__copy_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        map_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       201: {

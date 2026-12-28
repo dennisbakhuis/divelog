@@ -119,6 +119,34 @@
     show(map.id, map, false);
   }
 
+  let copying = $state(false);
+
+  /** A commons map cannot be changed here: say so first, and offer a personal copy to draw on. */
+  async function edit(map: SiteMapOut) {
+    if (!map.from_commons) return open(map);
+    const wanted = await confirmDialog({
+      title: 'This map belongs to the commons',
+      body: 'It is shared, so you cannot change it here. Your own copy is shown first on this site; the commons map and the routes drawn on it stay as they are.',
+      confirmLabel: 'Make my own copy',
+    });
+    if (!wanted || (unsaved && !(await mayDiscard()))) return;
+    copying = true;
+    try {
+      const copy = await adminJson<SiteMapOut>(`/admin/maps/${map.id}/copy`, 'POST');
+      show(copy.id, copy, false);
+      lastSaved = copy;
+      toast.show({ kind: 'success', message: 'This is your own copy now' });
+      await refreshAll();
+    } catch (err) {
+      toast.show({
+        kind: 'error',
+        message: err instanceof AdminApiError ? err.message : 'Could not copy the map',
+      });
+    } finally {
+      copying = false;
+    }
+  }
+
   async function close() {
     if (unsaved && !(await mayDiscard())) return;
     show(null, null, false);
@@ -363,7 +391,9 @@
         <li class={['map-row', { open: openId === m.id }]}>
           <span class="badge">{defaultTitle(m.kind)}</span>
           <span class="map-title">{title}</span>
-          <span class="muted dl-num">{mapSummary(m)} · revision {m.revision}</span>
+          <span class="muted dl-num">
+            {mapSummary(m)} · revision {m.revision}{m.from_commons ? ' · from the commons' : ''}
+          </span>
           {#if drawn.length > 1}
             <label class="first">
               <input
@@ -400,19 +430,22 @@
               type="button"
               class="dl-btn dl-btn-ghost dl-btn-sm"
               aria-label="{openId === m.id ? 'Close' : 'Edit'} {title}"
-              onclick={() => (openId === m.id ? close() : open(m))}
+              disabled={copying}
+              onclick={() => (openId === m.id ? close() : edit(m))}
             >
               {openId === m.id ? 'Close' : 'Edit'}
             </button>
 
-            <button
-              type="button"
-              class="dl-btn dl-btn-ghost dl-btn-sm danger"
-              aria-label="Delete {title}"
-              onclick={() => remove(m)}
-            >
-              Delete
-            </button>
+            {#if !m.from_commons}
+              <button
+                type="button"
+                class="dl-btn dl-btn-ghost dl-btn-sm danger"
+                aria-label="Delete {title}"
+                onclick={() => remove(m)}
+              >
+                Delete
+              </button>
+            {/if}
           </span>
         </li>
       {/each}

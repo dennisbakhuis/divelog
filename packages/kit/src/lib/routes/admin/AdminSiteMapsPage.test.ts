@@ -316,3 +316,36 @@ describe('AdminSiteMapsPage unsaved-changes guard', () => {
     destroy();
   });
 });
+
+describe('AdminSiteMapsPage with a commons map', () => {
+  const shared = fakeMap({ id: 'nld-example-1', title: 'Shared', from_commons: true });
+  const site = fakeSite({ maps: [drawnRef(shared)] });
+  const COPY = 'POST /api/v1/admin/maps/nld-example-1/copy';
+
+  it('offers a copy instead of the editor, and no Delete', async () => {
+    const calls = fakeFetch({
+      [COPY]: () => [201, { ...shared, id: 'nld-example-p1', from_commons: false }],
+    });
+    const { target, button, destroy } = mountPage(site);
+    expect(target.textContent).toContain('from the commons');
+    expect(button('Delete Shared')).toBeUndefined();
+    button('Edit Shared')!.click();
+    await settle();
+    expect(vi.mocked(globalThis.confirm).mock.calls[0][0]).toContain('belongs to the commons');
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([COPY]);
+    expect(target.querySelector('.editor')).not.toBeNull();
+    expect(button('Save map')!.disabled).toBe(true);
+    destroy();
+  });
+
+  it('changes nothing when the copy is declined', async () => {
+    const calls = fakeFetch({});
+    vi.mocked(globalThis.confirm).mockReturnValue(false);
+    const { target, button, destroy } = mountPage(site);
+    button('Edit Shared')!.click();
+    await settle();
+    expect(calls).toEqual([]);
+    expect(target.querySelector('.editor')).toBeNull();
+    destroy();
+  });
+});

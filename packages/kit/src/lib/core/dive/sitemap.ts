@@ -171,6 +171,8 @@ export type SiteMapOut = SiteMap & {
   revision: number;
   changelog: ChangeEntry[];
   updated_at: string | null;
+  /** A shared map of the commons: it can be copied, not changed. */
+  from_commons: boolean;
 };
 
 export type MapEdgeRef = { from: string; to: string };
