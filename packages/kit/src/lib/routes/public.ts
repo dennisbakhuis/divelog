@@ -3,7 +3,7 @@
  * only: the loaders project the world map, so page components import just
  * the data types from here.
  */
-import { error, type RequestEvent } from '@sveltejs/kit';
+import { error, isHttpError, type RequestEvent } from '@sveltejs/kit';
 import type {
   BuddyNote,
   Dive,
@@ -214,8 +214,15 @@ export const diveRoute = defineRoute({
         return { dive, editHref, signing: { ...rest, number, token } };
       }
     }
-    const dive = await divelog.apiOrError<Dive>(event, divelog.urls.api(`/dive/dives/${number}`));
-    return { dive, editHref, signing };
+    try {
+      const dive = await divelog.apiOrError<Dive>(event, divelog.urls.api(`/dive/dives/${number}`));
+      return { dive, editHref, signing };
+    } catch (err) {
+      // The same answer for a private dive and for none: the link does not tell which it is.
+      if (signing?.state === 'expired' && isHttpError(err, 404))
+        error(410, `This sign link has expired; ask ${divelog.config.ownerName} for a new one.`);
+      throw err;
+    }
   },
   meta: ({ dive }, divelog) => ({
     title: `Dive #${dive.number}${dive.title ? ` — ${dive.title}` : ''} — ${titleSuffix(divelog.config)}`,

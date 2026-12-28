@@ -204,12 +204,25 @@ describe('public loaders', () => {
       expect(data.signing).toEqual({ state: 'expired', number: 7 });
     });
 
-    it('404s an expired token on a private dive', async () => {
+    it('says that the link expired when a visitor cannot see the dive', async () => {
       const divelog = fakeDivelog({ [signUrl('old')]: new ApiError(410, 'gone') });
       notFound(divelog);
       expect(
         await thrown(diveRoute.load(divelog, ['9'], fakeEvent('/dive/9?sign=old'))),
-      ).toMatchObject({ status: 404 });
+      ).toMatchObject({
+        status: 410,
+        body: {
+          message: `This sign link has expired; ask ${divelog.config.ownerName} for a new one.`,
+        },
+      });
+    });
+
+    it('keeps the error of a backend that is down on a dead link', async () => {
+      const divelog = fakeDivelog({ [signUrl('old')]: new ApiError(410, 'gone') });
+      divelog.apiOrError = vi.fn(async () => error(502, 'down')) as typeof divelog.apiOrError;
+      expect(
+        await thrown(diveRoute.load(divelog, ['9'], fakeEvent('/dive/9?sign=old'))),
+      ).toMatchObject({ status: 502 });
     });
 
     it('loads the page without a box when the sign page fails otherwise', async () => {

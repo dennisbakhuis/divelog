@@ -9,6 +9,8 @@ unless a section says otherwise.
   the owner only. It was open to anyone with its address. Map tiles stay public.
 - An uploaded map starts private, in the kit and in the API, because it is often someone else's
   work uploaded to trace over. The map editor warns when the picture under a map is public.
+- A sign link that no longer works, on a dive a visitor cannot see, answers 410 with "This sign
+  link has expired" instead of 404. The answer is the same when there is no such dive.
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 
