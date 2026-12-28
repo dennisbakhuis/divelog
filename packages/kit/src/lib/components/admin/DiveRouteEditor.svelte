@@ -139,7 +139,7 @@
   const canTurnHere = $derived.by(() => {
     if (!value) return false;
     if (free) return value.path.length > 0 && value.turn_at !== value.path.length - 1;
-    return !!end && value.turn !== end;
+    return value.route.length > 0 && value.turn !== end;
   });
   const points = $derived(value?.path.length ?? 0);
 
@@ -321,7 +321,18 @@
     if (whole.maxX - whole.minX <= w && whole.maxY - whole.minY <= h) return null;
     const at = findNode(map, end ?? routeStart(map) ?? '');
     if (!at) return null;
-    return { minX: at.x - w / 2, minY: at.y - h / 2, maxX: at.x + w / 2, maxY: at.y + h / 2 };
+    // The stations around it share the middle, so the way on is in view and not half the screen
+    // of nothing.
+    const near = map.nodes
+      .map((n) => ({ n, d: Math.hypot(n.x - at.x, n.y - at.y) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 8)
+      .filter(({ n }) => Math.abs(n.x - at.x) < w * 0.8 && Math.abs(n.y - at.y) < h * 0.8);
+    const xs = near.map(({ n }) => n.x);
+    const ys = near.map(({ n }) => n.y);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const y = (Math.min(...ys) + Math.max(...ys)) / 2;
+    return { minX: x - w / 2, minY: y - h / 2, maxX: x + w / 2, maxY: y + h / 2 };
   });
 
   const frameTools: FrameTool[] = [
