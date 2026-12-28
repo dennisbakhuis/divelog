@@ -1280,6 +1280,11 @@ export interface paths {
      * Admin Import Subsurface
      * @description Create draft dives (or attach profiles to matching ones) from a Subsurface export.
      *
+     *     A dive is the logged one when number and moment agree. When only one of them does, the
+     *     result lists both dives in ``matches`` and ``choices`` (``0:new,4:attach,5:skip``, by index)
+     *     decides. By default a dive that shares only the number becomes a new draft and one that
+     *     shares only the start is left out, so nothing is attached unasked.
+     *
      *     With ``dry_run=true`` nothing is stored or written: the result says which dives would be
      *     created (with the numbers they would get) or updated, and which sites would be created.
      */
@@ -2954,6 +2959,53 @@ export interface components {
       parts: components['schemas']['ImportPartOut'][];
     };
     /**
+     * ImportMatchDive
+     * @description One side of a possible match; ``time_in`` is ``HH:MM``.
+     */
+    ImportMatchDive: {
+      /** Number */
+      number: number | null;
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      /** Time In */
+      time_in: string | null;
+      /** Duration Min */
+      duration_min: number | null;
+      /** Max Depth M */
+      max_depth_m: number | null;
+      /** Site */
+      site: string | null;
+    };
+    /**
+     * ImportMatchOut
+     * @description A dive in the file that may be a logged one, for the owner to decide.
+     *
+     *     ``index`` names the dive in the ``choices`` of the request. ``agrees`` says what the two
+     *     share: only the number, or only the start. ``choice`` is what this run did with it, and
+     *     ``can_attach`` is false when the file has no profile or the logged dive already has one.
+     */
+    ImportMatchOut: {
+      /** Index */
+      index: number;
+      /**
+       * Agrees
+       * @enum {string}
+       */
+      agrees: 'number' | 'start';
+      in_file: components['schemas']['ImportMatchDive'];
+      logged: components['schemas']['ImportMatchDive'];
+      /** Can Attach */
+      can_attach: boolean;
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: 'new' | 'attach' | 'skip';
+    };
+    /**
      * ImportPartOut
      * @description One part of a computer dive the request split, and the log dive it becomes.
      *
@@ -3010,7 +3062,8 @@ export interface components {
      *     get), ``updated`` the dives a profile was attached to, ``skipped`` the dives already
      *     complete. ``dives_in_file`` counts the dives read, ``first_date``/``last_date`` span them.
      *     On a dry run ``import_id`` is empty and ``sites`` lists the sites that would be created.
-     *     A dive computer export lists its dives in ``dives``, oldest first.
+     *     A dive computer export lists its dives in ``dives``, oldest first. A Subsurface file lists
+     *     in ``matches`` the dives that agree with a logged one in number or start only.
      */
     ImportResult: {
       /** Import Id */
@@ -3046,6 +3099,8 @@ export interface components {
       last_date: string | null;
       /** Dives */
       dives: components['schemas']['ImportDiveOut'][];
+      /** Matches */
+      matches: components['schemas']['ImportMatchOut'][];
     };
     /**
      * ImportSiteOut
@@ -7512,6 +7567,7 @@ export interface operations {
     parameters: {
       query?: {
         dry_run?: boolean;
+        choices?: string;
       };
       header?: never;
       path?: never;

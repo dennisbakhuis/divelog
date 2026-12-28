@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from divelog_server.api.v1.public import region_out
 from divelog_server.core.config import get_settings
 from divelog_server.core.deps import StateDep, StoreDep, require_owner
+from divelog_server.importers.dive_match import Choice, match_dive, parse_choices
 from divelog_server.importers.shearwater import parse_shearwater
 from divelog_server.importers.shearwater_cloud import CloudDive, open_export
 from divelog_server.importers.site_match import MATCH_RADIUS_M, match_site
@@ -40,6 +41,8 @@ from divelog_server.schemas.dive import (
     DiveAdminOut,
     DiveIn,
     DivePatch,
+    ImportMatchDive,
+    ImportMatchOut,
     ImportRecordOut,
     ImportResult,
     ImportSiteOut,
@@ -1386,9 +1389,14 @@ async def admin_repo_reload(store: StoreDep) -> RepoStatus:
 
 @router.post("/import/subsurface", response_model=ImportResult)
 async def admin_import_subsurface(
-    store: StoreDep, file: UploadFile = File(...), dry_run: bool = False
+    store: StoreDep, file: UploadFile = File(...), dry_run: bool = False, choices: str = ""
 ) -> ImportResult:
     """Create draft dives (or attach profiles to matching ones) from a Subsurface export.
+
+    A dive is the logged one when number and moment agree. When only one of them does, the
+    result lists both dives in ``matches`` and ``choices`` (``0:new,4:attach,5:skip``, by index)
+    decides. By default a dive that shares only the number becomes a new draft and one that
+    shares only the start is left out, so nothing is attached unasked.
 
     With ``dry_run=true`` nothing is stored or written: the result says which dives would be
     created (with the numbers they would get) or updated, and which sites would be created.
@@ -1400,6 +1408,10 @@ async def admin_import_subsurface(
         log = parse_subsurface(data)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not parse export: {exc}") from exc
+    try:
+        chosen = parse_choices(choices)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     storage = get_storage()
     import_id = "" if dry_run else uuid4().hex
@@ -1407,11 +1419,8 @@ async def admin_import_subsurface(
     if not dry_run:
         await storage.put(key, data, "application/xml")
 
-    by_start = {
-        datetime.combine(d.date, datetime.strptime(d.time_in, "%H:%M").time()): d
-        for d in store.dives.values()
-        if d.time_in
-    }
+    logged = list(store.dives.values())
+    by_number = dict(store.dives)
     number = store.next_dive_number()
 
     sites_by_uuid: dict[str, SiteRecord] = {}
@@ -1464,12 +1473,47 @@ async def admin_import_subsurface(
     updated: list[int] = []
     taken: set[int] = set()
     skipped = 0
-    for draft in log.dives:
-        match = by_start.get(draft.starts_at) if draft.time_in else None
-        if match is None and draft.number in store.dives:
-            match = store.dives[draft.number]
-        if match is not None:
-            if draft.samples and not match.profiles:
+    matches: list[ImportMatchOut] = []
+    attached: set[int] = set()
+    for index, draft in enumerate(log.dives):
+        found = match_dive(draft, by_number, logged)
+        if found is not None:
+            match = found.dive
+            can_attach = bool(draft.samples and not match.profiles and match.number not in attached)
+            choice: Choice
+            if found.agrees == "both" or (found.agrees == "start" and not can_attach):
+                choice = "attach" if can_attach else "skip"
+            else:
+                choice = chosen.get(index, "new" if found.agrees == "number" else "skip")
+                if choice == "attach" and not can_attach:
+                    choice = "skip"
+                in_file = sites_by_uuid.get(draft.site_uuid or "")
+                there = store.sites.get(match.site or "")
+                matches.append(
+                    ImportMatchOut(
+                        index=index,
+                        agrees=found.agrees,
+                        in_file=ImportMatchDive(
+                            number=draft.number,
+                            date=draft.date,
+                            time_in=draft.time_in.strftime("%H:%M") if draft.time_in else None,
+                            duration_min=draft.duration_min,
+                            max_depth_m=draft.max_depth_m,
+                            site=in_file.name if in_file else None,
+                        ),
+                        logged=ImportMatchDive(
+                            number=match.number,
+                            date=match.date,
+                            time_in=match.time_in,
+                            duration_min=match.duration_min,
+                            max_depth_m=match.max_depth_m,
+                            site=there.name if there else None,
+                        ),
+                        can_attach=can_attach,
+                        choice=choice,
+                    )
+                )
+            if choice == "attach":
                 if not dry_run:
                     name = f"import_{match.number:05d}.json"
                     match.profiles = [
@@ -1479,10 +1523,12 @@ async def admin_import_subsurface(
                     ]
                     match.import_id = import_id
                     await store.save_dive(match, f"Attach imported profile to dive #{match.number}")
+                attached.add(match.number)
                 updated.append(match.number)
-            else:
+            if choice == "skip":
                 skipped += 1
-            continue
+            if choice != "new":
+                continue
 
         free = draft.number and draft.number not in store.dives and draft.number not in taken
         dive_number = draft.number if free and draft.number else number
@@ -1552,6 +1598,7 @@ async def admin_import_subsurface(
         dives_in_file=len(log.dives),
         first_date=min(dates, default=None),
         last_date=max(dates, default=None),
+        matches=matches,
     )
     if dry_run:
         return report

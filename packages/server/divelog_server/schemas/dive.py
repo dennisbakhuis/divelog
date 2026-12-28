@@ -949,6 +949,33 @@ class ImportDiveOut(ApiModel):
     parts: list[ImportPartOut] = Field(default_factory=list)
 
 
+class ImportMatchDive(ApiModel):
+    """One side of a possible match; ``time_in`` is ``HH:MM``."""
+
+    number: int | None
+    date: date
+    time_in: str | None
+    duration_min: float | None
+    max_depth_m: float | None
+    site: str | None
+
+
+class ImportMatchOut(ApiModel):
+    """A dive in the file that may be a logged one, for the owner to decide.
+
+    ``index`` names the dive in the ``choices`` of the request. ``agrees`` says what the two
+    share: only the number, or only the start. ``choice`` is what this run did with it, and
+    ``can_attach`` is false when the file has no profile or the logged dive already has one.
+    """
+
+    index: int
+    agrees: Literal["number", "start"]
+    in_file: ImportMatchDive
+    logged: ImportMatchDive
+    can_attach: bool
+    choice: Literal["new", "attach", "skip"]
+
+
 class ImportResult(ApiModel):
     """What an import did, or with ``dry_run`` what it would do; nothing is written then.
 
@@ -956,7 +983,8 @@ class ImportResult(ApiModel):
     get), ``updated`` the dives a profile was attached to, ``skipped`` the dives already
     complete. ``dives_in_file`` counts the dives read, ``first_date``/``last_date`` span them.
     On a dry run ``import_id`` is empty and ``sites`` lists the sites that would be created.
-    A dive computer export lists its dives in ``dives``, oldest first.
+    A dive computer export lists its dives in ``dives``, oldest first. A Subsurface file lists
+    in ``matches`` the dives that agree with a logged one in number or start only.
     """
 
     import_id: str
@@ -971,6 +999,7 @@ class ImportResult(ApiModel):
     first_date: date | None = None
     last_date: date | None = None
     dives: list[ImportDiveOut] = Field(default_factory=list)
+    matches: list[ImportMatchOut] = Field(default_factory=list)
 
 
 class ImportRecordOut(ApiModel):

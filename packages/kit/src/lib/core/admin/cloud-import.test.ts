@@ -83,6 +83,7 @@ function result(dives: ImportDive[], overrides: Partial<ImportResult> = {}): Imp
     first_date: '2026-08-06',
     last_date: '2026-08-08',
     dives,
+    matches: [],
     ...overrides,
   };
 }

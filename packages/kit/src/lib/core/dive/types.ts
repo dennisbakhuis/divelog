@@ -241,6 +241,7 @@ export type RepoStatus = Schemas['RepoStatus'];
 
 /** What an import did (or, as a dry run, would do): dives created or updated, sites resolved. */
 export type ImportResult = Schemas['ImportResult'];
+export type ImportMatch = Schemas['ImportMatchOut'];
 
 /** One dive of a Shearwater Cloud export: new, attaching a profile, already logged, or unreadable. */
 export type ImportDive = Schemas['ImportDiveOut'];

@@ -125,7 +125,9 @@ export function importLines(report: ImportResult): string[] {
   lines.push(
     `${plural(report.updated.length, 'logged dive')} ${dry ? 'would get' : 'got'} a profile`,
   );
-  if (report.skipped) lines.push(`${report.skipped} already imported, skipped`);
+  const leftOut = (report.matches ?? []).filter((match) => match.choice === 'skip').length;
+  if (report.skipped > leftOut) lines.push(`${report.skipped - leftOut} already imported, skipped`);
+  if (leftOut) lines.push(`${leftOut} left out`);
   const sitesCreated = report.sites_created;
   const sitesMatched = report.sites_matched ?? 0;
   if (sitesCreated || sitesMatched)
