@@ -131,7 +131,8 @@
       height = view.height;
       top = view.offsetTop;
       const field = document.activeElement?.matches('input, textarea, select') ?? false;
-      keyboard = field && view.height < window.innerHeight - 100;
+      // Not innerHeight: Safari on an iPhone shrinks that together with the keyboard.
+      keyboard = field && view.height < document.documentElement.clientHeight - 100;
     };
     sync();
     view.addEventListener('resize', sync);
