@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { goto, refreshAll } from '$app/navigation';
+  import { afterNavigate, goto, refreshAll } from '$app/navigation';
   import { onMount } from 'svelte';
   import { adminJson } from '#lib/core/admin/client.js';
   import type { RepoStatus } from '#lib/core/dive/types.js';
@@ -9,6 +9,7 @@
   import { formatDate } from '#lib/core/dive/format.js';
   import { shortRef } from '#lib/core/dive/sharing.js';
   import type { Snippet } from 'svelte';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
   import CommonsStatus from '#lib/components/shell/CommonsStatus.svelte';
   import Popover from '#lib/components/ui/Popover.svelte';
 
@@ -121,11 +122,25 @@
   );
   const attention = $derived(!!repo && repo.state !== 'clean' && repo.state !== 'disabled');
 
-  async function logout() {
-    await adminJson('/auth/logout', 'POST');
-    await refreshAll();
-    await goto(urls.admin.login());
+  let signingOut = false;
+
+  /** To the login page first: a form with unsaved work may hold you back, still signed in. */
+  function logout() {
+    signingOut = true;
+    void goto(urls.admin.login()).catch(() => {});
   }
+
+  afterNavigate(async ({ to }) => {
+    if (!signingOut) return;
+    signingOut = false;
+    if (to?.url.pathname !== urls.admin.login()) return;
+    try {
+      await adminJson('/auth/logout', 'POST');
+    } catch {
+      toast.show({ kind: 'error', message: 'Could not sign out; you are still signed in.' });
+    }
+    await refreshAll();
+  });
 </script>
 
 <svelte:head>

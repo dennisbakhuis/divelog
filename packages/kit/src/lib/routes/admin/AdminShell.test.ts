@@ -3,7 +3,15 @@ import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 
 const location = vi.hoisted(() => ({ url: new URL('http://localhost/admin') }));
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), refreshAll: vi.fn() }));
+const navigation = vi.hoisted(() => ({
+  arrive: null as unknown as (nav: { to: { url: URL } }) => void,
+  goto: vi.fn(async () => {}),
+  refreshAll: vi.fn(async () => {}),
+}));
+vi.mock('$app/navigation', () => ({
+  ...navigation,
+  afterNavigate: (then: typeof navigation.arrive) => (navigation.arrive = then),
+}));
 vi.mock('$app/state', () => ({ page: location }));
 
 import AdminShell from './AdminShell.svelte';
@@ -54,6 +62,36 @@ describe('AdminShell navigation', () => {
     );
     expect(currentAt('/admin/divesite')).toEqual([]);
     expect(currentAt('/admin/login')).toEqual([]);
+  });
+});
+
+describe('AdminShell sign out', () => {
+  it('ends the session only once the page is really left', async () => {
+    const request = vi.fn(
+      async () => new Response(JSON.stringify(fakeRepoStatus()), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', request);
+    stubMedia(false);
+    const out = () =>
+      (request.mock.calls as unknown as [string][]).filter(([url]) => url.includes('/auth/logout'))
+        .length;
+    const target = document.createElement('div');
+    const app = mount(AdminShell, { target, props: { owner: 'owner@example.com', children } });
+    flushSync();
+    const signOut = () =>
+      [...target.querySelectorAll('button')]
+        .find((b) => b.textContent?.trim() === 'Sign out')!
+        .click();
+    signOut();
+    expect(navigation.goto).toHaveBeenCalledWith('/admin/login');
+    await Promise.resolve();
+    expect(out()).toBe(0);
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/dives') } });
+    expect(out()).toBe(0);
+    signOut();
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/login') } });
+    expect(out()).toBe(1);
+    unmount(app);
   });
 });
 
