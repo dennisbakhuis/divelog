@@ -115,21 +115,24 @@
 
   onMount(() => {
     if (reducedMotion() || !pathEl || !areaEl) return;
-    const length = pathEl.getTotalLength();
-    pathEl.style.strokeDasharray = `${length}`;
-    pathEl.style.strokeDashoffset = `${length}`;
-    areaEl.style.opacity = '0';
+    // Held here: the bindings are empty once the page is left, and the drawing may still run.
+    const line = pathEl;
+    const area = areaEl;
+    const length = line.getTotalLength();
+    line.style.strokeDasharray = `${length}`;
+    line.style.strokeDashoffset = `${length}`;
+    area.style.opacity = '0';
     void import('animejs').then(({ animate }) => {
-      animate(pathEl!, {
+      animate(line, {
         strokeDashoffset: [length, 0],
         duration: 1800,
         ease: 'inOutSine',
         onComplete: () => {
-          pathEl!.style.strokeDasharray = '';
-          pathEl!.style.strokeDashoffset = '';
+          line.style.strokeDasharray = '';
+          line.style.strokeDashoffset = '';
         },
       });
-      animate(areaEl!, { opacity: [0, 1], duration: 900, delay: 1200, ease: 'outQuad' });
+      animate(area, { opacity: [0, 1], duration: 900, delay: 1200, ease: 'outQuad' });
     });
   });
 </script>
