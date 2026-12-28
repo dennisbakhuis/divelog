@@ -45,7 +45,7 @@
       {/each}
     </ul>
   {/if}
-  <label>
+  <label class="name">
     <span>Find a station</span>
     <input
       type="search"
@@ -66,7 +66,7 @@
     flex: 1;
     display: flex;
   }
-  label {
+  .name {
     flex: 1 1 0;
     display: flex;
     flex-direction: column;
