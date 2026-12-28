@@ -127,7 +127,7 @@
   /** To the login page first: a form with unsaved work may hold you back, still signed in. */
   function logout() {
     signingOut = true;
-    void goto(urls.admin.login()).catch(() => {});
+    void goto(`${urls.admin.login()}?out`).catch(() => {});
   }
 
   afterNavigate(async ({ to }) => {

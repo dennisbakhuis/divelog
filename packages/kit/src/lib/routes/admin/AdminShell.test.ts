@@ -83,13 +83,13 @@ describe('AdminShell sign out', () => {
         .find((b) => b.textContent?.trim() === 'Sign out')!
         .click();
     signOut();
-    expect(navigation.goto).toHaveBeenCalledWith('/admin/login');
+    expect(navigation.goto).toHaveBeenCalledWith('/admin/login?out');
     await Promise.resolve();
     expect(out()).toBe(0);
     navigation.arrive({ to: { url: new URL('http://localhost/admin/dives') } });
     expect(out()).toBe(0);
     signOut();
-    navigation.arrive({ to: { url: new URL('http://localhost/admin/login') } });
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/login?out') } });
     expect(out()).toBe(1);
     unmount(app);
   });

@@ -69,6 +69,12 @@ describe('handleDivelog', () => {
     expect(await thrown(response)).toMatchObject({ status: 303, location: '/admin' });
   });
 
+  it('lets the owner stay on the login page to sign out', async () => {
+    const { response, resolve } = await run('/admin/login?out', { cookie: 's=1' });
+    await response;
+    expect(resolve).toHaveBeenCalled();
+  });
+
   it('keeps editor pages out of search engines and shared caches', async () => {
     const res = await (await run('/admin/sites', { cookie: 's=1' })).response;
     expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');

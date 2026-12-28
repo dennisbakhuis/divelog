@@ -48,7 +48,9 @@ export function handleDivelog(divelog: Divelog, options: HandleDivelogOptions = 
     if (isAdmin) {
       const isLogin = pathname.startsWith(login);
       if (!event.locals.owner && !isLogin) redirect(303, urls.admin.login(pathname));
-      if (event.locals.owner && isLogin) redirect(303, urls.admin.root());
+      // "Sign out" comes here first and ends the session once the page before it is left.
+      const leaving = event.url.searchParams.has('out');
+      if (event.locals.owner && isLogin && !leaving) redirect(303, urls.admin.root());
     }
 
     const response = await resolve(event);
