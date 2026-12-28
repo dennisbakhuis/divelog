@@ -63,6 +63,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Attachments', () => {
+  it('lets a phone choose photos from the library, and has the camera beside it', () => {
+    const { target, app } = render();
+    const inputs = [...target.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+    expect(inputs.map((i) => i.getAttribute('capture'))).toEqual([null, 'environment']);
+    unmount(app);
+  });
+
   it('starts a map private and a photo public', async () => {
     const { target, app } = render();
     const kind = target.querySelector('select')!;

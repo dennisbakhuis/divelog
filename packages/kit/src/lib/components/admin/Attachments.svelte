@@ -50,6 +50,12 @@
 
   const nameOf = (a: Attachment) => a.original_name || a.kind;
 
+  function choose(e: Event & { currentTarget: HTMLInputElement }) {
+    const { files } = e.currentTarget;
+    if (files?.length) void upload(files);
+    e.currentTarget.value = '';
+  }
+
   async function upload(files: FileList | File[]) {
     const list = Array.from(files);
     uploading = list.length;
@@ -167,14 +173,15 @@
         type="file"
         multiple
         accept={kind === 'photo' ? 'image/*' : undefined}
-        capture={kind === 'photo' ? 'environment' : undefined}
-        onchange={(e) => {
-          const f = e.currentTarget.files;
-          if (f?.length) void upload(f);
-          e.currentTarget.value = '';
-        }}
+        onchange={choose}
       />
     </label>
+    {#if kind === 'photo'}
+      <label class="file">
+        <span class="dl-btn dl-btn-ghost dl-btn-sm">Take a photo</span>
+        <input type="file" accept="image/*" capture="environment" onchange={choose} />
+      </label>
+    {/if}
     <span class="muted">
       or drop them here. Photos get resized variants and stripped EXIF; scans keep full size.
       {#if kind === 'map'}
