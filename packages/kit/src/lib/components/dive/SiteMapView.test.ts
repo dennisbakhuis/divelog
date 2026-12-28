@@ -479,3 +479,27 @@ describe('SiteMapView labels and opening view', () => {
     unmount(app);
   });
 });
+
+describe('a click that Safari moves to something close by', () => {
+  it('stays where the finger was', () => {
+    const onCanvasClick = vi.fn();
+    const onNodeClick = vi.fn();
+    const { target, destroy } = render(SiteMapView, {
+      map: free,
+      editable: true,
+      onCanvasClick,
+      onNodeClick,
+    });
+    const svg = target.querySelector('svg')!;
+    const near = target.querySelector('.node')!;
+    const touch = { pointerType: 'touch', clientX: 20, clientY: 30 };
+    pointer(svg, 'pointerdown', touch);
+    pointer(svg, 'pointerup', touch);
+    near.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 2, clientY: 3 }),
+    );
+    expect(onCanvasClick).toHaveBeenCalledExactlyOnceWith(20, 30);
+    expect(onNodeClick).not.toHaveBeenCalled();
+    destroy();
+  });
+});

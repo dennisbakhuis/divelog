@@ -960,7 +960,36 @@
     timer: ReturnType<typeof setTimeout>;
   } | null = null;
 
+  /** Where the last finger went down. */
+  let touched: { target: Element; x: number; y: number } | null = null;
+
+  /**
+   * Safari moves the click of a finger to something clickable close by, though the press landed
+   * beside it. The click goes back to where the finger was, or the tap would do nothing.
+   */
+  function clickWhereTouched(e: MouseEvent) {
+    const down = touched;
+    touched = null;
+    if (!down || e.target === down.target) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const target = down.target.isConnected ? down.target : svg;
+    target?.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: down.x,
+        clientY: down.y,
+        shiftKey: e.shiftKey,
+      }),
+    );
+  }
+
   function pressStart(e: PointerEvent) {
+    touched =
+      editable && e.pointerType === 'touch'
+        ? { target: e.target as Element, x: e.clientX, y: e.clientY }
+        : null;
     const already = press !== null || Object.keys(pointers).length > 0;
     pressCancel();
     if (already || !editable || !onLongPress || e.pointerType === 'mouse') return;
@@ -1541,6 +1570,7 @@
     aria-label={title}
     tabindex="0"
     onclick={canvasClick}
+    onclickcapture={clickWhereTouched}
     ondblclick={viewDoubleClick}
     onwheel={onWheel}
     onpointerdowncapture={pressStart}
