@@ -81,12 +81,22 @@ export function adminApi(...segments: (string | number)[]): string {
   return ['', 'admin', ...segments].join('/');
 }
 
-export async function adminJson<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+/** How long a save may stay without an answer: Safari itself waits minutes. */
+export const SAVE_TIMEOUT_MS = 30_000;
+
+/** `timeout` (ms) gives up on a server that does not answer, with a `TimeoutError`. */
+export async function adminJson<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  timeout?: number,
+): Promise<T> {
   const response = await fetch(`${apiBase}${path}`, {
     method,
     headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
+    signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout),
   });
   return handle<T>(response);
 }

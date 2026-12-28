@@ -5,7 +5,13 @@
   import { beforeNavigate, goto, refreshAll } from '$app/navigation';
   import { resumeNavigation } from '#lib/components/dive/follow.js';
   import { page } from '$app/state';
-  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import {
+    adminApi,
+    adminJson,
+    adminUpload,
+    AdminApiError,
+    SAVE_TIMEOUT_MS,
+  } from '#lib/core/admin/client.js';
   import {
     TEMPLATE_GROUPS,
     TEMPLATE_FIELDS,
@@ -681,6 +687,7 @@
           adminApi('dives', dive.number),
           'PUT',
           savePayload(form, computerText, dive, openedNotes),
+          SAVE_TIMEOUT_MS,
         );
         number = Number(form.number);
       } else {
@@ -688,6 +695,7 @@
           adminApi('dives'),
           'POST',
           savePayload(form, computerText, null),
+          SAVE_TIMEOUT_MS,
         );
         number = created.number;
       }
@@ -727,7 +735,10 @@
         error = 'The server did not accept some fields.';
         await showErrors(err.fieldErrors);
       } else {
-        error = err instanceof AdminApiError ? err.message : 'Save failed';
+        error =
+          err instanceof AdminApiError
+            ? err.message
+            : 'No connection. Your changes are kept in this browser; try again later.';
         announce(`Save failed: ${error}`, { assertive: true });
       }
       return false;

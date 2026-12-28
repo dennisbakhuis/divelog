@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { afterNavigate, goto, refreshAll } from '$app/navigation';
-  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import {
+    adminJson,
+    adminUpload,
+    AdminApiError,
+    SAVE_TIMEOUT_MS,
+  } from '#lib/core/admin/client.js';
   import {
     clearMapDraft,
     readMapDraft,
@@ -326,16 +331,19 @@
           `/admin/sites/${encodeURIComponent(site.id)}/maps`,
           'POST',
           { data: sent, note: sentNote.trim() || 'Created' },
+          SAVE_TIMEOUT_MS,
         );
         openId = created.id;
         lastSaved = created;
         if (!covered()) toast.show({ kind: 'success', message: 'Map saved' });
       } else {
         const before = openMap?.revision;
-        const saved = await adminJson<SiteMapOut>(`/admin/maps/${openId}`, 'PUT', {
-          data: sent,
-          note: sentNote.trim(),
-        });
+        const saved = await adminJson<SiteMapOut>(
+          `/admin/maps/${openId}`,
+          'PUT',
+          { data: sent, note: sentNote.trim() },
+          SAVE_TIMEOUT_MS,
+        );
         if (!covered())
           toast.show({
             kind: 'success',

@@ -32,6 +32,19 @@ describe('admin client', () => {
     expect(init.body).toBe('{"number":1}');
   });
 
+  it('gives up on a server that does not answer, only when asked to', async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(adminJson('/x', 'PUT', {}, 5)).rejects.toMatchObject({ name: 'TimeoutError' });
+    void adminJson('/x', 'PUT', {});
+    expect(fetchMock.mock.calls[1]![1].signal).toBeUndefined();
+  });
+
   it('handles 204 and string errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
     expect(await adminJson('/x', 'DELETE')).toBeUndefined();
