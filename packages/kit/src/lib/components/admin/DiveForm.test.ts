@@ -197,7 +197,7 @@ function memoryStorage(): Storage {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('sessionStorage', memoryStorage());
+  vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('localStorage', memoryStorage());
   vi.mocked(goto).mockClear();
 });
@@ -545,7 +545,7 @@ describe('DiveForm on a new dive', () => {
   it('restores an unsaved backup with a notice, and can discard it', async () => {
     fakeFetch();
     const backup = { ...emptyDiveInput(8), title: 'Half typed', max_depth_m: 12 };
-    sessionStorage.setItem(backupKey(null), serializeBackup(backup, ''));
+    localStorage.setItem(backupKey(null), serializeBackup(backup, ''));
     const { target, app } = render({ dive: null });
     await settle();
     expect(control(target, 'Title')!.value).toBe('Half typed');
@@ -553,7 +553,7 @@ describe('DiveForm on a new dive', () => {
     button(target, 'Discard them').click();
     flushSync();
     expect(control(target, 'Title')!.value).toBe('');
-    expect(sessionStorage.getItem(backupKey(null))).toBeNull();
+    expect(localStorage.getItem(backupKey(null))).toBeNull();
     unmount(app);
   });
 });
@@ -658,7 +658,7 @@ describe('DiveForm derivations', () => {
       water_temp_c: 18,
       surface_interval: '0:30',
     };
-    sessionStorage.setItem(backupKey(null), serializeBackup(backup, ''));
+    localStorage.setItem(backupKey(null), serializeBackup(backup, ''));
     const { target, app } = render({
       dive: null,
       sites: [tortuga()],
@@ -787,8 +787,8 @@ describe('DiveForm save flow', () => {
     upload.resolve(new Response('{}', { status: 200 }));
     await settle();
     expect(goto).toHaveBeenCalledWith('/admin/dives/8', { refreshAll: true });
-    expect(sessionStorage.getItem(backupKey(null))).toBeNull();
-    expect(JSON.parse(sessionStorage.getItem(backupKey(8))!).form.title).toBe(
+    expect(localStorage.getItem(backupKey(null))).toBeNull();
+    expect(JSON.parse(localStorage.getItem(backupKey(8))!).form.title).toBe(
       'Typed while uploading',
     );
     unmount(app);
@@ -895,16 +895,16 @@ describe('DiveForm save flow', () => {
     fakeFetch();
     const { target, app } = render({ dive: fakeDiveAdmin() });
     type(control(target, 'Title')!, 'Before the lock screen');
-    expect(sessionStorage.getItem(backupKey(7))).toBeNull();
+    expect(localStorage.getItem(backupKey(7))).toBeNull();
     const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(JSON.parse(sessionStorage.getItem(backupKey(7))!).form.title).toBe(
+    expect(JSON.parse(localStorage.getItem(backupKey(7))!).form.title).toBe(
       'Before the lock screen',
     );
     state.mockRestore();
     type(control(target, 'Title')!, 'Before leaving');
     window.dispatchEvent(new Event('pagehide'));
-    expect(JSON.parse(sessionStorage.getItem(backupKey(7))!).form.title).toBe('Before leaving');
+    expect(JSON.parse(localStorage.getItem(backupKey(7))!).form.title).toBe('Before leaving');
     unmount(app);
   });
 });

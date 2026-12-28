@@ -747,7 +747,10 @@ export function validateEssentials(form: DiveInput): Record<string, string> {
   return errors;
 }
 
-/** A form saved in `sessionStorage` while it has unsaved changes. */
+/**
+ * A form saved in `localStorage` while it has unsaved changes: a closed tab, or a sign-in link
+ * that opens in another one, does not lose it.
+ */
 export type DiveBackup = { v: 1; savedAt: string; form: DiveInput; computerText: string };
 
 /** The storage key of the backup of dive `number`, or of the new-dive form. */
@@ -783,15 +786,18 @@ export function parseBackup(raw: string | null | undefined): DiveBackup | null {
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type MaybeStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined;
 
-function session(): MaybeStorage {
+function browserStorage(): MaybeStorage {
   try {
-    return globalThis.sessionStorage;
+    return globalThis.localStorage;
   } catch {
     return undefined;
   }
 }
 
-export function readBackup(key: string, storage: MaybeStorage = session()): DiveBackup | null {
+export function readBackup(
+  key: string,
+  storage: MaybeStorage = browserStorage(),
+): DiveBackup | null {
   try {
     return parseBackup(storage?.getItem(key));
   } catch {
@@ -803,7 +809,7 @@ export function writeBackup(
   key: string,
   form: DiveInput,
   computerText: string,
-  storage: MaybeStorage = session(),
+  storage: MaybeStorage = browserStorage(),
 ): void {
   try {
     storage?.setItem(key, serializeBackup(form, computerText));
@@ -812,7 +818,7 @@ export function writeBackup(
   }
 }
 
-export function clearBackup(key: string, storage: MaybeStorage = session()): void {
+export function clearBackup(key: string, storage: MaybeStorage = browserStorage()): void {
   try {
     storage?.removeItem(key);
   } catch {

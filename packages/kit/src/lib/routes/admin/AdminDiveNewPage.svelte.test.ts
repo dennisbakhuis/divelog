@@ -78,7 +78,7 @@ async function settle() {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('sessionStorage', memoryStorage());
+  vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal(
     'fetch',
@@ -151,7 +151,7 @@ describe('AdminDiveNewPage', () => {
 
   it('discards a restored backup to a clean form with the current number', async () => {
     const backup = { ...emptyDiveInput(8), date: '2026-02-08', title: 'Half typed' };
-    sessionStorage.setItem(backupKey(null), serializeBackup(backup, ''));
+    localStorage.setItem(backupKey(null), serializeBackup(backup, ''));
     const { target, app, props } = render(8);
     await settle();
     expect(field(target, 'title').value).toBe('Half typed');
