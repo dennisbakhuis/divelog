@@ -39,6 +39,7 @@
     onChange,
     unsaved = false,
     saving = false,
+    failure = '',
     onSave,
   }: {
     /** The site's drawn maps. */
@@ -48,6 +49,8 @@
     /** Whether the dive has changes that are not saved. */
     unsaved?: boolean;
     saving?: boolean;
+    /** Why the last save failed, when nothing on the form can be done about it. */
+    failure?: string;
     /** Save the dive from the full-screen drawing; false when it could not. */
     onSave?: () => Promise<boolean>;
   } = $props();
@@ -347,6 +350,8 @@
   async function finish() {
     if (!onSave) expanded = false;
     else if (!(await onSave())) {
+      await tick();
+      if (failure) return;
       expanded = false;
       // The page is back where it was; the field that is wrong may be elsewhere.
       await tick();
@@ -643,6 +648,7 @@
   open={expanded}
   label="Route on the map"
   status={saving ? 'Saving…' : unsaved ? 'Not saved yet' : 'Saved'}
+  message={failure}
   tools={frameTools}
   {tool}
   ontool={setTool}

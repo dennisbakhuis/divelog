@@ -120,6 +120,11 @@
       : (drawn[0]?.id ?? null),
   );
 
+  /** The map chosen as first stays on top of the list, whatever the order. */
+  const lowestMovable = $derived(
+    site.default_map && site.default_map === `drawn:${drawn[0]?.id}` ? 1 : 0,
+  );
+
   /** A line or area still being drawn in the editor. */
   let shape = $state.raw<UnfinishedShape | null>(null);
   let editor = $state<ReturnType<typeof SiteMapEditor>>();
@@ -580,7 +585,7 @@
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 onclick={() => move(i, -1)}
-                disabled={i === 0}
+                disabled={i <= lowestMovable}
                 aria-label="Move {title} up"
               >
                 ↑
@@ -589,7 +594,7 @@
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
                 onclick={() => move(i, 1)}
-                disabled={i === drawn.length - 1}
+                disabled={i < lowestMovable || i === drawn.length - 1}
                 aria-label="Move {title} down"
               >
                 ↓

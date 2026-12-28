@@ -149,6 +149,8 @@
   let saved = $state(formSnapshot(initial, initial.computer.join(', ')));
   let busy = $state(false);
   let error = $state('');
+  /** The part of `error` that is not about a field: the drawing shows it too. */
+  let failure = $state('');
   let fieldErrors = $state<Record<string, string>>({});
   let savedAt = $state<Date | null>(null);
   let restoredAt = $state<string | null>(null);
@@ -676,6 +678,7 @@
 
   async function persist(after: After = 'stay'): Promise<boolean> {
     unplaced = [];
+    failure = '';
     if (form.tanks.some(isBlankTank)) form.tanks = form.tanks.filter((t) => !isBlankTank(t));
     const missing = validateEssentials(form);
     if (Object.keys(missing).length) {
@@ -745,10 +748,13 @@
         if (!(err instanceof AdminApiError)) unanswered = !dive;
         error =
           err instanceof AdminApiError
-            ? unanswered && err.status === 409
-              ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
-              : err.message
+            ? err.status === 401
+              ? 'You are signed out. Your changes are kept in this browser: sign in and open this page again.'
+              : unanswered && err.status === 409
+                ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
+                : err.message
             : 'No connection. Your changes are kept in this browser; try again later.';
+        failure = error;
         announce(`Save failed: ${error}`, { assertive: true });
       }
       return false;
@@ -1742,6 +1748,7 @@
             onChange={(a) => (form.map_annotation = a)}
             unsaved={dirty}
             saving={busy}
+            {failure}
             onSave={dive ? () => persist() : undefined}
           />
         {/if}

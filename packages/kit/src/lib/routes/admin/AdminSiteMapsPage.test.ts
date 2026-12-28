@@ -267,12 +267,25 @@ describe('AdminSiteMapsPage list', () => {
 
   it('labels the reorder buttons and disables the ends', async () => {
     const calls = fakeFetch({ 'PUT /api/v1/admin/sites/nld-example/maps/order': () => [200, {}] });
-    const { button, destroy } = mountPage(site());
+    const { button, destroy } = mountPage(
+      fakeSite({ maps: [drawnRef(first), drawnRef(second)], default_map: null }),
+    );
     expect(button('Move Shore up')!.disabled).toBe(true);
     expect(button('Move Wreck down')!.disabled).toBe(true);
     button('Move Shore down')!.click();
     await settle();
     expect(calls[0].body).toEqual(['m2', 'm1']);
+    destroy();
+  });
+
+  it('offers no arrow that would pass the map chosen as first', () => {
+    const third = fakeMap({ id: 'm3', title: 'Reef' });
+    const maps = [drawnRef(first), drawnRef(second), drawnRef(third)];
+    const { button, destroy } = mountPage(fakeSite({ maps, default_map: 'drawn:m1' }));
+    const off = ['Shore up', 'Shore down', 'Wreck up', 'Wreck down', 'Reef up', 'Reef down'].filter(
+      (name) => button(`Move ${name}`)!.disabled,
+    );
+    expect(off).toEqual(['Shore up', 'Shore down', 'Wreck up', 'Reef down']);
     destroy();
   });
 

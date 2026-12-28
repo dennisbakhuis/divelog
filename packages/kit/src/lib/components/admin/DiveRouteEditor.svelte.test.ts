@@ -47,8 +47,8 @@ function stubMedia({ narrow = false, coarse = false } = {}) {
   );
 }
 
-function editor(maps: SiteMapOut[], initial: DiveMapAnnotation | null = null) {
-  const state = $state({ value: initial });
+function editor(maps: SiteMapOut[], initial: DiveMapAnnotation | null = null, failing = '') {
+  const state = $state({ value: initial, failure: '' });
   const onChange = vi.fn((a: DiveMapAnnotation | null) => (state.value = a));
   const target = document.createElement('div');
   document.body.append(target);
@@ -60,6 +60,16 @@ function editor(maps: SiteMapOut[], initial: DiveMapAnnotation | null = null) {
         return state.value;
       },
       onChange,
+      get failure() {
+        return state.failure;
+      },
+      unsaved: true,
+      onSave: failing
+        ? () => {
+            state.failure = failing;
+            return Promise.resolve(false);
+          }
+        : undefined,
     },
   });
   flushSync();
@@ -384,6 +394,20 @@ describe('DiveRouteEditor full screen', () => {
     expect(dialog.hasAttribute('open')).toBe(false);
     expect(ed.current()?.path).toHaveLength(2);
     expect(ed.target.querySelectorAll('.route-editor .track-leg')).toHaveLength(1);
+    ed.destroy();
+  });
+
+  it('stays open and says why when the server did not take the save', async () => {
+    const ed = editor([lake], null, 'You are signed out.');
+    ed.button('Expand').click();
+    flushSync();
+    const dialog = ed.target.querySelector('dialog')!;
+    tap(svgOf(dialog), 10, 10);
+    ed.button('Save').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(dialog.hasAttribute('open')).toBe(true);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('You are signed out.');
     ed.destroy();
   });
 
