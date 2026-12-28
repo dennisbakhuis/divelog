@@ -5,9 +5,11 @@ import { render } from '../ui/__fixtures__/test-utils.js';
 
 const part = (html: string) => createRawSnippet(() => ({ render: () => html }));
 
-function frame() {
+function frame(state = { open: true }) {
   return render(EditorFrame, {
-    open: true,
+    get open() {
+      return state.open;
+    },
     label: 'Map editor',
     closeLabel: 'Close the drawing',
     saveLabel: 'Save',
@@ -63,6 +65,23 @@ describe('EditorFrame with the keyboard of an iPhone', () => {
     const { classList, destroy } = keyboard(283, 60);
     expect(classList.contains('only-field')).toBe(true);
     destroy();
+  });
+
+  it('leaves the list that opened it ready to be tapped again', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    const list = document.createElement('select');
+    document.body.append(list);
+    const state = $state({ open: true });
+    const { destroy } = frame(state);
+    list.focus();
+    state.open = false;
+    flushSync();
+    expect(document.activeElement).toBe(document.body);
+    destroy();
+    list.remove();
   });
 
   it('holds the page behind in place while it is open', () => {

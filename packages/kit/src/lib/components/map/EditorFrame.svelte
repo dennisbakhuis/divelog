@@ -108,8 +108,15 @@
         else el.setAttribute('open', '');
         // The drawing first: a button in focus looks like a choice already made.
         drawing?.focus({ preventScroll: true });
-      } else if (typeof el.close === 'function') el.close();
-      else el.removeAttribute('open');
+      } else {
+        if (typeof el.close === 'function') el.close();
+        else el.removeAttribute('open');
+        // The list that opened the drawing gets the focus back, and an iPhone opens no list that
+        // has it already.
+        const back = document.activeElement;
+        if (back instanceof HTMLSelectElement && window.matchMedia?.('(pointer: coarse)').matches)
+          back.blur();
+      }
     });
   });
 

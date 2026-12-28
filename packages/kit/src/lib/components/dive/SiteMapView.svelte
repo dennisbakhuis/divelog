@@ -248,15 +248,27 @@
       user = opening ? fitView(box, opening) : IDENTITY;
     });
   });
-  // The frame got lower: what is selected stays in sight.
+  // The frame got lower: what is selected stays in sight. With the height back, so is the view.
+  let nudged: { from: View; to: View; height: number } | null = null;
   $effect(() => {
     if (!steady || clientHeight <= 0) return;
     untrack(() => {
+      // Nearly: the hint under the map may be a line longer than before.
+      if (nudged && clientHeight >= nudged.height - 40) {
+        if (user === nudged.to) user = nudged.from;
+        nudged = null;
+      }
+      const before = user;
+      const height = shownHeight;
+      shownHeight = clientHeight;
       const id = selection?.node;
       const at = id
         ? map.nodes.find((n) => n.id === id)
         : pins.find((p) => p.id === selection?.pin);
       if (at && held) show(at);
+      if (user !== before && height > clientHeight)
+        nudged =
+          nudged?.to === before ? { ...nudged, to: user } : { from: before, to: user, height };
     });
   });
   const width = $derived(box.maxX - box.minX);
@@ -303,7 +315,8 @@
   // The opening view, framing the dive zone; reset returns here.
   const home = $derived(zone ? fitView(box, zone, 8) : IDENTITY);
   // The reader's own pan, zoom and rotation on top of the opening view.
-  let user = $state<View>(IDENTITY);
+  let user = $state.raw<View>(IDENTITY);
+  let shownHeight = 0;
   const view = $derived(multiply(user, home));
   function setView(next: View) {
     user = multiply(next, invert(home));
@@ -439,6 +452,11 @@
   /** The part of the map in view, in map units. */
   export function visibleBounds() {
     return visible;
+  }
+
+  /** Zoom by `factor` with a place of the map staying where it is on the screen. */
+  export function zoomAround(at: MapPoint, factor: number) {
+    setView(zoomAt(view, applyView(view, at), factor, leastZoom));
   }
 
   /** Bring a place of the map to the middle, with `span` metres across. */
@@ -1391,7 +1409,9 @@
       const r = glyphRadius(node);
       const id = `n:${node.id}`;
       obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
-      const off = routed && !nodeOnRoute(node.id) ? 0.5 : 0;
+      // What is being edited is always readable, however crowded the map is.
+      const chosen = editable && selection?.node === node.id;
+      const off = chosen ? -10 : routed && !nodeOnRoute(node.id) ? 0.5 : 0;
       const depth = depthLabel(node.depth);
       if (node.label) {
         const priority =
@@ -1402,7 +1422,7 @@
               : PRIORITY.feature) + off;
         const w = textWidth(node.label, NAME);
         candidates.push({ id, priority, options: around(at, w, lineH(NAME), r + 3) });
-        if (depth && soundings) {
+        if (depth && (soundings || chosen)) {
           const dw = textWidth(depth, SOUNDING);
           candidates.push({
             id: `d:${node.id}`,
@@ -2417,7 +2437,8 @@
   }
   .line .hit {
     fill: none;
-    stroke: transparent;
+    stroke: none;
+    pointer-events: stroke;
     stroke-width: 14px;
     vector-effect: non-scaling-stroke;
   }
@@ -2647,8 +2668,10 @@
       fill: var(--dl-color-accent2-ink);
     }
   }
+  /* No colour at all: Safari sometimes paints a transparent line as a pale band. */
   .edge .hit {
-    stroke: transparent;
+    stroke: none;
+    pointer-events: stroke;
     stroke-width: 14px;
     vector-effect: non-scaling-stroke;
   }

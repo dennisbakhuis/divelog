@@ -431,14 +431,14 @@ describe('DiveRouteEditor full screen', () => {
     flushSync();
     const preview = svgOf(ed.target.querySelector('.route-editor')!);
     expect(preview.getAttribute('role')).toBe('img');
-    expect(ed.button('Draw on the map')).toBeTruthy();
+    expect(ed.button('on the map')).toBeTruthy();
     ed.destroy();
   });
 
   it('closes an open note with the next tap, whatever the tool, and adds nothing', () => {
     stubMedia({ narrow: true, coarse: true });
     const ed = editor([lake]);
-    ed.button('Draw on the map').click();
+    ed.button('on the map').click();
     flushSync();
     const dialog = ed.target.querySelector('dialog')!;
     tap(svgOf(dialog), 5, 5);
@@ -478,7 +478,7 @@ describe('DiveRouteEditor on a large cave map', () => {
       style: 'line' as const,
     }));
     const ed = editor([fakeMap({ nodes, edges })], emptyAnnotation(fakeMap({ nodes, edges })));
-    ed.button('Draw on the map').click();
+    ed.button('on the map').click();
     flushSync();
     const field = ed.target.querySelector<HTMLInputElement>('input[type="search"]')!;
     field.value = 'break';

@@ -148,6 +148,8 @@
   /** A station looked up by name, ringed until the route begins. */
   let sought = $state<string | null>(null);
   const hasRoute = $derived(!!value && (value.route.length > 0 || value.path.length > 0));
+  /** Something of this dive is on the map. */
+  const drawn = $derived(hasRoute || !!value?.pins.length);
   const canTurnHere = $derived.by(() => {
     if (!value) return false;
     if (free) return value.path.length > 0 && value.turn_at !== value.path.length - 1;
@@ -387,7 +389,7 @@
       pins={value.pins}
       selection={selectedPin
         ? { pin: selectedPin }
-        : { node: (hasRoute ? end : sought) ?? undefined }}
+        : { node: (!hasRoute ? sought : end === value.turn ? null : end) ?? undefined }}
       bind:this={view}
       onEdgeClick={edgeTarget ? onEdgeClick : undefined}
       onNodeClick={nodeTarget ? onNodeClick : undefined}
@@ -535,11 +537,13 @@
         onclick={() => (expanded = true)}
       >
         <Icon name="expand" />
-        {narrow ? 'Draw on the map' : 'Expand'}
+        {!narrow ? 'Expand' : drawn ? 'Edit on the map' : 'Draw on the map'}
       </button>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => choose('')}>
-        Remove route
-      </button>
+      {#if drawn}
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => choose('')}>
+          Remove route
+        </button>
+      {/if}
     {/if}
   </div>
 
@@ -558,7 +562,7 @@
         />
         <p class="hint">
           {hasRoute ? `${annotationSummary(map, value) || 'Route drawn'}.` : 'No route drawn yet.'}
-          Open the map full screen to draw the way you swam.
+          {drawn ? '' : 'Tap "Draw on the map" to draw the way you swam.'}
         </p>
       {:else}
         {@render editorMap(false)}
@@ -591,8 +595,10 @@
       Tap the {free ? 'point of the track' : 'station'} where you turned.
     {:else if free}
       {points
-        ? `${points} ${points === 1 ? 'point' : 'points'}, ${Math.round(pathLength(value.path))} m. Tap where you swam next.`
+        ? `${points} ${points === 1 ? 'point' : 'points'}, ${Math.round(pathLength(value.path))} m. ${value.turn_at === points - 1 ? 'You turned here. ' : ''}Tap where you swam next.`
         : 'Tap along the way you swam, starting at the entry.'}
+    {:else if value.route.length && value.turn === end}
+      You turned here. To swim back, tap where you got out; to go on, tap the next station.
     {:else if value.route.length}
       Ends at {endName}. Tap the next station you reached; to swim back, tap where you got out.
     {:else}
@@ -667,7 +673,13 @@
 <EditorFrame
   open={expanded}
   label="Route on the map"
-  status={saving ? 'Saving…' : unsaved ? 'Not saved yet' : 'Saved'}
+  status={saving
+    ? 'Saving…'
+    : unsaved
+      ? 'Not saved yet'
+      : drawn
+        ? 'Dive saved'
+        : 'Nothing drawn yet'}
   message={failure}
   {signIn}
   tools={frameTools}

@@ -425,10 +425,10 @@
     measure = null;
   }
 
-  /** What a station is called on the screen: its name, else what it is. */
-  function nameOf(n: MapNode): string {
-    return n.label || (NODE_TYPES.find((t) => t.type === n.type)?.label ?? 'The point');
-  }
+  /** What the ring is around, for a point that can be named. */
+  const ringed = $derived(
+    node ? node.label || (node.type === 'entry' ? 'The entry' : 'The last one') : '',
+  );
 
   let depthField = $state<HTMLInputElement>();
   let typingDepth = false;
@@ -728,14 +728,17 @@
 
   function applyMeasure() {
     if (!map.underlay || !measure || measure.length < 2) return;
-    const next = rescaleUnderlay(map.underlay, measure[0], measure[1], measuredMetres);
+    const metres = measuredMetres;
+    const next = rescaleUnderlay(map.underlay, measure[0], measure[1], metres);
     if (!next) return;
+    const [first, second] = measure;
+    const drawn = Math.hypot(second.x - first.x, second.y - first.y);
     commit({ ...map, underlay: next });
     measure = null;
     measureDistance = '';
-    // To scale the picture may be many times larger: bring all of it back in view.
+    // To scale the picture may be many times larger: on the screen it stays as it was placed.
     flushSync();
-    view?.resetView();
+    view?.zoomAround(first, drawn / metres);
   }
 
   async function traceLocator() {
@@ -1854,7 +1857,8 @@
       ? `From ${node.label || node.id}: type distance and bearing, then Add.`
       : 'Tap the station to measure from.'}
   {:else if tool === 'object' && node}
-    Placed. Give it a name, or tap where the next one is.
+    {node.label ? `${node.label} is on the map. Tap` : 'Placed. Give it a name, or tap'} where the next
+    one is.
   {:else if tool === 'object'}
     Tap where the {OBJECT_KINDS.find((o) => o.kind === objectKind)?.label.toLowerCase()} is.
   {:else if tool === 'connect'}
@@ -1865,8 +1869,8 @@
     {#if !map.nodes.some((n) => !isObjectNode(n))}
       Tap where the {map.kind === 'sitemap' ? 'entry' : 'entrance'} is.
     {:else if map.kind === 'sitemap'}
-      {node ? `${nameOf(node)} is ringed. ` : ''}Tap where the next point is, or tap a point to
-      change it.
+      {ringed ? `${ringed} is ringed. ` : ''}Tap where the next point is, or tap a point to change
+      it.
     {:else if node && !isObjectNode(node)}
       Tap the next point after {node.label || 'the ringed one'}. To branch, tap another station
       first.
@@ -1880,7 +1884,7 @@
   {:else if isEmpty(map)}
     Nothing here yet. Pick a tool below to begin.
   {:else}
-    Tap something to change it.
+    Tap something to change or move it.
   {/if}
 {/snippet}
 
