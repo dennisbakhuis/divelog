@@ -863,4 +863,17 @@
       min-height: 44px;
     }
   }
+  @media (pointer: coarse) {
+    .row-actions .dl-btn {
+      min-width: var(--dl-tap-min, 44px);
+      min-height: var(--dl-tap-min, 44px);
+    }
+    .first {
+      min-height: var(--dl-tap-min, 44px);
+    }
+    .first input {
+      width: 22px;
+      height: 22px;
+    }
+  }
 </style>
