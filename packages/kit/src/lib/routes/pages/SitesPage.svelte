@@ -66,12 +66,14 @@
   function sync(delay = 0) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
-      const query = sitesFilterToParams(filter, new URLSearchParams(page.url.search)).toString();
+      // `page.url` stays behind after a shallow `goto`; the address bar does not.
+      const { pathname, search: current, hash } = window.location;
+      const query = sitesFilterToParams(filter, new URLSearchParams(current)).toString();
       const search = query ? `?${query}` : '';
 
       // a shallow `goto` would abort a navigation that is under way
-      if (search !== page.url.search && !navigating.to)
-        goto(`${page.url.pathname}${search}${page.url.hash}`, {
+      if (search !== current && !navigating.to)
+        goto(`${pathname}${search}${hash}`, {
           shallow: true,
           replace: true,
           state: page.state,
