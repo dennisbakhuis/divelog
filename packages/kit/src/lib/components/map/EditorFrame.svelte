@@ -128,7 +128,8 @@
     const view = window.visualViewport;
     if (!view) return;
     const sync = () => {
-      height = view.height;
+      // Below nothing when Safari's own bars meet the keyboard.
+      height = Math.max(view.height, 1);
       top = view.offsetTop;
       const field = document.activeElement?.matches('input, textarea, select') ?? false;
       // Not innerHeight: Safari on an iPhone shrinks that together with the keyboard.
@@ -469,6 +470,23 @@
       grid-template:
         'bar' auto
         'strip' minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    /* 41 px on an iPhone 15 Pro: all of it for what is being typed. */
+    .map-frame.only-field[open] {
+      grid-template: 'strip' minmax(0, 1fr) / minmax(0, 1fr);
+      padding-block: 0;
+    }
+    .only-field .strip {
+      min-height: 0;
+      padding-block: 0;
+      align-items: stretch;
+    }
+    .only-field .strip :global(:is(button, label:not(:focus-within))) {
+      display: none;
+    }
+    .only-field .strip :global(input) {
+      min-height: 0;
+      height: 100%;
     }
   }
 </style>
