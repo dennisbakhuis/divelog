@@ -67,10 +67,24 @@
     return [{ key: 'all', label: '', count: dives.length, dives: visible, trips: [] }];
   });
 
-  /** The row link's name: short and unique, e.g. "Dive #650, Cenote Nohoch Nah Chich, 8 Feb 2026". */
+  /** The words of the row link: the title or the site, and the section where there is one. */
+  function rowName(dive: DiveListItem): string {
+    if (hideSite) return dive.title || dive.section || formatDate(dive.date);
+    const parts =
+      dive.title && dive.section
+        ? [dive.section, dive.title]
+        : [dive.title || dive.site?.name || 'Untitled dive', dive.section];
+    return parts.filter(Boolean).join(' · ');
+  }
+
+  /**
+   * The row link's name: short and unique, with the words that are seen in it (who speaks to
+   * the page says those), e.g. "Dive #650, Cenote Nohoch Nah Chich, 8 Feb 2026".
+   */
   function rowLabel(dive: DiveListItem): string {
-    const name = dive.title || dive.site?.name || dive.section || 'Untitled dive';
-    return `Dive #${dive.number}, ${name}, ${formatDate(dive.date)}`;
+    const date = formatDate(dive.date);
+    const name = rowName(dive);
+    return [`Dive #${dive.number}`, name, name === date ? '' : date].filter(Boolean).join(', ');
   }
 
   const SPARK_W = 96;
