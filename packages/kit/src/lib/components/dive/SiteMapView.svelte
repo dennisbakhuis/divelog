@@ -1792,7 +1792,9 @@
               ]}
               data-hit="edge"
               data-id="{edge.from}|{edge.to}"
-              aria-label={editable ? `line from ${edge.from} to ${edge.to}` : undefined}
+              aria-label={editable
+                ? `line from ${edge.from} to ${edge.to}, ${distanceText(edge)}`
+                : undefined}
               role={editable ? 'button' : undefined}
               tabindex={editable ? 0 : undefined}
               onclick={(e) => {
