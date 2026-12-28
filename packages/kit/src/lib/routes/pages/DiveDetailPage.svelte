@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagLabel } from '#lib/components/dive/tag-label.js';
   import type { PublicDataFor } from '../public';
   import {
     flagEmoji,
@@ -306,7 +307,7 @@
     {#if dive.tags.length || showTypesRaw}
       <p class="tags">
         {#each dive.tags as tag (tag)}<a class="dl-tag" data-tag={tag} href={urls.filter({ tag })}>
-            {tag}
+            {tagLabel(tag)}
           </a>{/each}
         {#if showTypesRaw}<span class="raw" title="As ticked in the paper log">
             <span class="dl-visually-hidden">As ticked in the paper log:</span>
