@@ -403,6 +403,8 @@
   .keyboard .hint {
     display: none;
   }
+  /* They would cover a third of the drawing that is left; they are back with the keyboard gone. */
+  .keyboard :global(.view-controls),
   .tight .drawing,
   .only-field .bar {
     display: none;
