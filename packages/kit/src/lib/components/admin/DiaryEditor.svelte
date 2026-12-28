@@ -177,7 +177,7 @@
 <style>
   .helpers {
     position: sticky;
-    top: 0;
+    top: var(--dl-admin-bar-h, 0px);
     z-index: 1;
     display: grid;
     gap: 6px;

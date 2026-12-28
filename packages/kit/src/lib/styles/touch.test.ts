@@ -85,6 +85,12 @@ describe('phone styles', () => {
     expect(container).toMatch(/bottom:\s*auto/);
   });
 
+  it('keeps the helpers of the diary under the admin bar, not behind it', () => {
+    const helpers = rule(read('components/admin/DiaryEditor.svelte'), '  .helpers');
+    expect(helpers).toMatch(/position:\s*sticky/);
+    expect(helpers).toMatch(/top:\s*var\(--dl-admin-bar-h, 0px\)/);
+  });
+
   it('wraps the admin sections instead of clipping them, with 44 px links on touch', () => {
     const src = read('routes/admin/AdminShell.svelte');
     const narrow = mediaBlocks(src, '(max-width: 1199.98px)');
