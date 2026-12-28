@@ -431,6 +431,22 @@ describe('Combobox', () => {
       destroy();
     });
 
+    it('ends the list above the keyboard where Safari counts boxes from the visible part', () => {
+      const viewport = Object.assign(new EventTarget(), { height: 390, offsetTop: 145 });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+      const { target, destroy } = render(ComboboxProbe, { options: SITES });
+      const { input } = parts(target);
+      const control = target.querySelector<HTMLElement>('.dl-combobox-control')!;
+      const popup = target.querySelector<HTMLElement>('.dl-combobox-popup')!;
+      control.getBoundingClientRect = () => ({ top: 60, bottom: 104 }) as DOMRect;
+      target.querySelector<HTMLElement>('.dl-combobox-top')!.getBoundingClientRect = () =>
+        ({ top: -145 }) as DOMRect;
+      input.click();
+      flushSync();
+      expect(104 + parseFloat(popup.style.maxHeight)).toBeLessThan(390);
+      destroy();
+    });
+
     it('fits the list into the visual viewport, above the input when there is more room', () => {
       const viewport = Object.assign(new EventTarget(), { height: 300, offsetTop: 0 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
