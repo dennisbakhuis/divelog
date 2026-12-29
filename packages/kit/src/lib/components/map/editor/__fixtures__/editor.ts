@@ -1,6 +1,6 @@
 /** An editor state without a screen, fed with the acts a drawing would send. */
 
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import {
   addNode,
   emptySiteMap,
@@ -11,8 +11,8 @@ import {
 } from '#lib/core/dive/sitemap.js';
 import type { Act, Hit } from '#lib/core/map/act.js';
 import type { EditorCommand } from '#lib/core/ui/editor-keys.js';
-import { EditorState, type Env } from './state.svelte.js';
-import { toolOf } from './tools/index.js';
+import { EditorState, type Env } from '../state.svelte.js';
+import { toolOf } from '../tools/index.js';
 
 export const ORIGIN = { lat: 52.09, lon: 5.12 };
 
@@ -46,13 +46,13 @@ export function editor(
       : never;
   } = {},
 ) {
-  const env = {
+  const env: { [K in keyof Env]: Mock<Env[K]> } = {
     coarse: vi.fn(() => options.coarse ?? true),
     pixel: vi.fn(() => options.pixel ?? 0.25),
     focus: vi.fn(),
     type: vi.fn(),
-  } satisfies Env;
-  const changed = vi.fn();
+  };
+  const changed: Mock = vi.fn();
   const state = new EditorState(value, env, changed, options);
   const base = () => ({
     pointer: (env.coarse() ? 'touch' : 'mouse') as 'touch' | 'mouse',

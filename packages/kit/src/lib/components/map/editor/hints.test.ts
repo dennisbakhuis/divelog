@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cave, editor, empty } from './fixtures.js';
+import { cave, editor, empty } from './__fixtures__/editor.js';
 
 describe('the hint row', () => {
   it('says how to begin', () => {

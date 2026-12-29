@@ -3,7 +3,7 @@ import { TEXT_KIND } from './state.svelte.js';
 import { donePicture, startPicture } from './tools/picture.js';
 import { openNumbers } from './tools/select.js';
 import { turnHandle } from './tools/move.js';
-import { cave, editor, empty } from './fixtures.js';
+import { cave, editor, empty } from './__fixtures__/editor.js';
 
 const line = [
   { x: 0, y: 0 },
