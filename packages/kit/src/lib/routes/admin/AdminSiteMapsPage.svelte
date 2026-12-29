@@ -17,7 +17,6 @@
     type UnfinishedShape,
   } from '#lib/core/admin/map-draft.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
-  import { PHONE_QUERY } from '#lib/components/map/EditorFrame.svelte';
   import SiteMapEditor, { type UnderlayOption } from '#lib/components/map/SiteMapEditor.svelte';
   import type { Attachment, MapRef, Site } from '#lib/core/dive/types.js';
   import {
@@ -94,7 +93,7 @@
   let sentMap: SentMap | null = null;
   /** The browser refuses to keep the drawing: leaving would lose it. */
   let unkept = $state(false);
-  /** On a phone: whether the drawing fills the screen. */
+  /** Whether the drawing fills the screen. */
   let expanded = $state(false);
   let failure = $state('');
   let signedOut = $state(false);
@@ -375,10 +374,19 @@
     }
   }
 
-  /** On a phone the drawing covers the page, and its own bar says how the save went. */
-  function covered(): boolean {
-    return expanded && !!window.matchMedia?.(PHONE_QUERY).matches;
-  }
+  /** The notice about work that was put back, told in the editor too. */
+  const restoredWords = $derived(
+    restored
+      ? `Your unsaved drawing from ${new Date(restored.at).toLocaleString([], {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })} is back.${
+          restored.newer
+            ? ' The map was saved elsewhere since then; saving this one replaces it.'
+            : ''
+        }`
+      : '',
+  );
 
   async function save() {
     editor?.finishShape();
@@ -411,7 +419,8 @@
         await refreshAll();
         return;
       }
-      if (!covered())
+      // The open editor covers the page, and its own bar says how the save went.
+      if (!expanded)
         toast.show({
           kind: 'success',
           message: stored.revision === before ? 'Nothing changed' : 'Map saved',
@@ -448,7 +457,7 @@
       else
         failure =
           err instanceof AdminApiError ? err.message : `${reason} ${where} Try again later.`;
-      if (!covered()) toast.show({ kind: 'error', message: failure });
+      if (!expanded) toast.show({ kind: 'error', message: failure });
     } finally {
       saving = false;
     }
@@ -569,13 +578,7 @@
 
   {#if restored && draft && openId !== null}
     <div class="restored" role="status">
-      <p>
-        Your unsaved drawing from {new Date(restored.at).toLocaleString([], {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        })} is back.
-        {#if restored.newer}The map was saved elsewhere since then; saving this one replaces it.{/if}
-      </p>
+      <p>{restoredWords}</p>
       <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
         Discard it
       </button>
@@ -696,6 +699,18 @@
           signIn={signedOut ? urls.admin.login() : ''}
           canSave={unsaved}
           {saving}
+          notice={restoredWords
+            ? {
+                text: restoredWords,
+                kind: 'status',
+                actions: [{ label: 'Discard', onclick: close }],
+              }
+            : null}
+          {note}
+          onNote={(next) => {
+            note = next;
+            keepSoon();
+          }}
           onsave={save}
           onAddPicture={addPicture}
           onChange={(m) => {

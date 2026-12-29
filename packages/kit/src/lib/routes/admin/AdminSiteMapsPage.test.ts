@@ -247,6 +247,12 @@ describe('AdminSiteMapsPage drafts', () => {
   });
 });
 
+/** Leave the full-screen editor, so the page and its toasts are seen again. */
+function closeEditor(target: Element) {
+  target.querySelector<HTMLButtonElement>('.editor button.close')!.click();
+  flushSync();
+}
+
 describe('AdminSiteMapsPage list', () => {
   const first = fakeMap({ id: 'm1', title: 'Shore' });
   const second = fakeMap({ id: 'm2', title: 'Wreck' });
@@ -300,10 +306,11 @@ describe('AdminSiteMapsPage list', () => {
     button('Edit Shore')!.click();
     await settle();
     expect(button('Save map')!.disabled).toBe(true);
-    const title = target.querySelector<HTMLInputElement>('.editor .meta input[type="text"]')!;
+    const title = target.querySelector<HTMLInputElement>('.editor [data-field="title"] input')!;
     title.value = 'Shore and pier';
-    title.dispatchEvent(new Event('change', { bubbles: true }));
+    title.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
+    closeEditor(target);
     button('Save map')!.click();
     await settle();
     expect(calls[0]).toMatchObject({ method: 'PUT', body: { data: { title: 'Shore and pier' } } });
@@ -329,9 +336,13 @@ describe('AdminSiteMapsPage unsaved work', () => {
   });
 
   function retitle(target: Element, title: string) {
-    const field = target.querySelector<HTMLInputElement>('.editor .meta input[type="text"]')!;
+    [...target.querySelectorAll<HTMLButtonElement>('.editor .tool')]
+      .find((b) => b.textContent?.trim() === 'Select')!
+      .click();
+    flushSync();
+    const field = target.querySelector<HTMLInputElement>('.editor [data-field="title"] input')!;
     field.value = title;
-    field.dispatchEvent(new Event('change', { bubbles: true }));
+    field.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
   }
 
@@ -478,6 +489,7 @@ describe('AdminSiteMapsPage unsaved work', () => {
     button('Blank stick map')!.click();
     await settle();
     retitle(target, 'New');
+    closeEditor(target);
     button('Save map')!.click();
     await settle();
     expect(toast.items.at(-1)?.message).toContain('kept in this browser');
@@ -543,6 +555,7 @@ describe('AdminSiteMapsPage unsaved work', () => {
     button('Edit Shore')!.click();
     await settle();
     retitle(target, 'Kept');
+    closeEditor(target);
     button('Save map')!.click();
     await settle();
     expect(toast.items.at(-1)?.message).toContain('kept in this browser');

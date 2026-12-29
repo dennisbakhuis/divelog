@@ -1,0 +1,736 @@
+/** The state of the map editor: the map, its undo steps, the selection and what is being made. */
+
+import { SvelteMap } from 'svelte/reactivity';
+import {
+  AREA_KINDS,
+  LINE_KINDS,
+  addLine,
+  addArea,
+  addSurveyShot,
+  drawnLength,
+  findNode,
+  isObjectNode,
+  lineLength,
+  removeArea,
+  removeLine,
+  snap,
+  toggleEdge,
+  updateArea,
+  updateEdge,
+  updateLine,
+  updateNode,
+  type AreaKind,
+  type LineKind,
+  type MapEdge,
+  type MapNode,
+  type MapPoint,
+  type SiteMap,
+} from '#lib/core/dive/sitemap.js';
+import {
+  addTiedLine,
+  canRemovePoint,
+  changeThings,
+  duplicateObject,
+  extendLine,
+  guessDepth,
+  moveLabel,
+  removePoint,
+  removeStation,
+  useLengthForMap,
+  type LineTap,
+  type Named,
+  type Things,
+} from '#lib/core/dive/map-edit.js';
+import { kindOffer, TEXT_KIND, type ObjectKind } from '#lib/core/dive/objects.js';
+import { moveUnderlay } from '#lib/core/map/trace.js';
+import { noSteps, record, redoStep, undoStep, type Steps } from '#lib/core/ui/steps.js';
+import type { Hit } from '#lib/core/map/act.js';
+import type { UnfinishedShape } from '#lib/core/admin/map-draft.js';
+import { parseNumber } from '../NumberField.svelte';
+
+export type ToolName = 'select' | 'station' | 'line' | 'area' | 'object';
+
+/** The fields the editor can put the keyboard in. */
+export type Field =
+  'depth' | 'name' | 'length' | 'title' | 'metres' | 'distance' | 'bearing' | 'shot';
+
+/** What the state needs of the screen around it. */
+export interface Env {
+  /** A finger points: hints say "tap" and the keyboard follows the depth. */
+  coarse: () => boolean;
+  /** Metres in one screen pixel. */
+  pixel: () => number;
+  /** Put the keyboard in a field now, within the tap that asked for it. */
+  focus: (field: Field) => void;
+  /** Put the keyboard in a field and type this there. */
+  type: (field: Field, text: string) => void;
+}
+
+export type Snap = 'auto' | 'off' | 0.1 | 0.5 | 1 | 5;
+
+export interface Picture {
+  /** Two spots of the picture whose distance is known. */
+  spots: MapPoint[];
+  metres: string;
+}
+
+export interface Numbers {
+  distance: string;
+  azimuth: string;
+  depth: string;
+  /** How many shots this run of typing added, for "Undo last". */
+  added: number;
+}
+
+type Snapshot = {
+  map: SiteMap;
+  draft: LineTap[];
+  tool: ToolName;
+  selection: Hit[];
+  run: string[];
+};
+
+/** What the dot of a placing tool was last told, for the hint. */
+export type Note = { joined: string } | { split: true } | null;
+
+export const NOTHING: Hit = { on: 'nothing' };
+
+export { TEXT_KIND };
+
+/** The thing a hit is about: a text is about its thing. */
+export function thingOf(hit: Hit | undefined): Hit {
+  if (!hit) return NOTHING;
+  return hit.on === 'text' ? thingOf(hit.of) : hit;
+}
+
+/** The line or area of a point or a bend. */
+export function shapeHit(hit: Hit): { of: 'line' | 'area'; id: string } | null {
+  if (hit.on === 'line' || hit.on === 'area') return { of: hit.on, id: hit.id };
+  if ((hit.on === 'point' || hit.on === 'mid') && hit.of !== 'extra')
+    return { of: hit.of, id: hit.id };
+  return null;
+}
+
+const sameEdge = (e: MapEdge, from: string, to: string) =>
+  (e.from === from && e.to === to) || (e.from === to && e.to === from);
+
+export function isEmptyMap(map: SiteMap): boolean {
+  return !map.nodes.length && !map.areas.length && !map.lines.length;
+}
+
+export class EditorState {
+  map = $state.raw<SiteMap>() as SiteMap;
+  steps = $state.raw<Steps<Snapshot>>(noSteps<Snapshot>());
+  selection = $state.raw<Hit[]>([]);
+  tool = $state<ToolName>('select');
+  /** Stations placed since the tool was picked or since the last join. */
+  run = $state.raw<string[]>([]);
+  note = $state.raw<Note>(null);
+  /** The station a line will be laid from by "Connect". */
+  connecting = $state<string | null>(null);
+  /** The station of the run that "Close the loop" joins to the one selected. */
+  closing = $state<string | null>(null);
+  draft = $state.raw<LineTap[]>([]);
+  lineKind = $state<LineKind>('shoreline');
+  areaKind = $state<AreaKind>('outline');
+  /** A kind of line was chosen, so a first tap on an object does not make it a guide line. */
+  lineKindPicked = $state(false);
+  lineClosed = $state(false);
+  byHand = $state(false);
+  /** The line that "Go on" adds to. */
+  going = $state<string | null>(null);
+  objectKind = $state<ObjectKind | null>(null);
+  several = $state(false);
+  ruler = $state(false);
+  rule = $state.raw<MapPoint[]>([]);
+  picture = $state.raw<Picture | null>(null);
+  numbers = $state.raw<Numbers | null>(null);
+  /** Everything was just moved together with a traced picture left behind. */
+  left = $state.raw<{ dx: number; dy: number } | null>(null);
+  snapping = $state<Snap>('auto');
+  /** The station or object placed last, whose fields say whether the keyboard follows. */
+  placed: string | null = null;
+  /** The sheet that is open. */
+  panel = $state<'more' | 'details' | 'picker' | null>(null);
+  /** The size of the traced picture, once it has loaded. */
+  pictureSize = $state.raw<{ w: number; h: number } | null>(null);
+  private dragStart: SiteMap | null = null;
+
+  constructor(
+    value: SiteMap,
+    readonly env: Env,
+    private readonly changed: (map: SiteMap) => void,
+    start: { fresh?: boolean; shape?: UnfinishedShape | null } = {},
+  ) {
+    this.map = value;
+    const { fresh = false, shape = null } = start;
+    const water = value.kind === 'sitemap';
+    this.lineKind = lastLineKind(value) ?? (water ? 'depth' : 'wall');
+    this.areaKind = value.areas.at(-1)?.kind ?? 'outline';
+    this.tool = fresh || isEmptyMap(value) ? 'station' : 'select';
+    if (shape) {
+      this.tool = shape.tool;
+      this.draft = shape.points;
+      if (shape.tool === 'line') {
+        this.lineKind = shape.kind;
+        this.lineKindPicked = true;
+        this.lineClosed = shape.closed;
+      } else this.areaKind = shape.kind;
+    } else if (this.tool === 'station') {
+      const last = value.nodes.findLast((n) => !isObjectNode(n));
+      if (last) this.selection = [{ on: 'node', id: last.id }];
+    }
+  }
+
+  get water() {
+    return this.map.kind === 'sitemap';
+  }
+
+  /** The one selected thing; nothing when several are. */
+  get thing(): Hit {
+    return this.selection.length === 1 && !this.several ? thingOf(this.selection[0]) : NOTHING;
+  }
+
+  get node(): MapNode | undefined {
+    const hit = this.thing;
+    return hit.on === 'node' ? findNode(this.map, hit.id) : undefined;
+  }
+
+  /** The selected station, not an object: where a line goes on from. */
+  get station(): MapNode | undefined {
+    const node = this.node;
+    return node && !isObjectNode(node) ? node : undefined;
+  }
+
+  get edge(): MapEdge | undefined {
+    const hit = this.thing;
+    return hit.on === 'edge'
+      ? this.map.edges.find((e) => sameEdge(e, hit.from, hit.to))
+      : undefined;
+  }
+
+  get line() {
+    const shape = shapeHit(this.thing);
+    return shape?.of === 'line' ? this.map.lines.find((l) => l.id === shape.id) : undefined;
+  }
+
+  get area() {
+    const shape = shapeHit(this.thing);
+    return shape?.of === 'area' ? this.map.areas.find((a) => a.id === shape.id) : undefined;
+  }
+
+  /** A selected point of a line or area. */
+  get point() {
+    const hit = this.thing;
+    return hit.on === 'point' && hit.of !== 'extra' ? hit : null;
+  }
+
+  /** A station without a depth between two that have one: shown as a guess, never stored. */
+  get depthGuess(): string {
+    const node = this.node;
+    const guess = node && node.depth === null ? guessDepth(this.map, node.id) : null;
+    return guess === null ? '' : `about ${guess}`;
+  }
+
+  get canUndo() {
+    return !!this.steps.past.length;
+  }
+
+  get canRedo() {
+    return !!this.steps.future.length;
+  }
+
+  /** The step of the grid that taps and drags keep to, in metres; 0 is off. */
+  get grid(): number {
+    if (this.snapping === 'off') return 0;
+    if (this.snapping !== 'auto') return this.snapping;
+    const most = 4 * this.env.pixel();
+    return [5, 1, 0.5, 0.1].find((step) => step <= most) ?? 0.1;
+  }
+
+  snapped(p: MapPoint): MapPoint {
+    const step = this.grid;
+    return step ? { x: snap(p.x, step), y: snap(p.y, step) } : { x: p.x, y: p.y };
+  }
+
+  private now(): Snapshot {
+    const { map, draft, tool, selection, run } = this;
+    return { map, draft, tool, selection, run };
+  }
+
+  /** Change the map as one undo step; changes with the same `tag` in a row are one step. */
+  commit(next: SiteMap, tag: string | null = null) {
+    if (next === this.map) return;
+    this.steps = record(this.steps, this.now(), tag);
+    this.map = next;
+    this.left = null;
+    this.changed(next);
+  }
+
+  /** The next change is a step of its own, also with the same tag as the last. */
+  seal() {
+    this.steps = { ...this.steps, tag: null };
+  }
+
+  /** Change the shape being drawn; each point is a step of its own. */
+  setDraft(next: LineTap[]) {
+    this.steps = record(this.steps, this.now());
+    this.draft = next;
+  }
+
+  /** Follow a drag live; `end` records one undo step from where it started. */
+  dragTo(next: (start: SiteMap) => SiteMap, phase: 'start' | 'move' | 'end' | 'cancel') {
+    this.dragStart ??= this.map;
+    const start = this.dragStart;
+    if (phase === 'start' || phase === 'move') {
+      this.map = next(start);
+      return;
+    }
+    this.dragStart = null;
+    const last = phase === 'cancel' ? start : next(start);
+    this.map = start;
+    if (JSON.stringify(last) !== JSON.stringify(start)) this.commit(last);
+  }
+
+  private restore(to: Snapshot) {
+    this.map = to.map;
+    this.draft = to.draft;
+    if (to.draft.length) this.tool = to.tool;
+    this.selection = to.selection.filter((hit) => this.exists(hit));
+    this.run = to.run.filter((id) => findNode(to.map, id));
+    this.note = null;
+    this.connecting = null;
+    this.closing = null;
+    this.going = null;
+    this.left = null;
+    this.changed(this.map);
+  }
+
+  /** Whether a thing of the selection is still on the map. */
+  exists(hit: Hit): boolean {
+    const thing = thingOf(hit);
+    if (thing.on === 'node') return !!findNode(this.map, thing.id);
+    if (thing.on === 'edge') return this.map.edges.some((e) => sameEdge(e, thing.from, thing.to));
+    const shape = shapeHit(thing);
+    if (!shape) return false;
+    const found = (shape.of === 'line' ? this.map.lines : this.map.areas).find(
+      (s) => s.id === shape.id,
+    );
+    return !!found && (thing.on !== 'point' || thing.index < found.points.length);
+  }
+
+  undo() {
+    const step = undoStep(this.steps, this.now());
+    if (!step) return;
+    this.steps = step.steps;
+    this.restore(step.value);
+  }
+
+  redo() {
+    const step = redoStep(this.steps, this.now());
+    if (!step) return;
+    this.steps = step.steps;
+    this.restore(step.value);
+  }
+
+  select(...hits: Hit[]) {
+    this.selection = hits.filter((hit) => hit.on !== 'nothing');
+    this.seal();
+  }
+
+  clearSelection() {
+    this.select();
+    this.several = false;
+    this.connecting = null;
+    this.closing = null;
+    this.note = null;
+    this.going = null;
+  }
+
+  /** Choosing a tool ends the shape being drawn and what hangs on the old tool. */
+  setTool(next: ToolName) {
+    const again = next === this.tool;
+    if (this.draft.length && !again) {
+      if (this.finishable) this.finishShape();
+      else this.setDraft([]);
+    }
+    const keep = next === 'station' && !this.several && this.station ? this.station.id : null;
+    this.tool = next;
+    this.several = false;
+    this.connecting = null;
+    this.closing = null;
+    this.note = null;
+    this.going = null;
+    this.numbers = null;
+    this.picture = null;
+    this.byHand = false;
+    this.run = [];
+    if (next !== 'select') this.selection = keep ? [{ on: 'node', id: keep }] : [];
+  }
+
+  // ── Lines and areas being drawn ──
+
+  get finishable() {
+    return this.draft.length >= (this.tool === 'area' ? 3 : 2);
+  }
+
+  /**
+   * Make the line or area being drawn part of the map; the kind decides which field opens. A
+   * `stroke` drawn by hand is one step: Undo takes it all, without giving a shape back.
+   */
+  finishShape(closed = false, stroke?: LineTap[]): Field | null {
+    if (this.tool !== 'line' && this.tool !== 'area') return null;
+    const points = stroke ?? this.draft;
+    if (points.length < (this.tool === 'area' ? 3 : 2)) return null;
+    if (stroke) this.draft = [];
+    let field: Field | null;
+    if (this.tool === 'area') {
+      const { map, id } = addArea(this.map, this.areaKind, points.map(spot));
+      this.commit(map);
+      this.draft = [];
+      this.selection = [{ on: 'area', id }];
+      field = 'name';
+    } else {
+      const shut = this.lineClosed || (closed && points.length >= 3);
+      const tied = points.some((p) => p.on);
+      const { map, id } = tied
+        ? addTiedLine(this.map, this.lineKind, points, shut)
+        : addLine(this.map, this.lineKind, points.map(spot), shut);
+      this.commit(map);
+      this.draft = [];
+      this.selection = [{ on: 'line', id }];
+      field = this.lineKind === 'depth' ? 'depth' : null;
+    }
+    this.tool = 'select';
+    this.byHand = false;
+    return field;
+  }
+
+  /** Add tapped points to the line of "Go on", at the end nearest to the first of them. */
+  goOn(taps: LineTap[]) {
+    const line = this.map.lines.find((l) => l.id === this.going);
+    if (!line) return;
+    const far = (p: MapPoint) => Math.hypot(p.x - taps[0].x, p.y - taps[0].y);
+    const from = far(line.points[0]) < far(line.points.at(-1)!) ? 'start' : 'end';
+    this.commit(extendLine(this.map, line.id, taps, from));
+  }
+
+  /** The line or area in the making ends: kept when it can be, else dropped for Undo. */
+  endShape(): boolean {
+    if (this.going) {
+      this.tool = 'select';
+      this.selection = [{ on: 'line', id: this.going }];
+      this.going = null;
+      return true;
+    }
+    if (!this.draft.length) return false;
+    if (this.finishable) this.finishShape();
+    else this.setDraft([]);
+    return true;
+  }
+
+  // ── The selection ──
+
+  /** Everything that moves together: whole things, and single points of lines. */
+  get things(): Required<Things> & { points: { id: string; index: number }[] } {
+    const things = { nodes: [], lines: [], areas: [], points: [] } as Required<Things> & {
+      points: { id: string; index: number }[];
+    };
+    for (const hit of this.selection.map(thingOf)) {
+      if (hit.on === 'node') things.nodes = [...things.nodes, hit.id];
+      else if (hit.on === 'line') things.lines = [...things.lines, hit.id];
+      else if (hit.on === 'area') things.areas = [...things.areas, hit.id];
+      else if (hit.on === 'point' && hit.of === 'line')
+        things.points.push({ id: hit.id, index: hit.index });
+      else if (hit.on === 'edge')
+        things.nodes = [
+          ...things.nodes,
+          ...[hit.from, hit.to].filter((id) => !things.nodes.includes(id)),
+        ];
+    }
+    return things;
+  }
+
+  /** Remove the last point of what is being drawn, or what is selected. */
+  remove() {
+    if (this.picture) {
+      this.picture = { ...this.picture, spots: this.picture.spots.slice(0, -1) };
+    } else if (this.draft.length) this.setDraft(this.draft.slice(0, -1));
+    else if (this.selection.length > 1) this.removeSeveral();
+    else this.removeOne();
+  }
+
+  private removeSeveral() {
+    const { nodes, lines, areas } = this.things;
+    const edges = this.selection.map(thingOf).filter((h) => h.on === 'edge');
+    let next = nodes.reduce(removeStation, this.map);
+    next = {
+      ...next,
+      lines: next.lines.filter((l) => !lines.includes(l.id)),
+      areas: next.areas.filter((a) => !areas.includes(a.id)),
+      edges: next.edges.filter(
+        (e) => !edges.some((h) => h.on === 'edge' && sameEdge(e, h.from, h.to)),
+      ),
+    };
+    this.commit(next);
+    this.clearSelection();
+  }
+
+  private removeOne() {
+    const hit = this.thing;
+    this.note = null;
+    if (hit.on === 'node') {
+      const hung =
+        this.map.edges.find((e) => e.to === hit.id)?.from ??
+        this.map.edges.find((e) => e.from === hit.id)?.to;
+      const node = findNode(this.map, hit.id);
+      this.commit(removeStation(this.map, hit.id));
+      this.run = this.run.filter((id) => id !== hit.id);
+      // Laying a line goes on from the station before.
+      this.selection =
+        this.tool === 'station' && hung && node && !isObjectNode(node)
+          ? [{ on: 'node', id: hung }]
+          : [];
+    } else if (hit.on === 'edge') {
+      this.commit(toggleEdge(this.map, hit.from, hit.to));
+      this.selection = [];
+    } else if (hit.on === 'point' && hit.of !== 'extra') {
+      if (!canRemovePoint(this.map, hit.of, hit.id)) return;
+      this.commit(removePoint(this.map, hit.of, hit.id, hit.index));
+      this.selection = [{ on: hit.of, id: hit.id }];
+    } else if (hit.on === 'line') {
+      this.commit(removeLine(this.map, hit.id));
+      this.selection = [];
+    } else if (hit.on === 'area') {
+      this.commit(removeArea(this.map, hit.id));
+      this.selection = [];
+    }
+  }
+
+  duplicate() {
+    if (this.selection.length > 1) return this.duplicateSeveral();
+    const node = this.node;
+    if (!node || !isObjectNode(node)) return;
+    const { map, id } = duplicateObject(this.map, node.id, 22 * this.env.pixel());
+    if (!id) return;
+    this.commit(map);
+    this.selection = [{ on: 'node', id }];
+  }
+
+  private duplicateSeveral() {
+    const { nodes, lines, areas } = this.things;
+    const by = 22 * this.env.pixel();
+    let next = this.map;
+    const ids = new SvelteMap<string, string>();
+    const added: Hit[] = [];
+    let n = next.nodes.length;
+    const fresh = (prefix: string, existing: { id: string }[]) => {
+      do n++;
+      while (existing.some((item) => item.id === `${prefix}${n}`));
+      return `${prefix}${n}`;
+    };
+    for (const node of this.map.nodes.filter((m) => nodes.includes(m.id))) {
+      const id = fresh('n', next.nodes);
+      ids.set(node.id, id);
+      next = { ...next, nodes: [...next.nodes, { ...node, id }] };
+      added.push({ on: 'node', id });
+    }
+    const joined = this.map.edges
+      .filter((e) => ids.has(e.from) && ids.has(e.to))
+      .map((e) => ({ ...e, from: ids.get(e.from)!, to: ids.get(e.to)! }));
+    next = { ...next, edges: [...next.edges, ...joined] };
+    for (const line of this.map.lines.filter((l) => lines.includes(l.id))) {
+      const id = fresh('l', next.lines);
+      const on = line.on?.map((tie) => (tie === null ? null : (ids.get(tie) ?? null)));
+      next = { ...next, lines: [...next.lines, { ...line, id, ...(on ? { on } : {}) }] };
+      added.push({ on: 'line', id });
+    }
+    for (const area of this.map.areas.filter((a) => areas.includes(a.id))) {
+      const id = fresh('a', next.areas);
+      next = { ...next, areas: [...next.areas, { ...area, id }] };
+      added.push({ on: 'area', id });
+    }
+    const copies = {
+      nodes: added.flatMap((h) => (h.on === 'node' ? [h.id] : [])),
+      lines: added.flatMap((h) => (h.on === 'line' ? [h.id] : [])),
+      areas: added.flatMap((h) => (h.on === 'area' ? [h.id] : [])),
+    };
+    this.commit(changeThings(next, copies, { dx: by, dy: by }));
+    this.selection = added;
+  }
+
+  selectAll() {
+    this.tool = 'select';
+    this.several = true;
+    this.selection = [
+      ...this.map.nodes.map((n): Hit => ({ on: 'node', id: n.id })),
+      ...this.map.lines.map((l): Hit => ({ on: 'line', id: l.id })),
+      ...this.map.areas.map((a): Hit => ({ on: 'area', id: a.id })),
+    ];
+  }
+
+  // ── Fields ──
+
+  patchNode(patch: Partial<MapNode>, tag: string | null = null) {
+    const node = this.node;
+    if (node) this.commit(updateNode(this.map, node.id, patch), tag && `${tag}:${node.id}`);
+  }
+
+  patchEdge(patch: Partial<MapEdge>, tag: string | null = null) {
+    const edge = this.edge;
+    if (edge)
+      this.commit(
+        updateEdge(this.map, edge.from, edge.to, patch),
+        tag && `${tag}:${edge.from}|${edge.to}`,
+      );
+  }
+
+  patchLine(patch: Partial<SiteMap['lines'][number]>, tag: string | null = null) {
+    const line = this.line;
+    if (line) this.commit(updateLine(this.map, line.id, patch), tag && `${tag}:${line.id}`);
+  }
+
+  patchArea(patch: Partial<SiteMap['areas'][number]>, tag: string | null = null) {
+    const area = this.area;
+    if (area) this.commit(updateArea(this.map, area.id, patch), tag && `${tag}:${area.id}`);
+  }
+
+  setDepth(depth: number | null) {
+    if (this.node) {
+      this.patchNode({ depth }, 'depth');
+    } else if (this.line) this.patchLine({ depth }, 'depth');
+    else this.patchArea({ depth }, 'depth');
+  }
+
+  setName(label: string) {
+    if (this.node) {
+      this.patchNode({ label }, 'label');
+    } else if (this.line) this.patchLine({ label }, 'label');
+    else this.patchArea({ label }, 'label');
+  }
+
+  /** What has a name to drag, for "Put it back". */
+  get named(): Named | null {
+    const hit = this.thing;
+    if (hit.on === 'node') return { kind: 'node', id: hit.id };
+    const shape = shapeHit(hit);
+    return shape && { kind: shape.of, id: shape.id };
+  }
+
+  putNameBack() {
+    const named = this.named;
+    if (named) this.commit(moveLabel(this.map, named, null));
+  }
+
+  offer() {
+    return this.node ? kindOffer(this.node) : null;
+  }
+
+  takeOffer() {
+    const offer = this.offer();
+    if (offer) this.patchNode({ object_kind: offer.kind });
+  }
+
+  /** The drawn and the typed length of the selected leg, when they differ. */
+  get mismatch(): { typed: number; drawn: number } | null {
+    const edge = this.edge;
+    if (!edge?.distance) return null;
+    const drawn = drawnLength(this.map, edge);
+    return Math.abs(drawn - edge.distance) > Math.max(0.5, edge.distance * 0.02)
+      ? { typed: edge.distance, drawn }
+      : null;
+  }
+
+  useForMap() {
+    const edge = this.edge;
+    if (edge?.distance) this.commit(useLengthForMap(this.map, { edge }, edge.distance));
+  }
+
+  /** How strongly the traced picture shows. */
+  fade(opacity: number) {
+    const underlay = this.map.underlay;
+    if (underlay) this.commit({ ...this.map, underlay: { ...underlay, opacity } }, 'opacity');
+  }
+
+  movePicture() {
+    const by = this.left;
+    if (!by || !this.map.underlay) return;
+    this.commit({ ...this.map, underlay: moveUnderlay(this.map.underlay, by.dx, by.dy) });
+  }
+
+  // ── Stations ──
+
+  /** Connect the selected station with another, or take away the line between them. */
+  connect(to: string) {
+    const from = this.connecting;
+    this.connecting = null;
+    if (!from || from === to) return;
+    this.commit(toggleEdge(this.map, from, to));
+    const edge = this.map.edges.find((e) => sameEdge(e, from, to));
+    this.tool = 'select';
+    this.several = false;
+    this.selection = edge
+      ? [{ on: 'edge', from: edge.from, to: edge.to, at: 0.5 }]
+      : [{ on: 'node', id: to }];
+  }
+
+  /** The two selected stations, for "Connect" of several. */
+  connectBoth() {
+    const [a, b] = this.things.nodes;
+    this.connecting = a;
+    this.connect(b);
+  }
+
+  /**
+   * Note what was just placed and open its field when the one before it got that field filled;
+   * the first time it opens. With a mouse only the name needs it: digits go to the depth anyway.
+   */
+  followWith(id: string, field: 'depth' | 'name') {
+    const before = this.placed ? findNode(this.map, this.placed) : undefined;
+    this.placed = id;
+    const filled =
+      !before || before.id === id || (field === 'depth' ? before.depth !== null : !!before.label);
+    if (filled && (field === 'name' || this.env.coarse())) this.env.focus(field);
+  }
+
+  shot(): boolean {
+    const numbers = this.numbers;
+    const from = this.station;
+    if (!numbers || !from) return false;
+    const distance = parseNumber(numbers.distance);
+    const azimuth = parseNumber(numbers.azimuth);
+    const depth = parseNumber(numbers.depth);
+    if (!distance || distance < 0 || azimuth === null || azimuth === undefined) return false;
+    if (depth === undefined) return false;
+    const { map, id } = addSurveyShot(this.map, from.id, distance, azimuth, depth);
+    if (!id) return false;
+    this.commit(map);
+    this.selection = [{ on: 'node', id }];
+    this.run = [...this.run, id];
+    this.numbers = { distance: '', azimuth: '', depth: numbers.depth, added: numbers.added + 1 };
+    return true;
+  }
+
+  /** Metres of the line or area being drawn, or of the line "Go on" adds to. */
+  get drawn(): { points: number; metres: number } {
+    const going = this.map.lines.find((l) => l.id === this.going);
+    const points = going ? going.points : this.draft;
+    const metres = lineLength({ points, closed: false } as SiteMap['lines'][number]);
+    return { points: points.length, metres };
+  }
+}
+
+const spot = ({ x, y }: MapPoint): MapPoint => ({ x, y });
+
+/** The kind of line this map used last. */
+function lastLineKind(map: SiteMap): LineKind | undefined {
+  return map.lines.at(-1)?.kind;
+}
+
+/** The kinds as chips, the last used first. */
+export function kindChips(tool: 'line' | 'area', first: string) {
+  const all = tool === 'line' ? LINE_KINDS : AREA_KINDS;
+  return [...all.filter((k) => k.kind === first), ...all.filter((k) => k.kind !== first)].map(
+    (k) => ({ value: k.kind, label: k.label }),
+  );
+}

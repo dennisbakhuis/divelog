@@ -1,0 +1,430 @@
+<script lang="ts">
+  import MapGlyph from '#lib/components/dive/MapGlyph.svelte';
+  import {
+    AREA_KINDS,
+    LINE_KINDS,
+    MAP_KINDS,
+    NODE_TYPES,
+    defaultTitle,
+    edgeStylesFor,
+    isObjectNode,
+    nodeTypesFor,
+    type AreaKind,
+    type LineKind,
+    type MapKind,
+    type MapNode,
+    type NodeType,
+  } from '#lib/core/dive/sitemap.js';
+  import { knownKind, objectLabel, readRecent } from '#lib/core/dive/objects.js';
+  import NumberField, { parseNumber } from '../NumberField.svelte';
+  import Chips from '../frame/Chips.svelte';
+  import Segments from '../frame/Segments.svelte';
+  import SelectField from '../frame/SelectField.svelte';
+  import TextField from '../frame/TextField.svelte';
+  import { kindChips, TEXT_KIND, type EditorState, type Numbers } from './state.svelte.js';
+  import { donePicture } from './tools/picture.js';
+  import { openNumbers } from './tools/select.js';
+  import { bearingText } from './words.js';
+
+  /** The row of fields or choices: only what fits the tool and what is selected. */
+  let { state: ed }: { state: EditorState } = $props();
+
+  const SIGNS = 6;
+  const USUAL = ['boat', 'tree', 'barrel', 'wipkip', 'platform', 'buoy'];
+  const STYLE_WORDS: Record<string, string> = {
+    line: 'Line',
+    jump: 'Jump',
+    unsurveyed: 'Guessed',
+    route: 'Swim route',
+  };
+  const MAP_OF: Record<MapKind, string> = { stickmap: 'A cave', sitemap: 'Open water' };
+  const SHOT = [
+    { key: 'distance', field: 'distance', label: 'Distance' },
+    { key: 'azimuth', field: 'bearing', label: 'Bearing' },
+    { key: 'depth', field: 'shot', label: 'Depth' },
+  ] as const;
+
+  const recent = $derived.by(() => {
+    void ed.objectKind;
+    const kept = readRecent('objects').filter((k) => k !== TEXT_KIND);
+    return [...new Set([...kept, ...USUAL])].slice(0, SIGNS);
+  });
+
+  function typesFor(node: MapNode) {
+    const list = nodeTypesFor(ed.map.kind).filter((t) => t.type !== 'object');
+    if (list.some((t) => t.type === node.type)) return list;
+    const extra = NODE_TYPES.find((t) => t.type === node.type);
+    return extra ? [...list, extra] : list;
+  }
+
+  const options = (list: readonly { kind: string; label: string }[]) =>
+    list.map((k) => ({ value: k.kind, label: k.label }));
+
+  function setShot(key: Exclude<keyof Numbers, 'added'>, value: string) {
+    if (ed.numbers) ed.numbers = { ...ed.numbers, [key]: value };
+  }
+
+  function add() {
+    if (ed.shot()) ed.env.focus('distance');
+  }
+
+  function onShotKey(e: KeyboardEvent, key: (typeof SHOT)[number]['key']) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (key === 'distance') ed.env.focus('bearing');
+    else if (key === 'azimuth') ed.env.focus('shot');
+    else add();
+  }
+
+  function pickShape(kind: string) {
+    if (ed.tool === 'line') {
+      ed.lineKind = kind as LineKind;
+      ed.lineKindPicked = true;
+    } else ed.areaKind = kind as AreaKind;
+  }
+
+  const node = $derived(ed.node);
+  const object = $derived(node && isObjectNode(node) ? node : null);
+  const drawing = $derived(ed.tool === 'line' || ed.tool === 'area');
+  const started = $derived(ed.map.nodes.some((n) => !isObjectNode(n)));
+  const entrance = $derived(nodeTypesFor(ed.map.kind)[0]);
+</script>
+
+{#snippet depth(of: string, value: number | null, placeholder: string = '')}
+  <div class="slot" data-field="depth">
+    <NumberField
+      framed
+      label="Depth, m"
+      {of}
+      {value}
+      {placeholder}
+      oninput={(v) => ed.setDepth(v)}
+    />
+  </div>
+{/snippet}
+
+{#snippet name(of: string, value: string)}
+  <div class="slot grow" data-field="name">
+    <TextField
+      label="Name"
+      {value}
+      {of}
+      placeholder="optional"
+      oninput={(v) => ed.setName(v.slice(0, 80))}
+    />
+  </div>
+{/snippet}
+
+{#snippet kind(node: MapNode)}
+  <SelectField
+    label="Kind"
+    value={node.type}
+    options={typesFor(node).map((t) => ({ value: t.type, label: t.label }))}
+    onchange={(v) => ed.patchNode({ type: v as NodeType })}
+  />
+{/snippet}
+
+{#snippet widths(node: MapNode)}
+  {#if !ed.water}
+    <div class="wide-only">
+      <NumberField
+        framed
+        label="Left, m"
+        of={node.id}
+        value={node.left}
+        oninput={(left) => ed.patchNode({ left }, 'left')}
+      />
+      <NumberField
+        framed
+        label="Right, m"
+        of={node.id}
+        value={node.right}
+        oninput={(right) => ed.patchNode({ right }, 'right')}
+      />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet numbersKey()}
+  <button type="button" class="dl-chip" onclick={() => openNumbers(ed)}>By numbers</button>
+{/snippet}
+
+{#snippet empty(label: string, grow: boolean)}
+  <label class={['dl-field off', { grow }]}>
+    <span>{label}</span>
+    <input type="text" disabled />
+  </label>
+{/snippet}
+
+{#if ed.picture}
+  <label class="dl-field fade">
+    <span>Fade</span>
+    <input
+      type="range"
+      min="0"
+      max="1"
+      step="0.05"
+      value={ed.map.underlay?.opacity ?? 0.5}
+      oninput={(e) => ed.fade(Number(e.currentTarget.value))}
+    />
+  </label>
+  <div class="slot grow" data-field="metres">
+    <NumberField
+      framed
+      label="Metres between the spots"
+      of="metres"
+      value={parseNumber(ed.picture.metres) ?? null}
+      oninput={(v) => (ed.picture = { ...ed.picture!, metres: v === null ? '' : String(v) })}
+      onenter={() => donePicture(ed)}
+    />
+  </div>
+{:else if ed.ruler}
+  <button type="button" class="dl-chip" onclick={() => (ed.ruler = false)}>End the ruler</button>
+{:else if ed.numbers}
+  {#each SHOT as shot (shot.key)}
+    <label class="dl-field shot" data-field={shot.field}>
+      <span>{shot.label}</span>
+      <input
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        enterkeyhint={shot.key === 'depth' ? 'done' : 'next'}
+        value={ed.numbers[shot.key]}
+        oninput={(e) => setShot(shot.key, e.currentTarget.value)}
+        onkeydown={(e) => onShotKey(e, shot.key)}
+      />
+    </label>
+  {/each}
+  <button type="button" class="dl-chip dl-main" onclick={add}>Add</button>
+{:else if ed.several}
+  <button type="button" class="dl-chip" onclick={() => ed.selectAll()}>Select all</button>
+  <button type="button" class="dl-chip" onclick={() => (ed.selection = [])}>None</button>
+  <button type="button" class="dl-chip dl-main" onclick={() => ed.clearSelection()}>Done</button>
+{:else if drawing}
+  {const list = $derived(ed.tool === 'line' ? LINE_KINDS : AREA_KINDS)}
+  {const chosen = $derived(ed.tool === 'line' ? ed.lineKind : ed.areaKind)}
+  {#if !ed.draft.length && !ed.going}
+    <Chips
+      label={ed.tool === 'line' ? 'Kind of line' : 'Kind of area'}
+      items={kindChips(ed.tool as 'line' | 'area', chosen)}
+      value={chosen}
+      onpick={pickShape}
+    />
+    <button
+      type="button"
+      class="dl-chip"
+      aria-pressed={ed.byHand}
+      onclick={() => (ed.byHand = !ed.byHand)}
+    >
+      By hand
+    </button>
+  {:else}
+    <SelectField label="Kind" value={chosen} options={options(list)} onchange={pickShape} />
+    {#if ed.tool === 'line' && !ed.going}
+      <button
+        type="button"
+        class="dl-chip"
+        aria-pressed={ed.lineClosed}
+        onclick={() => (ed.lineClosed = !ed.lineClosed)}
+      >
+        Close the shape
+      </button>
+    {/if}
+  {/if}
+{:else if object}
+  <button
+    type="button"
+    class="sign-key"
+    aria-label="Kind: {objectLabel(object.object_kind)}"
+    onclick={() => (ed.panel = 'picker')}
+  >
+    <svg viewBox="-16 -16 32 32" aria-hidden="true">
+      <MapGlyph type="object" objectKind={knownKind(object.object_kind)} />
+    </svg>
+    <span>Kind</span>
+  </button>
+  {@render name(object.id, object.label)}
+  {@render depth(object.id, object.depth)}
+{:else if ed.tool === 'object'}
+  <div class="signs" role="radiogroup" aria-label="Object">
+    {#each recent as choice (choice)}
+      <button
+        type="button"
+        role="radio"
+        aria-checked={ed.objectKind === choice}
+        onclick={() => (ed.objectKind = knownKind(choice))}
+      >
+        <svg viewBox="-16 -16 32 32" aria-hidden="true">
+          <MapGlyph type="object" objectKind={knownKind(choice)} />
+        </svg>
+        <span>{objectLabel(choice).split(' / ')[0]}</span>
+      </button>
+    {/each}
+  </div>
+  <button type="button" class="dl-chip" onclick={() => (ed.panel = 'picker')}>All objects</button>
+{:else if node}
+  {@render depth(node.id, node.depth, ed.depthGuess)}
+  {@render name(node.id, node.label)}
+  {#if ed.water}
+    {@render kind(node)}
+  {:else}
+    <div class="wide-only">{@render kind(node)}</div>
+    {@render widths(node)}
+    {#if ed.tool === 'station'}{@render numbersKey()}{/if}
+  {/if}
+{:else if ed.tool === 'station'}
+  {#if !started}
+    <SelectField
+      label="Kind"
+      value={entrance.type}
+      options={[{ value: entrance.type, label: entrance.label }]}
+      onchange={() => {}}
+    />
+  {/if}
+  {@render empty('Depth, m', false)}
+  {#if ed.water}
+    {@render empty('Name', true)}
+  {:else}
+    {#if started}{@render empty('Name', true)}{/if}
+    {@render numbersKey()}
+  {/if}
+{:else if ed.edge}
+  {const edge = $derived(ed.edge)}
+  <div class="slot" data-field="length">
+    <NumberField
+      framed
+      label="Length, m"
+      of="{edge.from}|{edge.to}"
+      value={edge.distance}
+      placeholder="drawn"
+      oninput={(distance) => ed.patchEdge({ distance }, 'distance')}
+    />
+  </div>
+  <div class="slot">
+    <NumberField
+      framed
+      label="Bearing, °"
+      of="{edge.from}|{edge.to}"
+      value={edge.azimuth}
+      placeholder={bearingText(ed.map, edge)}
+      oninput={(azimuth) => ed.patchEdge({ azimuth }, 'azimuth')}
+    />
+  </div>
+  <Segments
+    label="Line"
+    items={edgeStylesFor(ed.map.kind).map((s) => ({ value: s.style, label: STYLE_WORDS[s.style] }))}
+    value={edge.style}
+    onchange={(style) => ed.patchEdge({ style: style as typeof edge.style })}
+  />
+{:else if ed.line}
+  {const line = $derived(ed.line)}
+  {@render depth(line.id, line.depth)}
+  {@render name(line.id, line.label)}
+  <SelectField
+    label="Kind"
+    value={line.kind}
+    options={options(LINE_KINDS)}
+    onchange={(v) => ed.patchLine({ kind: v as LineKind })}
+  />
+{:else if ed.area}
+  {const area = $derived(ed.area)}
+  {@render name(area.id, area.label)}
+  {@render depth(area.id, area.depth)}
+  <SelectField
+    label="Kind"
+    value={area.kind}
+    options={options(AREA_KINDS)}
+    onchange={(v) => ed.patchArea({ kind: v as AreaKind })}
+  />
+{:else}
+  <div class="slot grow" data-field="title">
+    <TextField
+      label="Title"
+      value={ed.map.title}
+      of="map"
+      placeholder={defaultTitle(ed.map.kind)}
+      oninput={(v) => ed.commit({ ...ed.map, title: v.slice(0, 120) }, 'title')}
+    />
+  </div>
+  <SelectField
+    label="Map of"
+    value={ed.map.kind}
+    options={MAP_KINDS.map((k) => ({ value: k.kind, label: MAP_OF[k.kind] }))}
+    onchange={(v) => ed.commit({ ...ed.map, kind: v as MapKind })}
+  />
+{/if}
+
+<style>
+  .slot,
+  .wide-only {
+    display: contents;
+  }
+  .slot.grow > :global(*) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  :global(.map-frame:not(.wide)) .wide-only {
+    display: none;
+  }
+  .shot {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .off {
+    flex: 0 0 96px;
+    opacity: 0.45;
+  }
+  .off.grow {
+    flex: 1 1 0;
+  }
+  .fade {
+    flex: 0 0 120px;
+  }
+  .sign-key,
+  .signs button {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 52px;
+    height: 48px;
+    padding: 3px 0 2px;
+    border: 1px solid var(--dl-color-border-control);
+    border-radius: var(--dl-radius);
+    background: none;
+    font-size: 11px !important;
+    line-height: 1;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .sign-key svg,
+  .signs svg {
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+    color: var(--dl-color-text);
+  }
+  .signs {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .signs span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .signs button {
+    width: 52px;
+    height: 52px;
+    border-color: transparent;
+  }
+  .signs button[aria-checked='true'] {
+    border: 2px solid var(--dl-color-accent2);
+    background: var(--dl-color-surface);
+  }
+</style>
