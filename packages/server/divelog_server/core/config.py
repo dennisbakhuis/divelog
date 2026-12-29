@@ -42,7 +42,8 @@ class Settings(BaseSettings):
     OWNER_EMAIL: str = ""
     SESSION_SECRET: str = DEFAULT_SESSION_SECRET
     SESSION_COOKIE_NAME: str = "divelog_session"
-    SESSION_DAYS: int = 30
+    SESSION_DAYS: int = Field(default=90, ge=1, le=3650)
+    SESSION_MAX_DAYS: int = Field(default=365, ge=1, le=3650)
     MAGIC_LINK_MINUTES: int = 2
     SIGN_INVITE_DAYS: int = 7
     SIGN_MAIL_SUBJECT: str = "{owner_name} logged a dive with you"

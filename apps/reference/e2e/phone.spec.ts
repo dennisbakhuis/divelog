@@ -97,7 +97,9 @@ test.describe('signed in', () => {
       await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
       await menu.click();
       const panel = page.getByRole('dialog', { name: 'Admin menu' });
-      await expect(panel.getByRole('button', { name: 'Sign out' })).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+      const everywhere = panel.getByRole('button', { name: 'Sign out everywhere' });
+      expect((await everywhere.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await expect(panel.getByRole('link', { name: 'view site' })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(panel).toHaveCount(0);

@@ -1190,6 +1190,30 @@ describe('DiveForm errors and site changes', () => {
     unmount(app);
   });
 
+  it('keeps what was typed when the session has ended, and saves it after signing in', async () => {
+    const answers = [json({ detail: 'Not signed in' }, 401), json({ detail: 'reached' }, 409)];
+    const calls = fakeFetch({ 'POST /api/v1/admin/dives': () => answers.shift()!() });
+    const { target, app } = render({
+      dive: null,
+      template: template(),
+      prefill: { date: '2026-02-08' },
+    });
+    type(control(target, 'Duration (min)')!, '45');
+    type(control(target, 'Max depth (m)')!, '18');
+    saveButton(target).click();
+    await settle();
+    expect(target.textContent).toContain(
+      'You are signed out. Your changes are kept in this browser. Sign in from another tab',
+    );
+    expect(control(target, 'Duration (min)')!.value).toBe('45');
+    saveButton(target).click();
+    await settle();
+    const [first, second] = calls.filter((c) => c.method === 'POST');
+    expect(second!.body).toEqual(first!.body);
+    expect(second!.body).toMatchObject({ duration_min: 45, max_depth_m: 18 });
+    unmount(app);
+  });
+
   it.each([
     ['Dive #8 already exists', true],
     ['dives/00008.md exists already but is not in use', false],

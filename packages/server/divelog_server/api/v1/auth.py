@@ -61,10 +61,11 @@ async def _redeem(token: str, request: Request, state: StateDep) -> Response:
     session_token = await auth_service.redeem_magic_link(
         state, token, request.headers.get("user-agent", "")
     )
-    if session_token is None:
+    session = auth_service.live_session(state, session_token) if session_token else None
+    if session_token is None or session is None:
         return RedirectResponse("/admin/login?error=expired", status_code=303)
     response = RedirectResponse("/admin", status_code=303)
-    auth_service.set_session_cookie(response, session_token)
+    auth_service.set_session_cookie(response, session_token, session)
     return response
 
 
@@ -119,7 +120,7 @@ async def verify_post(
 
 @router.get("/me", response_model=Me)
 async def me(session: OwnerDep) -> Me:
-    return Me(email=session.email, expires_at=session.expires_at.isoformat())
+    return Me(email=session.email, expires_at=auth_service.session_end(session).isoformat())
 
 
 @router.post(
@@ -131,3 +132,10 @@ async def logout(request: Request, response: Response, state: StateDep) -> None:
     if raw:
         await auth_service.revoke_session(state, raw)
     response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/")
+
+
+@router.post("/logout-everywhere", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_everywhere(_session: OwnerDep, response: Response, state: StateDep) -> None:
+    """End every session of the owner, this one too, and every sign-in link that is out."""
+    await auth_service.revoke_everything(state)
+    response.delete_cookie(get_settings().SESSION_COOKIE_NAME, path="/")

@@ -51,7 +51,7 @@ async def test_the_page_button_posts_the_token_once(client: AsyncClient, state: 
     assert signed_in.status_code == 303
     assert signed_in.headers["location"] == "/admin"
     cookie = signed_in.headers["set-cookie"]
-    assert "HttpOnly" in cookie and "Max-Age=2592000" in cookie
+    assert "HttpOnly" in cookie and "Max-Age=7776000" in cookie
 
     again = await client.post(VERIFY, data={"token": token})
     assert again.status_code == 303
@@ -79,8 +79,8 @@ async def test_a_sliding_session_issues_the_cookie_again(
     assert renewed.status_code == 200
     cookie = renewed.headers["set-cookie"]
     assert cookie.startswith(f"{name}={token};")
-    assert "Max-Age=2592000" in cookie
-    assert session.expires_at > datetime.now(UTC) + timedelta(days=29)
+    assert "Max-Age=7776000" in cookie
+    assert session.expires_at > datetime.now(UTC) + timedelta(days=89)
 
 
 async def redeem_at(

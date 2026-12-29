@@ -15,6 +15,7 @@ vi.mock('$app/navigation', () => ({
 vi.mock('$app/state', () => ({ page: location }));
 
 import AdminShell from './AdminShell.svelte';
+import { registerConfirmHost, type ConfirmRequest } from '#lib/core/ui/confirm.js';
 import { toast } from '#lib/components/stores/toast.svelte.js';
 import { fakeRepoStatus } from '#lib/testing/sharing.js';
 
@@ -93,6 +94,96 @@ describe('AdminShell sign out', () => {
     navigation.arrive({ to: { url: new URL('http://localhost/admin/login?out') } });
     expect(out()).toBe(1);
     unmount(app);
+  });
+});
+
+describe('AdminShell sign out everywhere', () => {
+  const login = { to: { url: new URL('http://localhost/admin/login?out') } };
+
+  async function asked(narrow = false) {
+    stubMedia(narrow);
+    navigation.goto.mockClear();
+    const { target, destroy } = await shellAt('/admin');
+    const posts: string[] = [];
+    const answer = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      posts.push(`${init.method} ${url}`);
+      return answer();
+    });
+    const requests: ConfirmRequest[] = [];
+    const off = registerConfirmHost((request) => requests.push(request));
+    const opener = narrow ? '.menu-trigger' : '[aria-label="More ways to sign out"]';
+    target.querySelector<HTMLButtonElement>(opener)!.click();
+    flushSync();
+    [...target.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Sign out everywhere')!
+      .click();
+    return {
+      posts,
+      answer,
+      request: requests[0]!,
+      done: () => {
+        off();
+        for (const t of [...toast.items]) toast.dismiss(t.id);
+        destroy();
+      },
+    };
+  }
+
+  it.each([false, true])(
+    'asks first, then leaves the page, then ends every session (narrow: %s)',
+    async (narrow) => {
+      const { posts, request, done } = await asked(narrow);
+      expect(request.title).toBe('Sign out everywhere?');
+      expect(request.body).toContain('Each has to sign in again');
+      expect(navigation.goto).not.toHaveBeenCalled();
+      request.resolve(true);
+      await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledWith('/admin/login?out'));
+      expect(posts).toEqual([]);
+      navigation.arrive(login);
+      expect(posts).toEqual(['POST /api/v1/auth/logout-everywhere']);
+      done();
+    },
+  );
+
+  it('ends nothing when the owner cancels or stays with unsaved work', async () => {
+    const cancelled = await asked();
+    cancelled.request.resolve(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(navigation.goto).not.toHaveBeenCalled();
+    navigation.arrive(login);
+    expect(cancelled.posts).toEqual([]);
+    cancelled.done();
+
+    const stayed = await asked();
+    stayed.request.resolve(true);
+    await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalled());
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/dives') } });
+    navigation.arrive(login);
+    expect(stayed.posts).toEqual([]);
+    stayed.done();
+  });
+
+  it.each([
+    ['Not signed in', () => Response.json({ detail: 'Not signed in' }, { status: 401 })],
+    [
+      'no answer',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('says when it failed: %s', async (reason, reply) => {
+    const { answer, request, done } = await asked();
+    answer.mockImplementation(async () => reply());
+    request.resolve(true);
+    await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalled());
+    navigation.arrive(login);
+    await vi.waitFor(() =>
+      expect(toast.items.map((t) => t.message)).toEqual([
+        `Could not sign out everywhere: ${reason}. Your devices may still be signed in.`,
+      ]),
+    );
+    done();
   });
 });
 

@@ -5,6 +5,15 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Server: a device stays signed in until it has not been used for 90 days (`SESSION_DAYS`, was 30),
+  and for a year after signing in at the latest (`SESSION_MAX_DAYS`, new). Devices that are signed
+  in now get the same end; one that signed in more than a year ago has to sign in again. A
+  `SESSION_DAYS` in your own environment still counts, and both have to be 1 to 3650.
+- "Sign out everywhere" in the editor signs out all devices, this one too, and ends the sign-in links
+  that were not used yet (`POST /api/v1/auth/logout-everywhere`). It asks first, and says so when it
+  fails.
+- Kit: the hook passes a renewed session cookie on to the browser. Before, it was often lost, and a
+  browser could be signed out although it was used.
 - Kit: photo fields ask for JPEG, PNG or WebP, so an iPhone sends a JPEG instead of a HEIC.
 - Server: a map seed from OpenStreetMap ends after 30 seconds at the latest and refuses a reply
   over 16 MB or 250,000 points with a request for a smaller radius. Turning the reply into a map
