@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import pytest_asyncio
 from httpx import AsyncClient
 from pydantic import ValidationError
 
@@ -375,3 +376,55 @@ async def test_a_dive_file_with_two_notes_for_one_person_is_reported_not_loaded(
     await store.reload()
     assert 1 not in store.dives
     assert store.errors
+
+
+@pytest_asyncio.fixture
+async def alike(owner_client: AsyncClient, store: Store) -> Store:
+    """Jan, whose id is the slug of Jan Smit, and both their notes on dive 1; Jan's is private."""
+    for name in ({"first_name": "Jan", "last_name": "Smit"}, {"first_name": "Jan"}):
+        assert (await owner_client.post(f"{ADMIN}/people", json=name)).status_code == 201
+    assert {p.id: p.slug for p in store.people.values() if p.first_name == "Jan"} == {
+        "jan_smit": "jan",
+        "jan": "jan-2",
+    }
+
+    def change(dive: DiveRecord) -> DiveRecord:
+        dive.people = ["jan", "jan_smit"]
+        dive.buddy_notes = [note("jan", comment="Jan", public=False), note("jan_smit")]
+        return dive
+
+    await store.update_dive(1, change, "Both sign")
+    return store
+
+
+@pytest.mark.parametrize("backwards", [False, True])
+async def test_a_choice_for_one_note_never_counts_for_another(
+    owner_client: AsyncClient, alike: Store, backwards: bool
+) -> None:
+    edits = [{"person": "jan-2", "public": False}, {"person": "jan", "public": True}]
+    body = await form_body(owner_client, 1, buddy_notes=edits[::-1] if backwards else edits)
+    assert (await owner_client.put(f"{ADMIN}/dives/1", json=body)).status_code == 200
+    public = {n.person: n.public for n in alike.dives[1].buddy_notes}
+    assert public == {"jan": False, "jan_smit": True}
+
+
+async def test_a_name_means_the_person_with_that_slug_before_the_one_with_that_id(
+    owner_client: AsyncClient, alike: Store
+) -> None:
+    gone = await owner_client.delete(f"{ADMIN}/dives/1/buddy-notes/jan")
+    assert gone.status_code == 204
+    assert [n.person for n in alike.dives[1].buddy_notes] == ["jan"]
+
+
+async def test_a_new_slug_is_nobody_elses_id_and_a_present_one_stays(
+    owner_client: AsyncClient, alike: Store
+) -> None:
+    await alike.save_person(PersonRecord(id="kees", slug="keesje", first_name="Kees"), "add")
+    made = await owner_client.post(
+        f"{ADMIN}/people", json={"first_name": "Kees", "last_name": "Bakker"}
+    )
+    assert made.json()["slug"] == "kees-2"
+    saved = await owner_client.put(
+        f"{ADMIN}/people/jan_smit", json={"first_name": "Jan", "last_name": "Smit"}
+    )
+    assert saved.json()["slug"] == "jan"

@@ -5,8 +5,10 @@ from fastapi import Depends, HTTPException, Request, Response, status
 
 from divelog_server.core.config import get_settings
 from divelog_server.services import auth as auth_service
+from divelog_server.services import signing
 from divelog_server.store.git import GitRepo
 from divelog_server.store.manifest import locate_commons, read_manifest
+from divelog_server.store.models import DiveRecord
 from divelog_server.store.sources import CommonsSource
 from divelog_server.store.state import AdminSession, AuthState
 from divelog_server.store.store import Store
@@ -27,6 +29,8 @@ def get_store() -> Store:
             author_email=settings.GIT_AUTHOR_EMAIL or settings.OWNER_EMAIL,
             enabled=settings.GIT_ENABLED,
             ssh_key_path=settings.GIT_SSH_KEY_PATH,
+            known_hosts=settings.GIT_SSH_KNOWN_HOSTS,
+            state_dir=Path(settings.STATE_DIR),
         )
         _store = Store(
             root,
@@ -37,8 +41,16 @@ def get_store() -> Store:
             public_commons=settings.PUBLIC_COMMONS_SITES,
             public_commons_regions=settings.public_commons_regions,
         )
+        _store.on_read = _follow_commits
+        git.settle()
+        if _store.commons is not None:
+            _store.commons.git.settle()
         _store.load()
     return _store
+
+
+def _follow_commits(before: dict[int, DiveRecord]) -> None:
+    signing.follow_commits(get_store(), get_state(), before)
 
 
 def build_commons() -> CommonsSource | None:
@@ -66,6 +78,8 @@ def build_commons() -> CommonsSource | None:
         author_email="",
         enabled=settings.COMMONS_GIT_ENABLED,
         ssh_key_path=settings.GIT_SSH_KEY_PATH,
+        known_hosts=settings.GIT_SSH_KNOWN_HOSTS,
+        state_dir=Path(settings.STATE_DIR),
         readonly=True,
     )
     return CommonsSource(root, git, name=name)

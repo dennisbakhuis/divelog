@@ -29,8 +29,9 @@ from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
 from divelog_server.services.auth import hash_token
 from divelog_server.services.email import send_mail
+from divelog_server.store.log_repo import ChangedError
 from divelog_server.store.models import BuddyNoteRecord, DiveRecord, PersonRecord
-from divelog_server.store.state import AuthState, SignInvite
+from divelog_server.store.state import AuthState, DiveMark, SignInvite
 from divelog_server.store.store import Store
 
 logger = logging.getLogger(__name__)
@@ -72,9 +73,90 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def dive_invites(state: AuthState, number: int) -> dict[str, SignInvite]:
-    """The invites of dive ``number`` by person id; one per person."""
-    return {i.person: i for i in state.sign_invites.values() if i.dive == number}
+def dive_invites(state: AuthState, dive: DiveRecord) -> dict[str, SignInvite]:
+    """The invites of ``dive`` by person id; one per person."""
+    return {i.person: i for i in state.sign_invites.values() if i.is_for(dive)}
+
+
+async def mark_invites(store: Store, state: AuthState) -> None:
+    """Tie the invites from before marks to the dive that has their number now.
+
+    Runs at the start of the server, before a pull can move the numbers. An invite whose dive
+    is gone or no longer names its buddy is dropped, so that it never fits a later dive; one
+    whose dive cannot be read waits for the next start.
+    """
+    async with state.lock:
+        changed = _move_invites(store, state, {})
+        for token_hash, invite in list(state.sign_invites.items()):
+            dive = store.dives.get(invite.dive)
+            unread = dive is None and (not store.dives or store.dive_path(invite.dive).exists())
+            if invite.mark is not None or unread:
+                continue
+            if dive is not None and invite.person in dive.people:
+                invite.mark = DiveMark.of(dive)
+            else:
+                del state.sign_invites[token_hash]
+            changed = True
+        if changed:
+            state.save()
+
+
+def dive_of(store: Store, invite: SignInvite) -> DiveRecord | None:
+    """The dive ``invite`` is for, also when its number changed.
+
+    When the dive that has the number is another one, it is the only dive that names the buddy
+    and has the mark; None when no dive or more than one does.
+    """
+    dive = store.dives.get(invite.dive)
+    if dive is not None and invite.is_for(dive):
+        return dive
+    if invite.mark is None:
+        return None
+    dives = store.dives.values()
+    fits = [d for d in dives if invite.person in d.people and invite.mark.fits(d)]
+    return fits[0] if len(fits) == 1 else None
+
+
+def follow_commits(store: Store, state: AuthState, before: dict[int, DiveRecord]) -> None:
+    """Keep the invites with their dives when commits changed numbers or start times.
+
+    ``before`` are the dives from before those commits. Runs without the state lock, as it does
+    not wait for anything halfway; whoever holds that lock looks the dive up again after a wait.
+    """
+    try:
+        if _move_invites(store, state, before):
+            state.save()
+    except Exception:
+        logger.exception("the sign invites could not be moved along with their dives")
+
+
+def _move_invites(store: Store, state: AuthState, before: dict[int, DiveRecord]) -> bool:
+    changed = False
+    for invite in state.sign_invites.values():
+        if invite.mark is None:
+            continue
+        dive = dive_of(store, invite) or _corrected(store, invite, before)
+        if dive is None or (invite.dive == dive.number and invite.mark == DiveMark.of(dive)):
+            continue
+        invite.dive, invite.mark = dive.number, DiveMark.of(dive)
+        changed = True
+    return changed
+
+
+def _corrected(
+    store: Store, invite: SignInvite, before: dict[int, DiveRecord]
+) -> DiveRecord | None:
+    """The dive with the number and day of ``invite`` whose start was corrected.
+
+    Not a dive that had another number before.
+    """
+    dive, earlier = store.dives.get(invite.dive), before.get(invite.dive)
+    if dive is None or earlier is None or not invite.is_for(earlier):
+        return None
+    if invite.person not in dive.people or dive.date != earlier.date:
+        return None
+    others = (d for number, d in before.items() if number != dive.number)
+    return None if any(DiveMark.of(d).fits(dive) for d in others) else dive
 
 
 def sign_link(number: int, token: str) -> str:
@@ -164,14 +246,15 @@ async def request_signatures(
     MailFailed
         A mail could not be sent; that buddy's invite is as it was before.
     """
-    if dive.visibility == "draft":
-        raise DraftDive(f"Dive #{dive.number} is a draft; publish it before asking buddies")
-    names = list(dict.fromkeys(people if people is not None else _slugs(store, dive)))
     settings = get_settings()
     skipped: list[SignSkip] = []
     targets: list[_Target] = []
     async with state.lock:
-        invites = dive_invites(state, dive.number)
+        dive = store.dives.get(dive.number, dive)
+        if dive.visibility == "draft":
+            raise DraftDive(f"Dive #{dive.number} is a draft; publish it before asking buddies")
+        names = list(dict.fromkeys(people if people is not None else _slugs(store, dive)))
+        invites = dive_invites(state, dive)
         for name in names:
             person = notes_service.dive_person(store, dive, name)
             if person is None:
@@ -181,7 +264,8 @@ async def request_signatures(
             if skip is not None:
                 skipped.append(skip)
                 continue
-            targets.append(_claim(state, dive.number, person, settings.SIGN_INVITE_DAYS))
+            address = person.email or ""
+            targets.append(_claim(state, dive, person, address, settings.SIGN_INVITE_DAYS))
         if targets:
             state.save()
     sent, failed = await _mail(store, dive, targets)
@@ -191,9 +275,7 @@ async def request_signatures(
     return SignRequestsOut(
         sent=sent,
         skipped=skipped,
-        sign_requests=notes_service.sign_requests(
-            store, dive, dive_invites(state, dive.number), _now()
-        ),
+        sign_requests=notes_service.sign_requests(store, dive, dive_invites(state, dive), _now()),
     )
 
 
@@ -203,7 +285,7 @@ async def take_link(
     """A new sign link for ``person``, for the owner to pass on; nothing is mailed.
 
     Only a hash of a token is kept, so an earlier link cannot be shown again: the new one
-    takes its place.
+    takes its place. No address belongs to it, so it keeps working when the buddy's changes.
 
     Raises
     ------
@@ -218,9 +300,9 @@ async def take_link(
             raise DraftDive(f"Dive #{dive.number} is a draft; publish it before asking buddies")
         if notes_service.note_of(dive, person.id) is not None:
             raise AlreadySigned(f"{person.first_name} signed this dive already")
-        target = _claim(state, dive.number, person, get_settings().SIGN_INVITE_DAYS)
+        target = _claim(state, dive, person, "", get_settings().SIGN_INVITE_DAYS)
         state.save()
-        invites = dive_invites(state, dive.number)
+        invites = dive_invites(state, dive)
     return SignLinkOut(
         url=sign_link(dive.number, target.token),
         expires_at=invites[person.id].expires_at,
@@ -232,22 +314,28 @@ def _slugs(store: Store, dive: DiveRecord) -> list[str]:
     return [notes_service.person_slug(store, pid) for pid in dive.people]
 
 
-def _claim(state: AuthState, number: int, person: PersonRecord, days: int) -> _Target:
+def _claim(
+    state: AuthState, dive: DiveRecord, person: PersonRecord, address: str, days: int
+) -> _Target:
     """Store a new invite for ``person``, taking the place of any earlier one."""
-    replaced = {
-        h: i for h, i in state.sign_invites.items() if i.dive == number and i.person == person.id
+    earlier = {
+        h: i
+        for h, i in state.sign_invites.items()
+        if i.dive == dive.number and i.person == person.id
     }
-    for token_hash in replaced:
+    for token_hash in earlier:
         del state.sign_invites[token_hash]
+    replaced = {h: i for h, i in earlier.items() if i.is_for(dive)}
     token = secrets.token_urlsafe(32)
     token_hash = hash_token(token)
     now = _now()
     state.sign_invites[token_hash] = SignInvite(
-        dive=number,
+        dive=dive.number,
         person=person.id,
-        email=person.email or "",
+        email=address,
         created_at=now,
         expires_at=now + timedelta(days=days),
+        mark=DiveMark.of(dive),
     )
     return _Target(person=person, token=token, token_hash=token_hash, replaced=replaced)
 
@@ -276,8 +364,12 @@ async def _roll_back(state: AuthState, failed: list[_Target]) -> None:
     """Bring back the links that ``failed`` replaced, unless a newer link took their place."""
     async with state.lock:
         for target in failed:
-            if state.sign_invites.pop(target.token_hash, None) is not None:
-                state.sign_invites.update(target.replaced)
+            failed_one = state.sign_invites.pop(target.token_hash, None)
+            if failed_one is None:
+                continue
+            now_at = {"dive": failed_one.dive, "mark": failed_one.mark}
+            for token_hash, invite in target.replaced.items():
+                state.sign_invites[token_hash] = invite.model_copy(update=now_at)
         state.save()
 
 
@@ -294,22 +386,26 @@ async def withdraw(state: AuthState, number: int, person_id: str) -> bool:
     return bool(gone)
 
 
-async def follow_dive(state: AuthState, previous_number: int, dive: DiveRecord | None) -> None:
-    """Keep the invites of a saved or deleted dive in step with it.
+async def follow_dive(state: AuthState, previous: DiveRecord, dive: DiveRecord | None) -> None:
+    """Keep the invites of a saved or deleted dive, ``previous`` before that, in step with it.
 
-    A deleted dive (``dive`` None) takes its invites along; a renumbered one moves them; a
-    buddy taken off the dive loses theirs, so the link stops working.
+    A deleted dive (``dive`` None) takes its invites along; one with a new number or start
+    moves them; a buddy taken off the dive loses theirs, so the link stops working.
     """
     async with state.lock:
         changed = False
         for token_hash, invite in list(state.sign_invites.items()):
-            if invite.dive != previous_number:
+            if dive is None:
+                if invite.dive == previous.number:
+                    del state.sign_invites[token_hash]
+                    changed = True
+            elif not invite.is_for(previous):
                 continue
-            if dive is None or invite.person not in dive.people:
+            elif invite.person not in dive.people:
                 del state.sign_invites[token_hash]
                 changed = True
-            elif dive.number != previous_number:
-                invite.dive = dive.number
+            elif invite.dive != dive.number or invite.mark != DiveMark.of(dive):
+                invite.dive, invite.mark = dive.number, DiveMark.of(dive)
                 changed = True
         if changed:
             state.save()
@@ -330,11 +426,11 @@ def _fitting(store: Store, invite: SignInvite | None) -> _Link:
     """The invite with its dive and buddy while its link works; else :class:`SignLinkGone`."""
     if invite is None or invite.expires_at <= _now():
         raise SignLinkGone("This sign link has expired")
-    dive = store.dives.get(invite.dive)
+    dive = dive_of(store, invite)
     person = store.people.get(invite.person)
     if dive is None or dive.visibility == "draft" or person is None:
         raise SignLinkGone("This sign link has expired")
-    if invite.person not in dive.people:
+    if invite.person not in dive.people or not invite.reaches(person):
         raise SignLinkGone("This sign link has expired")
     return _Link(invite=invite, dive=dive, person=person)
 
@@ -425,31 +521,37 @@ async def sign(
         The link was used, or the buddy's note exists already.
     """
     async with state.lock:
-        link = _resolve(store, state, token)
-        if link.invite.used_at is not None:
-            raise AlreadySigned("This dive is signed already")
-        person_id = link.person.id
-        note = BuddyNoteRecord(
-            person=person_id,
-            comment=body.comment,
-            strokes=body.strokes,
-            signed_at=_now().replace(microsecond=0),
-            public=body.public,
-        )
-
-        def change(dive: DiveRecord) -> DiveRecord:
-            if person_id not in dive.people or dive.visibility == "draft":
-                raise SignLinkGone("This sign link has expired")
-            if notes_service.note_of(dive, person_id) is not None:
+        while True:
+            link = _resolve(store, state, token)
+            if link.invite.used_at is not None:
                 raise AlreadySigned("This dive is signed already")
-            dive.buddy_notes.append(note)
-            return dive
+            try:
+                note = await _write_note(store, link, body)
+            except (KeyError, ChangedError):
+                continue
+            link.invite.used_at = _now()
+            state.save()
+            return link.dive.number, note
 
-        message = f"Add {link.person.first_name}'s note to dive #{link.dive.number}"
-        try:
-            await store.update_dive(link.dive.number, change, message)
-        except KeyError:
-            raise SignLinkGone("This sign link has expired") from None
-        link.invite.used_at = _now()
-        state.save()
-    return link.dive.number, note
+
+async def _write_note(store: Store, link: _Link, body: SignIn) -> BuddyNoteRecord:
+    """Put the note on the dive; raises ChangedError when the dive got another number."""
+    note = BuddyNoteRecord(
+        person=link.person.id,
+        comment=body.comment,
+        strokes=body.strokes,
+        signed_at=_now().replace(microsecond=0),
+        public=body.public,
+    )
+
+    def change(dive: DiveRecord) -> DiveRecord:
+        if _fitting(store, link.invite).dive.number != dive.number:
+            raise ChangedError
+        if notes_service.note_of(dive, link.person.id) is not None:
+            raise AlreadySigned("This dive is signed already")
+        dive.buddy_notes.append(note)
+        return dive
+
+    message = f"Add {link.person.first_name}'s note to dive #{link.dive.number}"
+    await store.update_dive(link.dive.number, change, message)
+    return note

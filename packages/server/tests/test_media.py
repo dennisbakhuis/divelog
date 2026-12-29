@@ -444,8 +444,8 @@ async def test_a_refused_photo_leaves_the_old_one(
     [
         ("dives/3", "dives/3/attachments", "delete_dive"),
         ("people/solo", "people/solo/avatar", "delete_person"),
-        ("people/solo/avatar", "people/solo/avatar", "save_person"),
-        ("gear/photo", "gear/items/lamp/photo", "save_gear"),
+        ("people/solo/avatar", "people/solo/avatar", "update_person"),
+        ("gear/photo", "gear/items/lamp/photo", "update_gear"),
     ],
 )
 async def test_files_stay_when_the_record_cannot_be_saved(
@@ -458,7 +458,7 @@ async def test_files_stay_when_the_record_cannot_be_saved(
 ) -> None:
     photo = await upload(owner_client, upload_to, "a.jpg", jpeg())
 
-    async def fail(*args: Any) -> None:
+    async def fail(*args: Any, **kwargs: Any) -> None:
         raise CommonsEditError("the disk is full")
 
     with monkeypatch.context() as broken:
@@ -474,7 +474,7 @@ async def test_files_stay_when_the_record_cannot_be_saved(
     files = [p for p in Path(get_settings().MEDIA_ROOT).rglob("*") if p.is_file()]
     assert files and all(p.name.startswith(stem) for p in files)
     assert (await owner_client.get(photo["url"])).status_code == 200
-    if writer == "save_gear":
+    if writer == "update_gear":
         assert [m.id for m in store.gear_items["lamp"].media] == [photo["id"]]
     if writer.startswith("delete"):
         assert (await owner_client.delete(f"{ADMIN}/{target}")).status_code == 204
@@ -535,10 +535,10 @@ async def test_a_refused_delete_keeps_the_file(
 ) -> None:
     photo = await upload(owner_client, "sites/ressel/attachments", "a.jpg", jpeg())
 
-    async def refuse(record: SiteRecord, message: str, **kwargs: Any) -> SiteRecord:
+    async def refuse(*args: Any, **kwargs: Any) -> SiteRecord:
         raise CommonsEditError("commons site; fork to edit")
 
-    monkeypatch.setattr(store, "save_site", refuse)
+    monkeypatch.setattr(store, "update_site", refuse)
     assert (await owner_client.delete(f"{ADMIN}/attachments/{photo['id']}")).status_code == 422
     assert (await owner_client.get(photo["url"])).status_code == 200
 

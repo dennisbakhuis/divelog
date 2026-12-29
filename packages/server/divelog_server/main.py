@@ -10,8 +10,10 @@ from divelog_server.api.v1 import media_router
 from divelog_server.api.v1 import router as v1_router
 from divelog_server.core.body_limit import BodyLimitMiddleware
 from divelog_server.core.config import check_session_secret, get_settings
-from divelog_server.core.deps import get_store
+from divelog_server.core.deps import get_state, get_store
 from divelog_server.core.logging import configure_logging
+from divelog_server.services.signing import mark_invites
+from divelog_server.store.log_repo import ConflictError
 from divelog_server.store.store import CommonsEditError
 
 logger = logging.getLogger(__name__)
@@ -25,6 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store = get_store()
     if not store.dives and not store.sites:
         logger.warning("store is empty: is DATA_ROOT=%s a checkout of the data repo?", store.root)
+    await mark_invites(store, get_state())
     yield
 
 
@@ -48,6 +51,11 @@ def create_app() -> FastAPI:
     async def commons_edit(request: Request, exc: CommonsEditError) -> JSONResponse:
         """A write that would change a commons record: 422 with the reason."""
         return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @application.exception_handler(ConflictError)
+    async def conflict(request: Request, exc: ConflictError) -> JSONResponse:
+        """A write that does not fit what the log holds by now: 409 with the reason."""
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @application.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:

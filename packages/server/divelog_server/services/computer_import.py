@@ -17,6 +17,7 @@ from uuid import uuid4
 from divelog_server.importers.shearwater import ShearwaterDive, gas_of
 from divelog_server.services.storage import get_storage
 from divelog_server.store.files import read_json
+from divelog_server.store.log_repo import ChangedError, Seen
 from divelog_server.store.models import DiveRecord
 from divelog_server.store.store import Store
 
@@ -458,7 +459,12 @@ async def apply(
             return target
 
         message = f"Attach {label} #{numbered} to dive #{match.dive.number}"
-        return (await store.update_dive(match.dive.number, attach, message)).number
+        try:
+            found = Seen(match.dive, -1)
+            saved = await store.update_dive(match.dive.number, attach, message, seen=found)
+        except ChangedError:
+            raise KeyError(match.dive.number) from None
+        return saved.number
 
     gas, o2, he = gas_of(dive)
 

@@ -85,6 +85,7 @@ from divelog_server.services.storage import (
     variant_key,
 )
 from divelog_server.store.countries import COUNTRIES
+from divelog_server.store.log_repo import ChangedError, FileTakenError, Gear, Seen
 from divelog_server.store.models import (
     DiveRecord,
     GearItemRecord,
@@ -117,6 +118,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_owner)])
 
 PRIVATE_KINDS = frozenset({"scan", "map"})
+
+MediaOwner = DiveRecord | SiteRecord | PersonRecord | GearItemRecord
 
 
 def slugify(value: str, sep: str = "-") -> str:
@@ -196,18 +199,22 @@ async def admin_dive_page(
 @router.post("/dives/publish", response_model=DivesPublishOut)
 async def admin_publish_dives(body: DivesPublishIn, store: StoreDep) -> DivesPublishOut:
     """Make the listed drafts public in one commit; other dives are left as they are."""
-    published: list[DiveRecord] = []
-    unchanged: list[int] = []
-    for number in dict.fromkeys(body.numbers):
-        dive = store.dives.get(number)
-        if dive is None or dive.visibility != "draft":
-            unchanged.append(number)
-            continue
-        published.append(dive.model_copy(update={"visibility": "public"}, deep=True))
-    if published:
-        numbers = ", ".join(f"#{d.number}" for d in published)
-        await store.save_dives(published, f"Publish {_count(len(published), 'dive')}: {numbers}")
-    return DivesPublishOut(published=[d.number for d in published], unchanged=unchanged)
+
+    def publish(dive: DiveRecord) -> DiveRecord | None:
+        if dive.visibility != "draft":
+            return None
+        dive.visibility = "public"
+        return dive
+
+    def message(dives: list[DiveRecord]) -> str:
+        numbers = ", ".join(f"#{d.number}" for d in dives)
+        return f"Publish {_count(len(dives), 'dive')}: {numbers}"
+
+    numbers = list(dict.fromkeys(body.numbers))
+    published = [d.number for d in await store.update_dives(numbers, publish, message)]
+    return DivesPublishOut(
+        published=published, unchanged=[n for n in numbers if n not in published]
+    )
 
 
 @router.get("/dives/{number}", response_model=DiveAdminOut)
@@ -227,8 +234,10 @@ async def admin_update_dive(
     ``public``, and deletes the rest. Sign invites follow a new number; a buddy taken off the
     dive loses theirs.
     """
+    before: list[DiveRecord] = []
 
     def change(dive: DiveRecord) -> DiveRecord:
+        before.append(dive.model_copy(deep=True))
         if body.number != number and body.number in store.dives:
             raise HTTPException(status_code=409, detail=f"Dive #{body.number} already exists")
         record = _apply_dive(store, dive, body)
@@ -238,18 +247,20 @@ async def admin_update_dive(
         return record
 
     record = await _update_dive(store, number, change, f"Update dive #{body.number}")
-    await signing.follow_dive(state, number, record)
+    await signing.follow_dive(state, before[0], record)
     return _admin_out(store, state, record)
 
 
 @router.delete("/dives/{number}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_dive(number: int, store: StoreDep, state: StateDep) -> None:
     """Delete a dive, its files no other record uses, and the invites to sign it."""
-    dive = _dive_or_404(store, number)
-    files = list(dive.media)
-    await store.delete_dive(number, f"Delete dive #{number}")
-    await signing.follow_dive(state, number, None)
-    await _delete_unused(store, files)
+    _dive_or_404(store, number)
+    try:
+        dive = await store.delete_dive(number, f"Delete dive #{number}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Dive not found") from None
+    await signing.follow_dive(state, dive, None)
+    await _delete_unused(store, dive.media)
 
 
 @router.patch("/dives/{number}", response_model=DiveAdminOut)
@@ -342,7 +353,7 @@ async def admin_delete_buddy_note(number: int, person: str, store: StoreDep) -> 
 
 
 def _admin_out(store: Store, state: AuthState, dive: DiveRecord) -> DiveAdminOut:
-    return dive_service.dive_admin_out(store, dive, signing.dive_invites(state, dive.number))
+    return dive_service.dive_admin_out(store, dive, signing.dive_invites(state, dive))
 
 
 def _buddy_or_404(store: Store, dive: DiveRecord, person: str) -> PersonRecord:
@@ -396,7 +407,7 @@ async def admin_upload_attachment(
     Photos are recognised by their bytes, whatever type was declared. Without ``public`` a
     photo is public unless it is a scan or a map; a file that is not a photo is private.
     """
-    _dive_or_404(store, number)
+    seen = store.seen(_dive_or_404(store, number))
     media = await _store_upload(file, kind, public, image_public=kind not in PRIVATE_KINDS)
 
     def change(dive: DiveRecord) -> DiveRecord:
@@ -407,10 +418,13 @@ async def admin_upload_attachment(
         return dive
 
     try:
-        await store.update_dive(number, change, f"Attach {kind} to dive #{number}")
+        await store.update_dive(number, change, f"Attach {kind} to dive #{number}", seen=seen)
     except KeyError:
-        await _delete_files(get_storage(), media)
+        await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Dive not found") from None
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
     return dive_service.attachment_out(media)
 
 
@@ -427,7 +441,7 @@ async def admin_upload_site_attachment(
     public: bool | None = None,
 ) -> AttachmentOut:
     """Store a file and attach it to a site; without ``public`` a photo is public, a map is not."""
-    _site_or_404(store, site_id)
+    seen = store.seen(_site_or_404(store, site_id))
     media = await _store_upload(file, kind, public, image_public=kind not in PRIVATE_KINDS)
 
     def change(site: SiteRecord) -> SiteRecord:
@@ -436,10 +450,13 @@ async def admin_upload_site_attachment(
         return site
 
     try:
-        await store.update_site(site_id, change, f"Attach {kind} to site {site_id}")
+        await store.update_site(site_id, change, f"Attach {kind} to site {site_id}", seen=seen)
     except KeyError:
-        await _delete_files(get_storage(), media)
+        await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Site not found") from None
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
     return dive_service.attachment_out(media)
 
 
@@ -473,14 +490,21 @@ async def admin_order_site_attachments(
 async def admin_upload_avatar(
     person_id: str, store: StoreDep, file: UploadFile = File(...)
 ) -> AttachmentOut:
-    _person_or_404(store, person_id)
+    seen = store.seen(_person_or_404(store, person_id))
     media = await _store_upload(file, "avatar", True, image_only=True)
-    person = _person_or_404(store, person_id)
-    old = [m for m in person.media if m.kind == "avatar"]
-    kept = [m for m in person.media if m.kind != "avatar"]
-    changed = person.model_copy(update={"media": [*kept, media], "avatar": media.id})
+    old: list[MediaRef] = []
+
+    def change(person: PersonRecord) -> PersonRecord:
+        old.extend(m for m in person.media if m.kind == "avatar")
+        person.media = [*(m for m in person.media if m.kind != "avatar"), media]
+        person.avatar = media.id
+        return person
+
     try:
-        await store.save_person(changed, f"Set avatar for {person.id}")
+        await store.update_person(person_id, change, f"Set avatar for {person_id}", seen=seen)
+    except KeyError:
+        await _delete_unused(store, [media])
+        raise HTTPException(status_code=404, detail="Person not found") from None
     except Exception:
         await _delete_unused(store, [media])
         raise
@@ -500,12 +524,18 @@ async def admin_upload_gear_photo(
     if item is None:
         raise HTTPException(status_code=404, detail="Gear item not found")
     media = await _store_upload(file, "photo", True, image_only=True)
-    old = item.media
-    item.media = [media]
+    old: list[MediaRef] = []
+
+    def change(gear: Gear) -> None:
+        old.extend(gear.items[item_id].media)
+        gear.items[item_id].media = [media]
+
     try:
-        await store.save_gear(f"Set photo for gear item {item_id}")
+        await store.update_gear(change, f"Set photo for gear item {item_id}")
+    except KeyError:
+        await _delete_unused(store, [media])
+        raise HTTPException(status_code=404, detail="Gear item not found") from None
     except Exception:
-        item.media = old
         await _delete_unused(store, [media])
         raise
     await _delete_unused(store, old)
@@ -549,19 +579,14 @@ async def admin_patch_attachment(
     media_id: str, body: AttachmentPatch, store: StoreDep
 ) -> AttachmentOut:
     """Change caption, credit, kind, order, visibility or the licence, author and source."""
-    owner, record, media = _media_or_404(store, media_id)
+    owner = _media_or_404(store, media_id)[0]
+
+    def change(record: MediaOwner) -> None:
+        _patch_media(_own_media_or_404(record, media_id), body)
+
     message = f"Update attachment on {owner[0]} {owner[1]}"
-    if isinstance(record, DiveRecord):
-
-        def change(dive: DiveRecord) -> DiveRecord:
-            _patch_media(_dive_media_or_404(dive, media_id), body)
-            return dive
-
-        saved = await _update_dive(store, record.number, change, message)
-        return dive_service.attachment_out(_dive_media_or_404(saved, media_id))
-    _patch_media(media, body)
-    await _save_owner(store, owner, record, message)
-    return dive_service.attachment_out(media)
+    saved = await _update_owner(store, owner, change, message)
+    return dive_service.attachment_out(_own_media_or_404(saved, media_id))
 
 
 def _patch_media(media: MediaRef, body: AttachmentPatch) -> None:
@@ -571,8 +596,8 @@ def _patch_media(media: MediaRef, body: AttachmentPatch) -> None:
         setattr(media, key, value)
 
 
-def _dive_media_or_404(dive: DiveRecord, media_id: str) -> MediaRef:
-    media = next((m for m in dive.media if m.id == media_id), None)
+def _own_media_or_404(record: MediaOwner, media_id: str) -> MediaRef:
+    media = next((m for m in record.media if m.id == media_id), None)
     if media is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
     return media
@@ -580,32 +605,20 @@ def _dive_media_or_404(dive: DiveRecord, media_id: str) -> MediaRef:
 
 @router.delete("/attachments/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_attachment(media_id: str, store: StoreDep) -> None:
-    owner, record, media = _media_or_404(store, media_id)
-    if isinstance(record, DiveRecord):
+    owner, media = _media_or_404(store, media_id)
 
-        def change(dive: DiveRecord) -> DiveRecord:
-            dive.media.remove(_dive_media_or_404(dive, media_id))
-            if dive.cover == media_id:
-                dive.cover = None
-            return dive
+    def change(record: MediaOwner) -> None:
+        record.media.remove(_own_media_or_404(record, media_id))
+        if isinstance(record, DiveRecord) and record.cover == media_id:
+            record.cover = None
+        if isinstance(record, PersonRecord) and record.avatar == media_id:
+            record.avatar = None
 
-        message = f"Remove attachment from {owner[0]} {owner[1]}"
-        await _update_dive(store, record.number, change, message)
-        await _delete_unused(store, [media])
-        return
-    if isinstance(record, PersonRecord) and record.avatar == media.id:
-        record.avatar = None
-    record.media.remove(media)
-    await _save_owner(store, owner, record, f"Remove attachment from {owner[0]} {owner[1]}")
+    await _update_owner(store, owner, change, f"Remove attachment from {owner[0]} {owner[1]}")
     await _delete_unused(store, [media])
 
 
-MediaOwner = DiveRecord | SiteRecord | PersonRecord | GearItemRecord
-
-
-def _media_or_404(
-    store: Store, media_id: str
-) -> tuple[tuple[str, str | int], MediaOwner, MediaRef]:
+def _media_or_404(store: Store, media_id: str) -> tuple[tuple[str, str | int], MediaRef]:
     owner = store.media_owner.get(media_id)
     if owner is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
@@ -621,23 +634,29 @@ def _media_or_404(
         record = store.gear_items.get(str(key))
     if record is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
-    media = next((m for m in record.media if m.id == media_id), None)
-    if media is None:
-        raise HTTPException(status_code=404, detail="Attachment not found")
-    return owner, record, media
+    return owner, _own_media_or_404(record, media_id)
 
 
-async def _save_owner(
-    store: Store, owner: tuple[str, str | int], record: MediaOwner, message: str
-) -> None:
-    if isinstance(record, DiveRecord):
-        await store.save_dive(record, message)
-    elif isinstance(record, SiteRecord):
-        await store.save_site(record, message)
-    elif isinstance(record, PersonRecord):
-        await store.save_person(record, message)
-    else:
-        await store.save_gear(message)
+async def _update_owner(
+    store: Store, owner: tuple[str, str | int], change: Callable[[MediaOwner], None], message: str
+) -> MediaOwner:
+    """Apply ``change`` to the record that has a file, as it is stored now; 404 when it is gone."""
+    kind, key = owner
+
+    def changed[T: MediaOwner](record: T) -> T:
+        change(record)
+        return record
+
+    try:
+        if kind == "dive":
+            return await store.update_dive(int(key), changed, message)
+        if kind == "site":
+            return await store.update_site(str(key), changed, message)
+        if kind == "person":
+            return await store.update_person(str(key), changed, message)
+        return await store.update_gear(lambda gear: changed(gear.items[str(key)]), message)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Attachment not found") from None
 
 
 async def _store_upload(
@@ -737,6 +756,22 @@ def _site_or_404(store: Store, site_id: str) -> SiteRecord:
     return site
 
 
+async def _update_site(
+    store: Store,
+    site_id: str,
+    change: Callable[[SiteRecord], SiteRecord],
+    message: str,
+    *,
+    fork: bool = False,
+    note: str | None = None,
+) -> SiteRecord:
+    """:meth:`Store.update_site`, with a site that is gone answered as 404."""
+    try:
+        return await store.update_site(site_id, change, message, fork=fork, note=note)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Site not found") from None
+
+
 @router.get("/sites", response_model=list[SiteOut])
 async def admin_sites(store: StoreDep) -> list[SiteOut]:
     sites = sorted(store.sites.values(), key=lambda s: s.name.lower())
@@ -824,26 +859,30 @@ async def admin_update_site(
     revision; the server moves to the next revision when an objective field changes, with
     ``note`` as the changelog entry when one is given.
     """
-    site = _site_or_404(store, site_id)
+    _site_or_404(store, site_id)
     if body.site_id != site_id:
         raise HTTPException(status_code=422, detail="A site keeps its id")
-    record = _site_from(body, site)
     message = f"Fork site {site_id}" if fork else f"Update site {site_id}"
     note = (body.note or "").strip() or None
     if note:
         message = f"{message}: {note}"
-    saved = await store.save_site(record, message, fork=fork, note=note)
+    saved = await _update_site(
+        store, site_id, lambda site: _site_from(body, site), message, fork=fork, note=note
+    )
     return dive_service.site_out(store, saved, True)
 
 
 @router.patch("/sites/{site_id}", response_model=SiteOut)
 async def admin_patch_site(site_id: str, body: SitePatch, store: StoreDep) -> SiteOut:
     """Change the default map, prices or location visibility; the latter is objective."""
-    site = _site_or_404(store, site_id).model_copy(deep=True)
-    for key, value in body:
-        if value is not None:
-            setattr(site, key, value)
-    saved = await store.save_site(site, f"Update site {site_id}")
+
+    def change(site: SiteRecord) -> SiteRecord:
+        for key, value in body:
+            if value is not None:
+                setattr(site, key, value)
+        return site
+
+    saved = await _update_site(store, site_id, change, f"Update site {site_id}")
     return dive_service.site_out(store, saved, True)
 
 
@@ -867,11 +906,16 @@ async def admin_delete_site(site_id: str, store: StoreDep) -> None:
     """Delete a personal site, a fork (back to the commons) or the overlay of a commons site."""
     _site_or_404(store, site_id)
     origin = store.site_origin.get(site_id, "log")
-    if origin == "log" and store.dives_by_site.get(site_id):
-        raise HTTPException(status_code=409, detail="Site still has dives")
+
+    def check() -> None:
+        if store.site_origin.get(site_id) == "log" and store.dives_by_site.get(site_id):
+            raise HTTPException(status_code=409, detail="Site still has dives")
+
     what = {"log": "site", "fork": "fork of site", "commons": "overlay of site"}[origin]
     try:
-        await store.delete_site(site_id, f"Delete {what} {site_id}")
+        await store.delete_site(site_id, f"Delete {what} {site_id}", check)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Site not found") from None
     except MapInUseError as exc:
         raise HTTPException(status_code=409, detail=f"{exc}s of this site") from exc
 
@@ -906,14 +950,16 @@ def _map_or_404(store: Store, map_id: str) -> SiteMapRecord:
     "/sites/{site_id}/maps", response_model=SiteMapOut, status_code=status.HTTP_201_CREATED
 )
 async def admin_create_map(site_id: str, body: SiteMapIn, store: StoreDep) -> SiteMapOut:
-    site = _site_or_404(store, site_id)
-    record = SiteMapRecord(
-        id=_new_map_id(store, site_id),
-        site_id=site.site_id,
-        sort=len(store.maps_by_site.get(site_id, [])),
-        **body.data.model_dump(by_alias=True),
-    )
-    await store.save_map(record, f"Add map {record.id}" + (f": {body.note}" if body.note else ""))
+    def build() -> SiteMapRecord:
+        return SiteMapRecord(
+            id=_new_map_id(store, site_id),
+            site_id=_site_or_404(store, site_id).site_id,
+            sort=len(store.maps_by_site.get(site_id, [])),
+            **body.data.model_dump(by_alias=True),
+        )
+
+    note = f": {body.note}" if body.note else ""
+    record = await store.add_map(build, lambda drawn: f"Add map {drawn.id}{note}")
     return dive_service.site_map_out(store, record)
 
 
@@ -923,12 +969,12 @@ def _new_map_id(store: Store, site_id: str) -> str:
     if store.site_origin.get(site_id) in ("commons", "fork"):
         personal = sum(1 for m in existing if PERSONAL_MAP_ID.search(m))
         map_id = f"{site_id}-p{personal + 1}"
-        while map_id in store.maps:
+        while store.map_id_taken(map_id):
             personal += 1
             map_id = f"{site_id}-p{personal + 1}"
         return map_id
     map_id = f"{site_id}-{len(existing) + 1}"
-    while map_id in store.maps:
+    while store.map_id_taken(map_id):
         map_id = f"{site_id}-{uuid4().hex[:6]}"
     return map_id
 
@@ -940,20 +986,28 @@ async def admin_copy_map(map_id: str, store: StoreDep) -> SiteMapOut:
     The commons map stays as it is, and so do the routes that dives have on it. 409 when the
     map is already a personal one.
     """
-    source = _map_or_404(store, map_id)
-    if store.map_origin.get(map_id) != "commons":
-        raise HTTPException(status_code=409, detail="This map is already your own")
-    site = _site_or_404(store, source.site_id)
-    record = SiteMapRecord(
-        id=_new_map_id(store, source.site_id),
-        site_id=source.site_id,
-        sort=len(store.maps_by_site.get(source.site_id, [])),
-        copied_from=f"{source.id}@{source.revision}",
-        **source.model_dump(by_alias=True, include=set(SiteMap.model_fields)),
-    )
-    await store.save_map(record, f"Copy commons map {map_id} to {record.id}")
-    shown = site.model_copy(deep=True, update={"default_map": f"drawn:{record.id}"})
-    await store.save_site(shown, f"Show map {record.id} first on {source.site_id}")
+
+    def build() -> SiteMapRecord:
+        source = _map_or_404(store, map_id)
+        if store.map_origin.get(map_id) != "commons":
+            raise HTTPException(status_code=409, detail="This map is already your own")
+        _site_or_404(store, source.site_id)
+        return SiteMapRecord(
+            id=_new_map_id(store, source.site_id),
+            site_id=source.site_id,
+            sort=len(store.maps_by_site.get(source.site_id, [])),
+            copied_from=f"{source.id}@{source.revision}",
+            **source.model_dump(by_alias=True, include=set(SiteMap.model_fields)),
+        )
+
+    record = await store.add_map(build, lambda drawn: f"Copy commons map {map_id} to {drawn.id}")
+
+    def show(site: SiteRecord) -> SiteRecord:
+        site.default_map = f"drawn:{record.id}"
+        return site
+
+    message = f"Show map {record.id} first on {record.site_id}"
+    await _update_site(store, record.site_id, show, message)
     return dive_service.site_map_out(store, record)
 
 
@@ -978,7 +1032,7 @@ async def admin_seed_map(
     except OverpassError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     origin = {"lat": site.lat, "lon": site.lon, "name": site.name, "short_name": site.short_name}
-    raw = starter_map(origin, osm, radius)
+    raw = await asyncio.to_thread(starter_map, origin, osm, radius)
     return SiteMapSeedOut(
         source=body.source,
         radius_m=radius,
@@ -990,24 +1044,29 @@ async def admin_seed_map(
 @router.put("/maps/{map_id}", response_model=SiteMapOut)
 async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> SiteMapOut:
     """Overwrite the drawing; an unchanged one is not saved again."""
-    record = _map_or_404(store, map_id)
     incoming = body.data.model_dump(by_alias=True)
-    current = record.model_dump(by_alias=True, include=set(incoming))
-    if current == incoming:
-        return dive_service.site_map_out(store, record)
-    revision, changelog = prepend_change(
-        record.revision, record.changelog, body.note or "Updated the drawing", _author()
-    )
-    updated = SiteMapRecord.model_validate(
-        {
-            **record.model_dump(by_alias=True),
-            **incoming,
-            "revision": revision,
-            "changelog": changelog,
-        }
-    )
-    await store.save_map(updated, f"Update map {map_id}" + (f": {body.note}" if body.note else ""))
-    return dive_service.site_map_out(store, updated)
+
+    def change(record: SiteMapRecord) -> SiteMapRecord | None:
+        if record.model_dump(by_alias=True, include=set(incoming)) == incoming:
+            return None
+        revision, changelog = prepend_change(
+            record.revision, record.changelog, body.note or "Updated the drawing", _author()
+        )
+        return SiteMapRecord.model_validate(
+            {
+                **record.model_dump(by_alias=True),
+                **incoming,
+                "revision": revision,
+                "changelog": changelog,
+            }
+        )
+
+    message = f"Update map {map_id}" + (f": {body.note}" if body.note else "")
+    try:
+        saved = await store.update_map(map_id, change, message)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Map not found") from None
+    return dive_service.site_map_out(store, saved)
 
 
 @router.delete("/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1015,6 +1074,8 @@ async def admin_delete_map(map_id: str, store: StoreDep) -> None:
     _map_or_404(store, map_id)
     try:
         await store.delete_map(map_id, f"Delete map {map_id}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Map not found") from None
     except MapInUseError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -1022,13 +1083,7 @@ async def admin_delete_map(map_id: str, store: StoreDep) -> None:
 @router.put("/sites/{site_id}/maps/order", response_model=list[SiteMapOut])
 async def admin_order_maps(site_id: str, body: list[str], store: StoreDep) -> list[SiteMapOut]:
     _site_or_404(store, site_id)
-    position = {map_id: i for i, map_id in enumerate(body)}
-    records = [
-        store.maps[m] for m in store.maps_by_site.get(site_id, []) if store.map_origin[m] == "log"
-    ]
-    for record in records:
-        record.sort = position.get(record.id, len(body))
-    await store.save_maps(records, f"Reorder maps of {site_id}")
+    await store.order_maps(site_id, body, f"Reorder maps of {site_id}")
     ordered = [store.maps[m] for m in store.maps_by_site.get(site_id, [])]
     return [dive_service.site_map_out(store, m) for m in ordered]
 
@@ -1089,32 +1144,38 @@ async def admin_get_trip(slug: str, store: StoreDep) -> TripOut:
 
 @router.post("/trips", response_model=TripOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_trip(body: TripIn, store: StoreDep) -> TripOut:
-    if body.slug in store.trips:
-        raise HTTPException(status_code=409, detail="Trip slug already in use")
     trip = TripRecord(**body.model_dump(exclude={"description_md"}), body_md=body.description_md)
-    await store.save_trip(trip, f"Add trip {trip.slug}")
+    try:
+        await store.add_trip(trip, f"Add trip {trip.slug}")
+    except KeyError:
+        raise HTTPException(status_code=409, detail="Trip slug already in use") from None
     return _trip_out(trip, store.trip_index(True).trips.get(trip.slug))
 
 
 @router.put("/trips/{slug}", response_model=TripOut)
 async def admin_update_trip(slug: str, body: TripIn, store: StoreDep) -> TripOut:
     """Change an override's name, dates and description; ``merge`` and ``cover`` are kept."""
-    existing = store.trips.get(slug)
-    if existing is None:
-        raise HTTPException(status_code=404, detail="Trip not found")
-    payload = existing.model_dump() | body.model_dump(exclude={"description_md"}) | {"slug": slug}
-    trip = TripRecord.model_validate(payload)
-    trip.body_md = body.description_md
-    await store.save_trip(trip, f"Update trip {slug}")
+    fields = body.model_dump(exclude={"description_md"}) | {"slug": slug}
+
+    def change(existing: TripRecord) -> TripRecord:
+        trip = TripRecord.model_validate(existing.model_dump() | fields)
+        trip.body_md = body.description_md
+        return trip
+
+    try:
+        trip = await store.update_trip(slug, change, f"Update trip {slug}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Trip not found") from None
     return _trip_out(trip, store.trip_index(True).trips.get(slug))
 
 
 @router.delete("/trips/{slug}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_trip(slug: str, store: StoreDep) -> None:
     """Remove the override file; a derived trip it renamed or merged shows again."""
-    if slug not in store.trips:
-        raise HTTPException(status_code=404, detail="Trip override not found")
-    await store.delete_trip(slug, f"Delete trip {slug}")
+    try:
+        await store.delete_trip(slug, f"Delete trip {slug}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Trip override not found") from None
 
 
 # ── Regions ─────────────────────────────────────────────────────────────────
@@ -1154,30 +1215,39 @@ async def admin_regions(store: StoreDep) -> list[RegionOut]:
 
 @router.post("/regions", response_model=RegionOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_region(body: RegionIn, store: StoreDep) -> RegionOut:
-    if body.id in store.regions:
-        raise HTTPException(status_code=409, detail="Region id already in use")
     record = _region_record(body, None)
-    await store.save_region(record, f"Add region {record.region}")
+    try:
+        await store.add_region(record, f"Add region {record.region}")
+    except KeyError:
+        raise HTTPException(status_code=409, detail="Region id already in use") from None
     return _admin_region_out(store, record.region)
 
 
 @router.put("/regions/{region_id}", response_model=RegionOut)
 async def admin_update_region(region_id: str, body: RegionIn, store: StoreDep) -> RegionOut:
-    existing = _region_or_404(store, region_id)
+    _region_or_404(store, region_id)
     if body.id != region_id:
         raise HTTPException(status_code=422, detail="A region keeps its id")
-    record = _region_record(body, existing)
-    await store.save_region(record, f"Update region {region_id}")
+    message = f"Update region {region_id}"
+    try:
+        await store.update_region(region_id, lambda region: _region_record(body, region), message)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Region not found") from None
     return _admin_region_out(store, region_id)
 
 
 @router.delete("/regions/{region_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_region(region_id: str, store: StoreDep) -> None:
-    _region_or_404(store, region_id)
-    sites = sum(1 for s in store.sites.values() if s.region == region_id)
-    if sites:
-        raise HTTPException(status_code=409, detail=f"Still used by {_count(sites, 'site')}")
-    await store.delete_region(region_id, f"Delete region {region_id}")
+
+    def check() -> None:
+        sites = sum(1 for s in store.sites.values() if s.region == region_id)
+        if sites:
+            raise HTTPException(status_code=409, detail=f"Still used by {_count(sites, 'site')}")
+
+    try:
+        await store.delete_region(region_id, f"Delete region {region_id}", check)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Region not found") from None
 
 
 def _count(n: int, noun: str) -> str:
@@ -1204,10 +1274,17 @@ def person_file_id(first_name: str, last_name: str | None) -> str:
 
 
 def unique_slug(store: Store, first_name: str, alias: str | None, keep: str | None = None) -> str:
+    """A slug that no other person has as slug or id; ``keep`` is the person it is for.
+
+    A slug that ``keep`` has already may be another's id, so that a page keeps its address.
+    """
     base = slugify(alias or first_name)
-    taken = {p.slug for p in store.people.values() if p.id != keep}
+    others = [p for p in store.people.values() if p.id != keep]
+    taken = {p.slug for p in others}
+    ids = {p.id for p in others}
+    own = store.people[keep].slug if keep in store.people else None
     slug, n = base, 1
-    while slug in taken:
+    while slug in taken or (slug in ids and slug != own):
         n += 1
         slug = f"{base}-{n}"
     return slug
@@ -1227,40 +1304,54 @@ async def admin_get_person(person_id: str, store: StoreDep) -> PersonPrivate:
 @router.delete("/people/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_person(person_id: str, store: StoreDep) -> None:
     """Remove the person file and their media; refused while any dive still names them."""
-    person = _person_or_404(store, person_id)
-    dives = dive_service.person_dive_count(store, person_id)
-    if dives:
-        raise HTTPException(status_code=409, detail=f"Still named on {_count(dives, 'dive')}")
-    files = list(person.media)
-    await store.delete_person(person_id, f"Delete person {person_id}")
-    await _delete_unused(store, files)
+
+    def check() -> None:
+        dives = dive_service.person_dive_count(store, person_id)
+        if dives:
+            raise HTTPException(status_code=409, detail=f"Still named on {_count(dives, 'dive')}")
+
+    try:
+        person = await store.delete_person(person_id, f"Delete person {person_id}", check)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Person not found") from None
+    await _delete_unused(store, person.media)
 
 
 @router.post("/people", response_model=PersonPrivate, status_code=status.HTTP_201_CREATED)
 async def admin_create_person(body: PersonIn, store: StoreDep) -> PersonPrivate:
     person_id = person_file_id(body.first_name, body.last_name)
-    if person_id in store.people:
-        raise HTTPException(status_code=409, detail=f"Person {person_id} already exists")
-    person = PersonRecord(
-        id=person_id,
-        slug=unique_slug(store, body.first_name, body.alias),
-        **body.model_dump(exclude={"bio_md"}),
-        body_md=body.bio_md or "",
-    )
-    await store.save_person(person, f"Add person {person_id}")
+
+    def build() -> PersonRecord:
+        return PersonRecord(
+            id=person_id,
+            slug=unique_slug(store, body.first_name, body.alias),
+            **body.model_dump(exclude={"bio_md"}),
+            body_md=body.bio_md or "",
+        )
+
+    try:
+        person = await store.add_person(build, f"Add person {person_id}")
+    except KeyError:
+        raise HTTPException(status_code=409, detail=f"Person {person_id} already exists") from None
     return dive_service.person_private(store, person)
 
 
 @router.put("/people/{person_id}", response_model=PersonPrivate)
 async def admin_update_person(person_id: str, body: PersonIn, store: StoreDep) -> PersonPrivate:
     """Replace a person's fields; without ``bio_md`` the bio stays as it is."""
-    existing = _person_or_404(store, person_id)
-    payload = existing.model_dump()
-    payload.update(body.model_dump(exclude={"bio_md"}))
-    payload["slug"] = unique_slug(store, body.first_name, body.alias, keep=person_id)
-    person = PersonRecord.model_validate(payload)
-    person.body_md = existing.body_md if body.bio_md is None else body.bio_md
-    await store.save_person(person, f"Update person {person_id}")
+
+    def change(existing: PersonRecord) -> PersonRecord:
+        payload = existing.model_dump()
+        payload.update(body.model_dump(exclude={"bio_md"}))
+        payload["slug"] = unique_slug(store, body.first_name, body.alias, keep=person_id)
+        person = PersonRecord.model_validate(payload)
+        person.body_md = existing.body_md if body.bio_md is None else body.bio_md
+        return person
+
+    try:
+        person = await store.update_person(person_id, change, f"Update person {person_id}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Person not found") from None
     return dive_service.person_private(store, person)
 
 
@@ -1305,34 +1396,39 @@ async def admin_gear_items(store: StoreDep) -> list[GearItemOut]:
 
 @router.post("/gear/items", response_model=GearItemOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_gear_item(body: GearItemIn, store: StoreDep) -> GearItemOut:
-    item_id = slugify(body.name)
-    while item_id in store.gear_items:
-        item_id = f"{slugify(body.name)}-{uuid4().hex[:4]}"
-    item = GearItemRecord(id=item_id, **body.model_dump())
-    store.gear_items[item.id] = item
-    await store.save_gear(f"Add gear item {item.id}")
-    return _gear_item_out(item)
+    name = slugify(body.name)
+
+    def add(gear: Gear) -> GearItemRecord:
+        item_id = name
+        while item_id in gear.items:
+            item_id = f"{name}-{uuid4().hex[:4]}"
+        gear.items[item_id] = GearItemRecord(id=item_id, **body.model_dump())
+        return gear.items[item_id]
+
+    return _gear_item_out(await store.update_gear(add, f"Add gear item {name}"))
 
 
 @router.put("/gear/items/{item_id}", response_model=GearItemOut)
 async def admin_update_gear_item(item_id: str, body: GearItemIn, store: StoreDep) -> GearItemOut:
-    item = store.gear_items.get(item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Gear item not found")
-    updated = GearItemRecord(id=item_id, media=item.media, **body.model_dump())
-    store.gear_items[item_id] = updated
-    await store.save_gear(f"Update gear item {item_id}")
-    return _gear_item_out(updated)
+    def change(gear: Gear) -> GearItemRecord:
+        if item_id not in gear.items:
+            raise HTTPException(status_code=404, detail="Gear item not found")
+        media = gear.items[item_id].media
+        gear.items[item_id] = GearItemRecord(id=item_id, media=media, **body.model_dump())
+        return gear.items[item_id]
+
+    return _gear_item_out(await store.update_gear(change, f"Update gear item {item_id}"))
 
 
 @router.delete("/gear/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_gear_item(item_id: str, store: StoreDep) -> None:
-    if item_id not in store.gear_items:
-        raise HTTPException(status_code=404, detail="Gear item not found")
-    del store.gear_items[item_id]
-    for setup in store.gear_setups.values():
-        setup.items = [i for i in setup.items if i != item_id]
-    await store.save_gear(f"Delete gear item {item_id}")
+    def change(gear: Gear) -> None:
+        if gear.items.pop(item_id, None) is None:
+            raise HTTPException(status_code=404, detail="Gear item not found")
+        for setup in gear.setups.values():
+            setup.items = [i for i in setup.items if i != item_id]
+
+    await store.update_gear(change, f"Delete gear item {item_id}")
 
 
 @router.get("/gear/setups", response_model=list[GearSetupOut])
@@ -1343,50 +1439,51 @@ async def admin_gear_setups(store: StoreDep) -> list[GearSetupOut]:
 
 @router.post("/gear/setups", response_model=GearSetupOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_gear_setup(body: GearSetupIn, store: StoreDep) -> GearSetupOut:
-    if body.slug in store.gear_setups:
-        raise HTTPException(status_code=409, detail="Setup slug already in use")
+    def add(gear: Gear) -> GearSetupRecord:
+        if body.slug in gear.setups:
+            raise HTTPException(status_code=409, detail="Setup slug already in use")
+        return _put_setup(gear, body.slug, body)
+
+    setup = await store.update_gear(add, f"Add gear setup {body.slug}")
+    return _gear_setup_out(store, setup)
+
+
+def _put_setup(gear: Gear, setup_id: str, body: GearSetupIn) -> GearSetupRecord:
+    """Put the setup of a form in ``gear``, with the items that exist."""
     setup = GearSetupRecord(
-        id=body.slug,
+        id=setup_id,
         name=body.name,
         description_md=body.description_md,
         sort=body.sort,
-        items=[i for i in body.item_ids if i in store.gear_items],
+        items=[i for i in body.item_ids if i in gear.items],
         tanks=[TankRecord.model_validate(t.model_dump()) for t in body.tanks],
         suit=body.suit or None,
         weights_kg=body.weights_kg,
     )
-    store.gear_setups[setup.id] = setup
-    await store.save_gear(f"Add gear setup {setup.id}")
-    return _gear_setup_out(store, setup)
+    gear.setups[setup_id] = setup
+    return setup
 
 
 @router.put("/gear/setups/{setup_id}", response_model=GearSetupOut)
 async def admin_update_gear_setup(
     setup_id: str, body: GearSetupIn, store: StoreDep
 ) -> GearSetupOut:
-    if setup_id not in store.gear_setups:
-        raise HTTPException(status_code=404, detail="Gear setup not found")
-    setup = GearSetupRecord(
-        id=setup_id,
-        name=body.name,
-        description_md=body.description_md,
-        sort=body.sort,
-        items=[i for i in body.item_ids if i in store.gear_items],
-        tanks=[TankRecord.model_validate(t.model_dump()) for t in body.tanks],
-        suit=body.suit or None,
-        weights_kg=body.weights_kg,
-    )
-    store.gear_setups[setup_id] = setup
-    await store.save_gear(f"Update gear setup {setup_id}")
+    def change(gear: Gear) -> GearSetupRecord:
+        if setup_id not in gear.setups:
+            raise HTTPException(status_code=404, detail="Gear setup not found")
+        return _put_setup(gear, setup_id, body)
+
+    setup = await store.update_gear(change, f"Update gear setup {setup_id}")
     return _gear_setup_out(store, setup)
 
 
 @router.delete("/gear/setups/{setup_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_gear_setup(setup_id: str, store: StoreDep) -> None:
-    if setup_id not in store.gear_setups:
-        raise HTTPException(status_code=404, detail="Gear setup not found")
-    del store.gear_setups[setup_id]
-    await store.save_gear(f"Delete gear setup {setup_id}")
+    def change(gear: Gear) -> None:
+        if gear.setups.pop(setup_id, None) is None:
+            raise HTTPException(status_code=404, detail="Gear setup not found")
+
+    await store.update_gear(change, f"Delete gear setup {setup_id}")
 
 
 # ── Editor helpers ──────────────────────────────────────────────────────────
@@ -1449,14 +1546,23 @@ async def admin_repo_push(store: StoreDep) -> RepoStatus:
 
 @router.post("/repo/pull", response_model=RepoStatus)
 async def admin_repo_pull(store: StoreDep) -> RepoStatus:
+    """Pull the log and the commons, and read everything again, also files edited by hand.
+
+    What came in for the log is read before anyone can write again. When only the commons
+    cannot be pulled the log is up to date all the same, and the answer is a 409.
+    """
     ok, out = await store.git.pull()
     if not ok:
         raise HTTPException(status_code=409, detail=out)
-    if store.commons is not None and store.commons.git.enabled:
-        ok, out = await store.commons.git.pull()
-        if not ok:
-            raise HTTPException(status_code=409, detail=f"commons: {out}")
-    await store.reload()
+    commons = store.commons.git if store.commons and store.commons.git.enabled else None
+    if commons is not None:
+        ok, out = await commons.fetch()
+    async with store.lock:
+        if commons is not None and ok:
+            ok, out = await commons.fast_forward()
+        await store.read_again()
+    if not ok:
+        raise HTTPException(status_code=409, detail=f"commons: {out}")
     return await admin_repo_status(store)
 
 
@@ -1504,7 +1610,7 @@ async def admin_import_subsurface(
     if not dry_run:
         await storage.put(key, data, "application/xml")
 
-    logged = list(store.dives.values())
+    logged, moves = list(store.dives.values()), store.moves
     by_number = dict(store.dives)
     number = store.next_dive_number()
 
@@ -1521,9 +1627,11 @@ async def admin_import_subsurface(
                 and site_match.matched_by != "uuid"
                 and not resolved.subsurface_uuid
             ):
-                adopted = resolved.model_copy(update={"subsurface_uuid": uuid})
-                resolved = await store.save_site(
-                    adopted, f"Link Subsurface site to {resolved.site_id}"
+                resolved = await _update_site(
+                    store,
+                    resolved.site_id,
+                    _with_subsurface_uuid(uuid),
+                    f"Link Subsurface site to {resolved.site_id}",
                 )
         else:
             base_id = site_id_for(None, draft_site.name)
@@ -1540,7 +1648,7 @@ async def admin_import_subsurface(
                 notes=draft_site.description or None,
             )
             if not dry_run:
-                resolved = await store.save_site(resolved, f"Import site {site_id}")
+                resolved = await _import_site(store, resolved)
         sites_by_uuid[uuid] = resolved
         site_report.append(
             ImportSiteOut(
@@ -1605,8 +1713,9 @@ async def admin_import_subsurface(
                             match.number,
                             _attach_samples(store, draft, import_id),
                             f"Attach imported profile to dive #{match.number}",
+                            seen=Seen(match, moves),
                         )
-                    except KeyError:
+                    except (KeyError, ChangedError):
                         skipped += 1
                         continue
                 attached.add(match.number)
@@ -1616,7 +1725,7 @@ async def admin_import_subsurface(
             if choice != "new":
                 continue
 
-        free = draft.number and draft.number not in store.dives and draft.number not in taken
+        free = draft.number and not store.number_taken(draft.number) and draft.number not in taken
         dive_number = draft.number if free and draft.number else number
         number = max(number, dive_number + 1)
         taken.add(dive_number)
@@ -1632,13 +1741,7 @@ async def admin_import_subsurface(
                 person_id = person_file_id(first, last or None) or f"person_{uuid4().hex[:8]}"
                 person = store.people.get(person_id)
             if person is None:
-                person = PersonRecord(
-                    id=person_id,
-                    slug=unique_slug(store, first, None),
-                    first_name=first,
-                    last_name=last or None,
-                )
-                await store.save_person(person, f"Import person {person.id}")
+                person = await _import_person(store, person_id, first, last or None)
             people.append(person.id)
 
         site = sites_by_uuid.get(draft.site_uuid or "")
@@ -1679,6 +1782,41 @@ async def admin_import_subsurface(
     return report
 
 
+def _with_subsurface_uuid(uuid: str) -> Callable[[SiteRecord], SiteRecord]:
+    return lambda site: site.model_copy(update={"subsurface_uuid": uuid})
+
+
+async def _import_site(store: Store, record: SiteRecord) -> SiteRecord:
+    """A new site for an import, under another id when somebody took the one planned."""
+    planned = record.site_id
+    while True:
+        try:
+            return await store.create_site(record, f"Import site {record.site_id}")
+        except (SiteIdTakenError, FileTakenError):
+            record.site_id = f"{planned}-{uuid4().hex[:6]}"
+
+
+async def _import_person(
+    store: Store, person_id: str, first_name: str, last_name: str | None
+) -> PersonRecord:
+    """A new person for a name in an import, or the one who got the id meanwhile."""
+
+    def build() -> PersonRecord:
+        return PersonRecord(
+            id=person_id,
+            slug=unique_slug(store, first_name, None),
+            first_name=first_name,
+            last_name=last_name,
+        )
+
+    try:
+        return await store.add_person(build, f"Import person {person_id}")
+    except KeyError:
+        return store.people[person_id]
+    except FileTakenError:
+        return await _import_person(store, f"{person_id}_{uuid4().hex[:6]}", first_name, last_name)
+
+
 def _save_samples(store: Store, draft: DraftDive, number: int) -> str:
     """Write the samples of a Subsurface dive to a profile file of its own."""
     name = computer_import.free_profile_name(store, f"import_{number:05d}")
@@ -1696,7 +1834,7 @@ def _draft_builder(
 
     def build() -> DiveRecord:
         number = draft.number
-        if not number or number in store.dives:
+        if not number or store.number_taken(number):
             number = store.next_dive_number()
         return DiveRecord(
             number=number,

@@ -15,6 +15,7 @@ vi.mock('$app/navigation', () => ({
 vi.mock('$app/state', () => ({ page: location }));
 
 import AdminShell from './AdminShell.svelte';
+import { toast } from '#lib/components/stores/toast.svelte.js';
 import { fakeRepoStatus } from '#lib/testing/sharing.js';
 
 const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
@@ -130,6 +131,21 @@ async function shellAt(pathname: string, repo = fakeRepoStatus()) {
 
 describe('AdminShell bar', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('says why a pull failed and shows what did come in', async () => {
+    stubMedia(false);
+    const { target, destroy } = await shellAt('/admin');
+    navigation.refreshAll.mockClear();
+    const refused = vi.fn(
+      async () => new Response('{"detail":"commons: diverged"}', { status: 409 }),
+    );
+    vi.stubGlobal('fetch', refused);
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'pull')!.click();
+    await vi.waitFor(() => expect(navigation.refreshAll).toHaveBeenCalledOnce());
+    expect(toast.items.map((t) => t.message)).toEqual(['Pull failed: commons: diverged']);
+    for (const t of [...toast.items]) toast.dismiss(t.id);
+    destroy();
+  });
 
   it('shows the whole cluster inline on a wide screen, with the repo state as text', async () => {
     stubMedia(false);

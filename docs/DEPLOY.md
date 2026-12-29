@@ -45,7 +45,7 @@ then one per two minutes; they all go to `OWNER_EMAIL`.
 | `/data/repo` | git checkout of the personal log (`DATA_ROOT`) | the git remote |
 | `/data/commons` | read-only git checkout of `divelog-sites` (`COMMONS_ROOT`), optional | upstream |
 | `/data/media` | media store when `STORAGE_BACKEND=local` (`MEDIA_ROOT`): uploads, scans, WebP variants, `tiles/` | your file backup, or use S3 |
-| `/data/state` | sessions, magic-link tokens, invites to sign a dive, lazily rendered variants (`STATE_DIR`) | nothing; losing it signs you out and ends open sign links |
+| `/data/state` | sessions, magic-link tokens, invites to sign a dive, lazily rendered variants, the git server's key when none was given (`STATE_DIR`) | nothing; losing it signs you out and ends open sign links |
 
 The container runs as uid 1001 and treats `/data/repo` and `/data/commons` as git safe
 directories, so a checkout owned by another user on the host still works.
@@ -163,7 +163,28 @@ docker compose exec divelog-server divelog sites status /data/repo
 
 Every admin edit is written to the log checkout and committed; with `GIT_ENABLED=true` the
 server pushes with the deploy key mounted at `GIT_SSH_KEY_PATH` (`/run/secrets/deploy_key`).
-Give that key write access to the log repository only. The git remote is the backup of the
+Give that key write access to the log repository only.
+
+Over SSH the server has to know the key of the git server, or somebody in between could pose as
+it and receive the private log. Mount a `known_hosts` file at `/etc/ssh/ssh_known_hosts`, or
+anywhere else and name it in `GIT_SSH_KNOWN_HOSTS`; then no other key is accepted, for the log
+and for a commons over SSH. Make the file with `ssh-keyscan git.example.org > known_hosts` and
+compare the result with the fingerprints the git host publishes
+(`ssh-keygen -lf known_hosts`):
+
+```yaml
+    volumes:
+      - ./known_hosts:/etc/ssh/ssh_known_hosts:ro
+```
+
+Without such a file the first key seen is kept in `/data/state/known_hosts` and has to stay the
+same; delete that file when the git host changes its key.
+
+When a push or a pull brings in commits you made elsewhere, the server reads the changed files
+before anything else is written. A rebase that was cut off when the server stopped is undone at the
+next start; what was checked out then stays under `refs/divelog/saved`, and the server log says
+so. A dive file that cannot be read is never written over: repair it in another checkout, push,
+and pull from the admin bar. The git remote is the backup of the
 log; the commons is upstream's. Media in `/data/media` is not in git: back it up with your
 usual file backup or set `STORAGE_BACKEND=s3` with the `S3_*` variables.
 

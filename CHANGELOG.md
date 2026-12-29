@@ -56,6 +56,33 @@ unless a section says otherwise.
   temperature is left out instead of stored as 0 °C.
 - Server: a stored file that no record points at, such as the raw file of an import, is served to
   the owner only. It was open to anyone with its address. Map tiles stay public.
+- Server: commits made in another checkout count as soon as a push or a pull brings them in. The
+  changed files are read before anything else is written, so a dive made private there is private
+  here at once and no later write brings the old version back. Visitors keep getting answers
+  meanwhile. A pull whose commons part fails still reads the log, and the admin bar says why a
+  pull or push failed. A load that cannot read any dive keeps those there were.
+- Server: a write never goes over a file that could not be read or holds something else: it answers
+  409 and names the file, and new dives and maps pass over its number. Of two files with one
+  number or id the file named after it counts, and the other is reported. A renumbered dive is
+  written to its new file before the old one goes.
+- Server: a change or a deletion that waited while commits came in answers 409 when another dive,
+  person or site has the number or id by then. After a load that failed, the next write reads the
+  log again first, and is refused when that fails too. Whether a person, site or region is still
+  used is checked at the moment it is deleted.
+- Server: a rebase or merge that was cut off when the server stopped is undone at the next start.
+  Commits made on top of it go back on the branch, and what was checked out stays under
+  `refs/divelog/saved`. Writes no longer wait while a pull fetches.
+- Server: every change of a dive, site, person, trip, region, map, gear item or attachment is made
+  to the record as it is at that moment, so an upload or a form no longer undoes a change saved
+  while it was busy. Publishing several drafts skips one that was deleted or changed meanwhile.
+- Server: a sign link stays with its dive when the log is numbered anew or a start time is
+  corrected in git, and follows a new number, date or time from the editor. A link mailed to a buddy ends when their address changes
+  or goes; one you passed on yourself stays. Links that are out keep working after the update.
+- Server: a buddy note is found by slug first and then by id, and a new person gets no slug that
+  is somebody else's id.
+- Server: git over SSH accepts only the keys in `GIT_SSH_KNOWN_HOSTS` (new) or else in
+  `/etc/ssh/ssh_known_hosts` when that has any; without either the first key is kept in
+  `STATE_DIR`. See `docs/DEPLOY.md`.
 - An uploaded map starts private, in the kit and in the API, because it is often someone else's
   work uploaded to trace over. The map editor warns when the picture under a map is public.
 - A sign link that no longer works, on a dive a visitor cannot see, answers 410 with "This sign
