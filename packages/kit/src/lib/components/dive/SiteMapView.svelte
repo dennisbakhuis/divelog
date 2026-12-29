@@ -566,6 +566,11 @@
     return k;
   }
 
+  /** Zoom by `factor` while the place `at` of the map stays where it is on the screen. */
+  export function zoomAbout(at: MapPoint, factor: number): void {
+    setView(zoomAt(view, applyView(view, at), factor, leastZoom));
+  }
+
   /** The part of the map in view, in map units. */
   export function visibleBounds() {
     return visible;

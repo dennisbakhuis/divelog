@@ -64,6 +64,8 @@ export interface Env {
   focus: (field: Field) => void;
   /** Put the keyboard in a field and type this there. */
   type: (field: Field, text: string) => void;
+  /** Zoom by `factor` about a place of the map, which stays where it is. */
+  zoom: (at: MapPoint, factor: number) => void;
 }
 
 export type Snap = 'auto' | 'off' | 0.1 | 0.5 | 1 | 5;

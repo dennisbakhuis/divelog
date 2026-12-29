@@ -294,6 +294,18 @@ describe('select', () => {
     expect(e.node('n1').size).toBe(40);
   });
 
+  it('joins no objects with a line of the cave', () => {
+    const e = editor(empty());
+    e.state.setTool('object');
+    e.state.objectKind = 'boat';
+    e.tap(0, 0);
+    e.tap(20, 0);
+    e.state.setTool('select');
+    e.box({ x: -5, y: -5 }, { x: 25, y: 5 });
+    expect(e.state.selection).toHaveLength(2);
+    expect(e.actions()).toEqual(['Duplicate', 'Delete']);
+  });
+
   it('boxes several, moves them together and offers to move the picture too', () => {
     const map = cave([
       [0, 0],
@@ -457,6 +469,10 @@ describe('placing the picture', () => {
     donePicture(e.state);
     expect(e.state.map.underlay!.scale).toBeCloseTo(0.1, 6);
     expect(e.state.picture).toBeNull();
+    expect(e.env.zoom, 'the picture keeps its size on the screen').toHaveBeenCalledWith(
+      { x: 0, y: 0 },
+      2,
+    );
   });
 });
 

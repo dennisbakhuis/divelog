@@ -51,6 +51,7 @@ export function editor(
     pixel: vi.fn(() => options.pixel ?? 0.25),
     focus: vi.fn(),
     type: vi.fn(),
+    zoom: vi.fn(),
   };
   const changed: Mock = vi.fn();
   const state = new EditorState(value, env, changed, options);

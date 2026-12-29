@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { digitsWithReturn } from './digits.js';
   import './frame/frame.css';
 
   let {
@@ -25,6 +26,7 @@
     required = false,
     positive = false,
     framed = false,
+    returns = false,
   }: {
     label: string;
     value: number | null;
@@ -44,6 +46,8 @@
     positive?: boolean;
     /** The look of the drawing frame: the label inside the field. */
     framed?: boolean;
+    /** On a phone: the keyboard with a Return key, for a field that finishes something. */
+    returns?: boolean;
   } = $props();
 
   let text = $state('');
@@ -73,8 +77,7 @@
   <span>{label}</span>
   <input
     bind:this={element}
-    type="text"
-    inputmode="decimal"
+    {...digitsWithReturn(returns)}
     autocomplete="off"
     enterkeyhint="done"
     {placeholder}

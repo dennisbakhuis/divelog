@@ -132,8 +132,12 @@
     pixel: () => view?.pixel() || 1,
     focus(name) {
       flushSync();
-      field(name)?.focus({ preventScroll: true });
+      const input = field(name);
+      input?.focus({ preventScroll: true });
+      // What is typed takes the place of what is there.
+      input?.select();
     },
+    zoom: (at, factor) => view?.zoomAbout(at, factor),
     type(name, text) {
       flushSync();
       const input = field(name);

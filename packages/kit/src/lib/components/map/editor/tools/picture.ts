@@ -28,7 +28,10 @@ export function donePicture(state: EditorState) {
   const metres = parseNumber(picture.metres);
   if (!metres || metres <= 0) return;
   const next = rescaleUnderlay(underlay, picture.spots[0], picture.spots[1], metres);
-  if (next) state.commit({ ...state.map, underlay: next });
+  if (!next) return;
+  state.commit({ ...state.map, underlay: next });
+  // The picture stays as large on the screen; the metres change under it.
+  state.env.zoom(picture.spots[0], underlay.scale / next.scale);
 }
 
 function spot(act: Act, state: EditorState) {

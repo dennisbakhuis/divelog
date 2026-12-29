@@ -831,6 +831,31 @@ describe('SiteMapEditor the keyboard within the tap', () => {
     expect(active()).toBe(water.field('Name'));
   });
 
+  it('has the depth of the last shot chosen, so typing takes its place', () => {
+    const { tap, press, field, type, last } = mountEditor({
+      value: emptySiteMap('stickmap', ORIGIN),
+    });
+    tap(0, 0);
+    press('By numbers');
+    const enter = (label: string) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      field(label).dispatchEvent(event);
+      flushSync();
+    };
+    for (const depth of ['11', '9']) {
+      type(field('Distance'), '10');
+      enter('Distance');
+      type(field('Bearing'), '90');
+      enter('Bearing');
+      const input = field('Depth');
+      expect(active()).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+      type(input, depth);
+      enter('Depth');
+    }
+    expect(last().nodes.map((n) => n.depth)).toEqual([null, 11, 9]);
+  });
+
   it('is in Find of the picker as soon as "Find" returns, and Return takes the first', () => {
     coarse();
     const view = mountEditor({ value: emptySiteMap('sitemap', ORIGIN) });

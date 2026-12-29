@@ -231,7 +231,11 @@ export const offer = (state: EditorState): Action | null => {
 /** The actions for what is selected. */
 export function selectedActions(state: EditorState): Action[] {
   if (state.several) {
-    const stations = state.selection.length === 2 && state.things.nodes.length === 2;
+    const { nodes } = state.things;
+    const stations =
+      state.selection.length === 2 &&
+      nodes.length === 2 &&
+      !state.map.nodes.some((n) => nodes.includes(n.id) && isObjectNode(n));
     return [
       ...(stations
         ? [{ id: 'connect', label: 'Connect', main: true, run: () => state.connectBoth() } as const]

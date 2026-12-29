@@ -16,6 +16,7 @@
     type NodeType,
   } from '#lib/core/dive/sitemap.js';
   import { knownKind, objectLabel, readRecent } from '#lib/core/dive/objects.js';
+  import { digitsWithReturn } from '../digits.js';
   import NumberField, { parseNumber } from '../NumberField.svelte';
   import Chips from '../frame/Chips.svelte';
   import Segments from '../frame/Segments.svelte';
@@ -72,20 +73,6 @@
 
   function add() {
     if (ed.shot()) ed.env.focus('distance');
-  }
-
-  /** On an iPhone only a number field has digits and a Return key, which goes to the next field. */
-  const digits = $derived(
-    ed.env.coarse()
-      ? ({ type: 'number', step: 'any', onbeforeinput: pointForComma } as const)
-      : ({ type: 'text', inputmode: 'decimal' } as const),
-  );
-
-  /** A number field may refuse a comma, by the language of the phone; a point it always takes. */
-  function pointForComma(e: InputEvent) {
-    if (e.data !== ',') return;
-    e.preventDefault();
-    document.execCommand('insertText', false, '.');
   }
 
   function onShotKey(e: KeyboardEvent, key: (typeof SHOT)[number]['key']) {
@@ -197,6 +184,7 @@
       value={parseNumber(ed.picture.metres) ?? null}
       oninput={(v) => (ed.picture = { ...ed.picture!, metres: v === null ? '' : String(v) })}
       onenter={() => donePicture(ed)}
+      returns={ed.env.coarse()}
     />
   </div>
 {:else if ed.ruler}
@@ -206,7 +194,7 @@
     <label class="dl-field shot" data-field={shot.field}>
       <span>{shot.label}</span>
       <input
-        {...digits}
+        {...digitsWithReturn(ed.env.coarse())}
         autocomplete="off"
         enterkeyhint={shot.key === 'depth' ? 'done' : 'next'}
         value={ed.numbers[shot.key]}
