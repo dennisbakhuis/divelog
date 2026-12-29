@@ -36,6 +36,8 @@ unless a section says otherwise.
 - Kit: videos, exports and other files that are not photos start private in the upload forms.
 - Kit: in the dive editor the guide sits under Story and the computer records under Gas &
   kit, as visitors see both. "Dive facts" leaves out hidden people and uses aliases.
+- Kit: an admin page whose session ends while it loads goes to the sign-in page instead of a bare
+  401.
 - Kit: a source of a site is a link only when it is a web address, and the download link of an
   import file saves the file.
 - Kit: odd or oversized site maps, file names and commons names no longer break a page, the sites
