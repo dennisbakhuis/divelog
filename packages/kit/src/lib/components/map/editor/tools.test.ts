@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TEXT_KIND } from './state.svelte.js';
+import type { Act } from '#lib/core/map/act.js';
+import { toolOf } from './tools/index.js';
 import { donePicture, startPicture } from './tools/picture.js';
 import { openNumbers } from './tools/select.js';
 import { turnHandle } from './tools/move.js';
@@ -118,6 +120,38 @@ describe('station and point', () => {
     expect(e.state.map.nodes).toHaveLength(5);
     expect(e.state.map.edges).toHaveLength(5);
     expect(e.state.run).toEqual([]);
+  });
+
+  it('starts again at the same station after a line was laid, not at the line under it', () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [20, 0],
+        [20, 20],
+      ]),
+    );
+    const first = () =>
+      toolOf(e.state).act(
+        {
+          type: 'tap',
+          pointer: 'mouse',
+          shift: false,
+          alt: false,
+          x: 0,
+          y: 0,
+          hit: { on: 'node', id: 'n1' },
+          under: e.state.map.edges
+            .filter((edge) => edge.from === 'n1' || edge.to === 'n1')
+            .map(({ from, to }) => ({ on: 'edge', from, to, at: 0 }))
+            .reverse(),
+        } as Act,
+        e.state,
+      );
+    first();
+    e.action('Connect');
+    e.tapNode('n3');
+    first();
+    expect(e.state.selection).toEqual([{ on: 'node', id: 'n1' }]);
   });
 
   it('connects two stations and leaves the new leg selected for its style', () => {

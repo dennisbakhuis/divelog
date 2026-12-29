@@ -35,6 +35,7 @@ function tap(act: Act, state: EditorState) {
     return;
   }
   if (state.connecting && act.hit.on === 'node') {
+    lastTap.delete(state);
     state.connect(act.hit.id);
     return;
   }
