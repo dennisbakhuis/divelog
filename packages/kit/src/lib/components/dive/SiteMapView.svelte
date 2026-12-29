@@ -1647,14 +1647,16 @@
     pins.forEach((pin, i) => {
       const at = screen(pin);
       const id = `p:${pin.id}`;
-      obstacles.push({ x: at.x - 9, y: at.y - 24, w: 18, h: 24, owner: id });
+      // A mark has a flag with its sign, wider and higher than the drop of a note.
+      const [half, high] = pin.kind ? [13, 31] : [9, 24];
+      obstacles.push({ x: at.x - half, y: at.y - high, w: 2 * half, h: high, owner: id });
       if (!pin.note) return;
-      const head = { x: at.x, y: at.y - 15 };
+      const head = { x: at.x, y: at.y - (pin.kind ? 19 : 15) };
       const w = textWidth(pin.note, NOTE);
       candidates.push({
         id,
         priority: PRIORITY.feature - 0.5 + i * 1e-3,
-        options: around(head, w, lineH(NOTE), 12),
+        options: around(head, w, lineH(NOTE), pin.kind ? 16 : 12),
       });
     });
 

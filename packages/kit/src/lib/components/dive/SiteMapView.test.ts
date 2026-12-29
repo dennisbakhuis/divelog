@@ -594,6 +594,21 @@ describe('a click that Safari moves to something close by', () => {
 });
 
 describe('pins beside stations', () => {
+  it('keeps the words of a mark clear of its flag, and a note where it always was', () => {
+    const beside = (kind?: string) => {
+      const target = document.createElement('div');
+      const pins = [{ id: 'p1', x: 30, y: 60, note: 'Left here', ...(kind ? { kind } : {}) }];
+      const app = mount(SiteMapView, { target, props: { map, pins } });
+      flushSync();
+      const words = target.querySelector('.pin-note')!;
+      const unit = Number(words.getAttribute('font-size')) / 12;
+      const x = Math.abs(Number(words.getAttribute('x'))) / unit;
+      void unmount(app);
+      return x;
+    };
+    expect(beside('scooter_left') - beside()).toBeCloseTo(4, 0);
+  });
+
   it('takes the first click on a pin after a click on a station', () => {
     const onPinClick = vi.fn();
     const { target, destroy } = render(SiteMapView, {

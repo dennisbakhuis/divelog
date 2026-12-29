@@ -135,10 +135,12 @@ describe('Select', () => {
 
   it('takes a stretch, says how long it is and makes it by scooter', () => {
     select.act(tap(150, 0, body(1.5)), desk);
-    expect(said()).toBe('100 m. Drag an end to make this stretch longer or shorter.');
+    expect(said()).toBe('100 m. Drag an end for its length, a small dot to bend the route.');
     setStretchKind(desk, 'scooter');
     expect(desk.parts[0].legs).toEqual([{ at: 1, kind: 'scooter' }]);
-    expect(said()).toBe('100 m by scooter. Drag an end to make this stretch longer or shorter.');
+    expect(said()).toBe(
+      '100 m by scooter. Drag an end for its length, a small dot to bend the route.',
+    );
     expect(extrasFor(desk, 'touch').map((e) => e.id)).toContain('grips');
   });
 

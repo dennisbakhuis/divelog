@@ -91,7 +91,7 @@ export function hintFor(state: HintState, touch: boolean): Hint {
         };
       return {
         strong: `${metresOf(state.metres)}${state.kind && BY[state.kind] ? ` ${BY[state.kind]}` : ''}.`,
-        text: 'Drag an end to make this stretch longer or shorter.',
+        text: 'Drag an end for its length, a small dot to bend the route.',
       };
     case 'point': {
       const depth = state.depth === null ? '' : `, ${formatDepth(state.depth)}`;
