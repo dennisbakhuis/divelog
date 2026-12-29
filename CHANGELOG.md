@@ -30,7 +30,7 @@ unless a section says otherwise.
 - Server: an admin write or a sign-out sent by a page of another origin, also of another hostname
   of the same domain, answers 403. Scripts without `Origin` and `Sec-Fetch-Site` keep working.
 - Server: the sign-in request answers at once, the same for any address; a mail that fails is only
-  in the log. Everyone together gets ten sign-in mails at once, then one per five minutes.
+  in the log. Everyone together gets ten sign-in mails at once, then one per two minutes.
 - Server: rate limits count an IPv6 /64 as one visitor and forget visitors after the window.
   Behind a local proxy that no setting names they go by the address it forwards, with a warning.
 - Server: changing `OWNER_EMAIL` ends the sessions and sign-in links of the address before.

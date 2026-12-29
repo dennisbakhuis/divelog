@@ -19,7 +19,7 @@ _MAGIC_LINK_LIMIT = 5
 _MAGIC_LINK_WINDOW = timedelta(minutes=10)
 _MAX_CLIENTS = 2000
 _OWNER_MAIL_BURST = 10
-_OWNER_MAIL_INTERVAL = timedelta(minutes=5)
+_OWNER_MAIL_INTERVAL = timedelta(minutes=2)
 _recent_requests: dict[str, list[datetime]] = defaultdict(list)
 _recent_signs: dict[str, list[datetime]] = defaultdict(list)
 _owner_mail_due = datetime.min.replace(tzinfo=UTC)
@@ -101,10 +101,12 @@ def is_rate_limited(ip: str, now: datetime | None = None, *, signing: bool = Fal
     moment = now or _now()
     window_start = moment - _MAGIC_LINK_WINDOW
     requests = _recent_signs if signing else _recent_requests
-    for silent in [key for key, times in requests.items() if times[-1] <= window_start]:
+    for silent in [
+        key for key, times in requests.items() if not window_start < times[-1] <= moment
+    ]:
         del requests[silent]
     client = _client_key(ip)
-    recent = [t for t in requests.pop(client, []) if t > window_start]
+    recent = [t for t in requests.pop(client, []) if window_start < t <= moment]
     refused = len(recent) >= _MAGIC_LINK_LIMIT
     if not refused:
         recent.append(moment)
@@ -115,13 +117,15 @@ def is_rate_limited(ip: str, now: datetime | None = None, *, signing: bool = Fal
 
 
 def _may_mail_owner(now: datetime) -> bool:
-    """Ten sign-in mails at once, then one per five minutes, whoever asks.
+    """Ten sign-in mails at once, then one per two minutes, whoever asks.
 
-    A mail always goes to the owner, so requests of others never keep the owner out: the next
-    link is at most five minutes away.
+    One client may ask no faster than that, so a single visitor never uses up the owner's
+    mails. After the clock is set back the count starts again.
     """
     global _owner_mail_due
     due = max(_owner_mail_due, now)
+    if due - now > _OWNER_MAIL_BURST * _OWNER_MAIL_INTERVAL:
+        due = now
     if due - now > (_OWNER_MAIL_BURST - 1) * _OWNER_MAIL_INTERVAL:
         return False
     _owner_mail_due = due + _OWNER_MAIL_INTERVAL

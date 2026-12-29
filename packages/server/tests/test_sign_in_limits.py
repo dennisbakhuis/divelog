@@ -82,7 +82,7 @@ async def test_sign_in_mails_have_a_total_limit_that_opens_again(
     assert len(mails) == 10
     assert len(state.tokens) == 10
 
-    now += timedelta(minutes=5)
+    now += timedelta(minutes=2)
     for _ in range(50):
         await auth_service.request_magic_link(state, OWNER["email"])
     assert len(mails) == 11
@@ -204,3 +204,22 @@ async def test_sessions_end_when_the_owner_address_changes(
     token = link.split("token=", 1)[1]
     assert await auth_service.redeem_magic_link(state, token, "pytest") is None
     assert len(state.sessions) == 1
+
+
+def test_one_visitor_never_uses_up_the_owners_mails() -> None:
+    start = datetime(2027, 1, 1, tzinfo=UTC)
+    for minute in range(24 * 60):
+        moment = start + timedelta(minutes=minute)
+        if not auth_service.is_rate_limited("198.51.100.7", moment):
+            assert auth_service._may_mail_owner(moment)
+    assert auth_service._may_mail_owner(start + timedelta(days=1))
+
+
+def test_a_clock_that_is_set_back_holds_nobody_out() -> None:
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    ahead = now + timedelta(days=1)
+    for _ in range(5):
+        auth_service.is_rate_limited("198.51.100.7", ahead)
+    assert auth_service._may_mail_owner(ahead)
+    assert not auth_service.is_rate_limited("198.51.100.7", now)
+    assert auth_service._may_mail_owner(now)

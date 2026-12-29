@@ -28,7 +28,7 @@ proxy in front of it:
   proxy forwards, unchecked.
 
 An IPv6 visitor is a whole /64. All visitors together get at most ten sign-in mails at once and
-then one per five minutes; they all go to `OWNER_EMAIL`.
+then one per two minutes; they all go to `OWNER_EMAIL`.
 
 ## What the server refuses
 
