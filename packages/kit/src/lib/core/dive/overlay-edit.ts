@@ -1083,3 +1083,112 @@ function splitEdge(nodes: MapNode[], edges: MapEdge[], p: OverlayPoint, id: stri
     { ...edge, from: id, distance: part(1 - f), note: '' },
   );
 }
+
+// ── for the overlay editor ──────────────────────────────────────────────────
+
+/** Take the legs `from` to `to` (included) out of a part; what lies on both sides stays apart. */
+export function removeLegs(overlay: Overlay, id: string, from: number, to: number): Overlay {
+  const part = findPart(overlay, id);
+  if (!part) return overlay;
+  const { points, kinds } = opened(strip(part));
+  if (from < 0 || to < from || to > points.length - 2) return overlay;
+  const before: Strip = {
+    id,
+    points: points.slice(0, from + 1),
+    kinds: kinds.slice(0, from),
+    closed: false,
+  };
+  const after: Strip = {
+    id: nextPart(partsOf(overlay)),
+    points: points.slice(to + 1),
+    kinds: kinds.slice(to + 1),
+    closed: false,
+  };
+  const pieces = [before, after].filter((p) => p.points.length > 1);
+  if (pieces.length === 1) pieces[0] = { ...pieces[0], id };
+  const parts = partsOf(overlay).flatMap((p) => (p.id === id ? pieces.map(partOf) : p));
+  const { turned, ...rest } = overlay;
+  if (turned?.part !== id) return { ...rest, parts, ...(turned ? { turned } : {}) };
+  const at = turned.point;
+  const kept = pieces.find((p) => {
+    const first = p.points[0] === points[0] ? 0 : to + 1;
+    return at >= first && at < first + p.points.length;
+  });
+  if (!kept) return { ...rest, parts };
+  const first = kept.points[0] === points[0] ? 0 : to + 1;
+  return { ...rest, parts, turned: { part: kept.id, point: at - first } };
+}
+
+/**
+ * The point of a part at a place along one of its legs: the one that is there, else a new one
+ * in the leg, on the line when the leg is.
+ */
+export function pointAt(
+  map: PlaceMap,
+  overlay: Overlay,
+  { part: id, leg, at }: { part: string; leg: number; at: number },
+): { overlay: Overlay; point: number } {
+  const part = findPart(overlay, id);
+  if (!part) return { overlay, point: 0 };
+  const points = part.closed ? [...part.points, part.points[0]] : part.points;
+  const [a, b] = [points[leg], points[leg + 1]];
+  if (!a || !b) return { overlay, point: Math.max(0, part.points.length - 1) };
+  const spot = alongLeg(map, a, b, at);
+  if (gap(spot, a) <= SAME || at <= 0) return { overlay, point: leg };
+  if (gap(spot, b) <= SAME || at >= 1) return { overlay, point: (leg + 1) % part.points.length };
+  return { overlay: addPoint(overlay, id, leg, spot), point: leg + 1 };
+}
+
+/** Let go of stations that are not on the map after all: what hung on them lies loose. */
+export function freePoints(overlay: Overlay, stations: readonly string[]): Overlay {
+  const gone = new Set(stations);
+  const loose = <T extends OverlayPoint>(p: T): T => {
+    const onNode = !!p.node && gone.has(p.node);
+    const onEdge = !!p.edge && (gone.has(p.edge.from) || gone.has(p.edge.to));
+    return onNode || onEdge ? (without(p, 'node', 'edge') as T) : p;
+  };
+  return {
+    ...overlay,
+    parts: partsOf(overlay).map((part) => ({ ...part, points: part.points.map(loose) })),
+    pins: overlay.pins.map(loose),
+  };
+}
+
+/**
+ * The marks and notes in the order they were passed: along the route, then in the order they
+ * were placed. A mark far from the route keeps its place behind the one placed before it.
+ */
+export function orderMarks(overlay: Overlay, reach: number): Overlay {
+  const lengths = new Map<string, number>();
+  let total = 0;
+  for (const part of partsOf(overlay)) {
+    lengths.set(part.id, total);
+    const points = part.closed ? [...part.points, part.points[0]] : part.points;
+    if (points.length) total += metresAlong(points).at(-1)!;
+  }
+  let last = 0;
+  const keyed = overlay.pins.map((pin, order) => {
+    const pass = passesAt(overlay, pin, reach).reduce<RouteSpot | null>(
+      (best, spot) => (!best || spot.off < best.off - SAME ? spot : best),
+      null,
+    );
+    if (pass) {
+      const part = findPart(overlay, pass.part)!;
+      const points = part.closed ? [...part.points, part.points[0]] : part.points;
+      const along = metresAlong(points);
+      last =
+        lengths.get(pass.part)! +
+        along[pass.leg] +
+        pass.at * (along[pass.leg + 1] - along[pass.leg]);
+    }
+    return { pin, at: last, order };
+  });
+  keyed.sort((a, b) => a.at - b.at || a.order - b.order);
+  if (keyed.every((k, i) => k.order === i)) return overlay;
+  return { ...overlay, pins: keyed.map((k) => k.pin) };
+}
+
+/** Whether the leg from `a` to `b` runs along one line of the map, whatever else leads there. */
+export function runsAlong(map: PlaceMap, a: OverlayPoint, b: OverlayPoint): boolean {
+  return !!lineOf(edgesOf(map), a, b);
+}

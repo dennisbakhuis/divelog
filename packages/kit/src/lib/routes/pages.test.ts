@@ -13,9 +13,9 @@ import { withComponent } from './pages.js';
 describe('page components', () => {
   it('has one per public and admin page', () => {
     expect(Object.keys(publicPageImports)).toHaveLength(10);
-    expect(Object.keys(adminPageImports)).toHaveLength(18);
+    expect(Object.keys(adminPageImports)).toHaveLength(19);
     expect(publicRoutes.length - Object.keys(publicPageImports).length).toBe(3);
-    expect(adminRoutes).toHaveLength(18);
+    expect(adminRoutes).toHaveLength(19);
     for (const load of [...Object.values(publicPageImports), ...Object.values(adminPageImports)])
       expect(typeof load).toBe('function');
   });

@@ -590,8 +590,11 @@ describe('DiveForm map', () => {
       dive: fakeDiveAdmin({ site_id: 'mex-tortuga' }),
       sites: [site],
     });
-    const select = target.querySelector<HTMLSelectElement>('.route-editor select')!;
-    expect(select.value).toBe('m1');
+    button(target, 'Draw on the map').click();
+    flushSync();
+    expect(
+      target.querySelector('dialog.map-frame svg.sitemap')?.getAttribute('aria-label'),
+    ).toMatch(/^Main line/);
     unmount(app);
   });
 });
@@ -877,35 +880,36 @@ describe('DiveForm save flow', () => {
     unmount(app);
   });
 
-  it('re-pins without saving the other edits still open in the form', async () => {
+  it('saves the drawing alone and leaves the other edits of the form open', async () => {
     globalThis.ResizeObserver ??= class {
       observe() {}
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
-    const calls = fakeFetch();
     const map = fakeMap({ id: 'm1', revision: 2 });
     const site = fakeSite({ id: 'mex-tortuga', maps: [drawnRef(map)] });
-    const annotation = {
-      map_id: 'm1',
-      revision: 1,
-      route: [{ from: 'a', to: 'b' }],
-      turn: null,
-      pins: [],
-      path: [],
-      turn_at: null,
-      note: '',
-    };
-    const { target, app } = render({
-      dive: fakeDiveAdmin({ site_id: 'mex-tortuga', map_annotation: annotation }),
-      sites: [site],
+    const stored = fakeDiveAdmin({ site_id: 'mex-tortuga' });
+    const kept = { map_id: 'm1', revision: 2, route: [], turn: null, pins: [], path: [] };
+    const calls = fakeFetch({
+      'GET /api/v1/admin/dives/7': json(stored),
+      'PUT /api/v1/admin/dives/7/map-annotation': json({ ...stored, map_annotation: kept }),
     });
+    const { target, app } = render({ dive: stored, sites: [site] });
     type(control(target, 'Title')!, 'Not ready yet');
-    button(target, 'Re-pin route to the current map').click();
+    button(target, 'Draw on the map').click();
+    flushSync();
+    const frame = () => target.querySelector('dialog.map-frame')!;
+    button(frame() as HTMLElement, 'More').click();
+    flushSync();
+    type(frame().querySelector<HTMLInputElement>('.more input')!, 'Cold');
+    button(frame() as HTMLElement, 'Save').click();
     await settle();
-    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual([
+      '/api/v1/admin/dives/7/map-annotation',
+    ]);
     expect(target.querySelector('.save-bar .unsaved')).not.toBeNull();
     unmount(app);
+    localStorage.clear();
   });
 
   it('does not ask on a shallow navigation', () => {

@@ -1,0 +1,246 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { SiteMapOut } from '#lib/core/dive/sitemap.js';
+import { CAVE, LAKE, drag, node, stroke, tap, tapNode } from './__fixtures__/overlay.js';
+import { hintFor } from './hints.js';
+import { OverlayState } from './state.svelte.js';
+import { mark } from './tools/mark.js';
+import { clearRoute, route, startHere, straightInstead, turnedHere } from './tools/route.js';
+import { extrasFor, removeChosen, select, setStretchKind, turnHereChosen } from './tools/select.js';
+
+let desk: OverlayState;
+
+function on(map: SiteMapOut) {
+  desk = new OverlayState();
+  desk.load(map, null);
+  return desk;
+}
+
+const path = (part = 0) => desk.parts[part].points.map((p) => p.node ?? [p.x, p.y]);
+const words = () => hintFor(route.hint(desk), true).text;
+const said = () => {
+  const hint = hintFor(select.hint(desk), true);
+  return `${hint.strong ?? ''} ${hint.text}`.trim();
+};
+
+describe('Route on a cave map', () => {
+  beforeEach(() => void on(CAVE));
+
+  it('draws the way from the entrance on the first tap', () => {
+    expect(words()).toBe('Tap how far you went. The way there is drawn for you.');
+    route.act(tapNode(CAVE, 'c'), desk);
+    expect(path()).toEqual(['a', 'b', 'c']);
+    expect(words()).toBe('200 m in, deepest 10 m. Tap on, or say where you turned.');
+    turnedHere(desk);
+    expect(desk.overlay.turned).toEqual({ part: desk.parts[0].id, point: 2 });
+  });
+
+  it('starts where was tapped after Start here', () => {
+    route.act(tapNode(CAVE, 'c'), desk);
+    startHere(desk);
+    expect(path()).toEqual(['c']);
+  });
+
+  it('goes on to the next tap and takes the last point back with Delete', () => {
+    route.act(tapNode(CAVE, 'c'), desk);
+    route.act(tapNode(CAVE, 'e'), desk);
+    expect(path()).toEqual(['a', 'b', 'c', 'b', 'e']);
+    expect(route.command({ type: 'delete' }, desk)).toBe(true);
+    expect(path()).toEqual(['a', 'b', 'c', 'b']);
+  });
+
+  it('takes no tap beside the line, and loose points on a free line until a station', () => {
+    route.act(tap(50, 60), desk);
+    expect(desk.parts).toEqual([]);
+    route.command({ type: 'letter', letter: 'f' }, desk);
+    route.act(tap(50, 60), desk);
+    route.act(tap(70, 60), desk);
+    expect(path()).toEqual([
+      [50, 60],
+      [70, 60],
+    ]);
+    route.act(tapNode(CAVE, 'c'), desk);
+    expect(desk.flags.free).toBe(false);
+    expect(path().at(-1)).toBe('c');
+  });
+
+  it('lets a drag pan', () => {
+    expect(route.act(drag('start', node('a'), 0, 0), desk)).toBe(false);
+    expect(route.empty(desk)).toBe('pan');
+  });
+
+  it('lifts the pen with New part and clears with one undo step back', () => {
+    route.act(tapNode(CAVE, 'b'), desk);
+    route.command({ type: 'letter', letter: 'p' }, desk);
+    route.act(tapNode(CAVE, 'd'), desk);
+    expect(desk.parts).toHaveLength(2);
+    clearRoute(desk);
+    expect(desk.parts).toEqual([]);
+    desk.undo();
+    expect(desk.parts).toHaveLength(2);
+  });
+});
+
+describe('Route on open water', () => {
+  beforeEach(() => void on(LAKE));
+
+  it('puts loose points down and closes the round at the start', () => {
+    for (const [x, y] of [
+      [0, 0],
+      [60, 0],
+      [60, 60],
+      [1, 2],
+    ])
+      route.act(tap(x, y), desk);
+    expect(desk.parts[0].closed).toBe(true);
+    expect(desk.parts[0].points).toHaveLength(3);
+    expect(words()).toMatch(/^Back at the start: \d+ m\./);
+  });
+
+  it('follows a drawn line between two taps on it, and can go straight instead', () => {
+    const line = { on: 'line', id: 'contour' } as const;
+    route.act(tap(0, 200, line), desk);
+    route.act(tap(200, 200, line), desk);
+    expect(desk.parts[0].points).toHaveLength(3);
+    expect(words()).toBe('It follows the contour.');
+    straightInstead(desk);
+    expect(desk.parts[0].points).toHaveLength(2);
+  });
+
+  it('keeps a line drawn by hand as one step', () => {
+    const points = Array.from({ length: 30 }, (_, i) => ({ x: i * 5, y: Math.sin(i / 4) * 30 }));
+    route.act(stroke(points), desk);
+    expect(desk.parts[0].points.length).toBeGreaterThan(3);
+    desk.undo();
+    expect(desk.parts).toEqual([]);
+    expect(route.empty(desk)).toBe('hold');
+  });
+});
+
+describe('Select', () => {
+  const body = (at: number) => ({ on: 'extra', id: `part:${desk.parts[0].id}`, at }) as const;
+
+  beforeEach(() => {
+    on(CAVE);
+    route.act(tapNode(CAVE, 'd'), desk);
+    desk.use('select');
+  });
+
+  it('takes a stretch, says how long it is and makes it by scooter', () => {
+    select.act(tap(150, 0, body(1.5)), desk);
+    expect(said()).toBe('100 m. Drag an end to make this stretch longer or shorter.');
+    setStretchKind(desk, 'scooter');
+    expect(desk.parts[0].legs).toEqual([{ at: 1, kind: 'scooter' }]);
+    expect(said()).toBe('100 m by scooter. Drag an end to make this stretch longer or shorter.');
+    expect(extrasFor(desk, 'touch').map((e) => e.id)).toContain('grips');
+  });
+
+  it('turns at the place of the stretch', () => {
+    select.act(tap(150, 0, body(1.5)), desk);
+    turnHereChosen(desk);
+    const { turned } = desk.overlay;
+    expect(desk.parts[0].points[turned!.point]).toMatchObject({ x: 150, y: 0 });
+    expect(said()).toBe('You turned here. Drag it along the route.');
+  });
+
+  it('goes on from the end when the end is tapped', () => {
+    select.act(tapNode(CAVE, 'd'), desk);
+    select.act(
+      tap(300, 0, { on: 'point', of: 'extra', id: `part:${desk.parts[0].id}`, index: 3 }),
+      desk,
+    );
+    expect(desk.tool).toBe('route');
+    expect(desk.flags.resume).toMatchObject({ end: 'end' });
+  });
+
+  it('goes on from the end on a station the route does not use, and says so', () => {
+    select.act(tapNode(CAVE, 'e'), desk);
+    expect(desk.tool).toBe('route');
+    expect(path().at(-1)).toBe('e');
+    expect(words()).toBe('Going on from the end. Undo takes it back.');
+  });
+
+  it('only lets go of the selection on a tap on nothing', () => {
+    select.act(tap(150, 0, body(1.5)), desk);
+    select.act(tapNode(CAVE, 'e'), desk);
+    expect(desk.chosen).toBeNull();
+    expect(path()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('keeps a part that follows the line where it is when it is dragged', () => {
+    const before = desk.overlay;
+    select.act(drag('start', body(1.5), 150, 20, 0, 20), desk);
+    expect(desk.flags.said).toBe('line-part');
+    select.act(drag('end', body(1.5), 150, 20, 0, 20), desk);
+    expect(desk.overlay).toBe(before);
+  });
+
+  it('drags the end along the line, and puts it back when the drag is cancelled', () => {
+    const end = { on: 'point', of: 'extra', id: `part:${desk.parts[0].id}`, index: 3 } as const;
+    select.act(drag('move', end, 100, 100), desk);
+    expect(path()).toEqual(['a', 'b', 'e']);
+    select.act(drag('cancel', end, 100, 100), desk);
+    expect(path()).toEqual(['a', 'b', 'c', 'd']);
+    select.act(drag('end', end, 100, 100), desk);
+    expect(path()).toEqual(['a', 'b', 'e']);
+  });
+
+  it('removes a free part that is selected', () => {
+    desk.use('route');
+    route.command({ type: 'letter', letter: 'p' }, desk);
+    route.command({ type: 'letter', letter: 'f' }, desk);
+    route.act(tap(50, 60), desk);
+    route.act(tap(150, 60), desk);
+    desk.use('select');
+    const free = desk.parts[1].id;
+    select.act(tap(100, 60, { on: 'extra', id: `part:${free}`, at: 0.5 }), desk);
+    expect(said()).toBe('Off the line, 100 m. Drag a point to correct it.');
+    expect(removeChosen(desk)).toBe(true);
+    expect(desk.parts).toHaveLength(1);
+  });
+});
+
+describe('Mark', () => {
+  beforeEach(() => void on(CAVE));
+
+  it('puts a note on the station and asks for its text', () => {
+    desk.use('mark');
+    mark.act(tapNode(CAVE, 'c'), desk);
+    expect(desk.overlay.pins[0]).toMatchObject({ node: 'c' });
+    expect(desk.overlay.pins[0].kind).toBeUndefined();
+    expect(desk.chosen).toMatchObject({ type: 'pin' });
+    expect(desk.wantsText).toBe(1);
+  });
+
+  it('alternates a scooter left and picked up, without selecting it', () => {
+    desk.use('mark');
+    desk.markKind = 'scooter';
+    mark.act(tapNode(CAVE, 'b'), desk);
+    expect(desk.chosen).toBeNull();
+    mark.act(tapNode(CAVE, 'c'), desk);
+    expect(desk.overlay.pins.map((p) => p.kind)).toEqual(['scooter_left', 'scooter_picked_up']);
+  });
+});
+
+describe('OverlayState', () => {
+  it('gives back what is stored until something changes, and null when all is gone', () => {
+    const stored = {
+      map_id: 'one',
+      revision: 3,
+      route: [{ from: 'a', to: 'b' }],
+      turn: null,
+      pins: [],
+      path: [],
+      turn_at: null,
+      note: '',
+    };
+    desk = new OverlayState();
+    desk.load(CAVE, stored);
+    expect(desk.dirty).toBe(false);
+    expect(desk.result).toBe(stored);
+    expect(desk.tool).toBe('select');
+    clearRoute(desk);
+    expect(desk.result).toBeNull();
+    desk.undo();
+    expect(desk.result).toBe(stored);
+  });
+});

@@ -1,0 +1,112 @@
+/** The words beside the drawing: what is selected and the next step. */
+
+import { formatDepth } from '#lib/core/dive/format.js';
+
+export type Hint = { strong?: string; text: string };
+
+export type HintState =
+  | { at: 'choose-map' }
+  | { at: 'locator' }
+  | { at: 'route-none'; cave: boolean }
+  | { at: 'route-first'; metres: number; deepest: number | null }
+  | { at: 'route-on'; cave: boolean; metres: number }
+  | { at: 'route-free' }
+  | { at: 'route-followed'; what: string }
+  | { at: 'route-closed'; metres: number }
+  | { at: 'going-on' }
+  | { at: 'select-none' }
+  | { at: 'stretch'; metres: number; kind: string | null; off: boolean }
+  | { at: 'point'; station: string; depth: number | null }
+  | { at: 'turn' }
+  | { at: 'mark'; number: number; name: string }
+  | { at: 'mark-none' }
+  | { at: 'mark-placed'; name: string; typing: boolean }
+  | { at: 'dragging'; metres: number }
+  | { at: 'line-part'; small?: boolean };
+
+const BY: Record<string, string> = { scooter: 'by scooter', surface: 'at the surface' };
+const metresOf = (m: number) => `${Math.round(m)} m`;
+
+/**
+ * Word what is on screen.
+ *
+ * Parameters
+ * ----------
+ * state
+ *     What the editor is doing.
+ * touch
+ *     Whether the pointer is a finger: the words say tap, else click.
+ *
+ * Returns
+ * -------
+ * Hint
+ *     The part in bold, when there is one, and the rest.
+ */
+export function hintFor(state: HintState, touch: boolean): Hint {
+  const Tap = touch ? 'Tap' : 'Click';
+  const tap = touch ? 'tap' : 'click';
+  switch (state.at) {
+    case 'choose-map':
+      return { text: 'Which map did you dive?' };
+    case 'locator':
+      return { text: 'No map of this site yet. Draw on the chart.' };
+    case 'route-none':
+      return state.cave
+        ? { text: `${Tap} how far you went. The way there is drawn for you.` }
+        : { text: `${Tap} along the way you swam, or hold and draw.` };
+    case 'route-first': {
+      const deep = state.deepest === null ? '' : `, deepest ${formatDepth(state.deepest)}`;
+      return { text: `${metresOf(state.metres)} in${deep}. ${Tap} on, or say where you turned.` };
+    }
+    case 'route-on':
+      return state.cave
+        ? { text: `${metresOf(state.metres)}. ${Tap} on, or say where you turned.` }
+        : {
+            text: `${metresOf(state.metres)}. ${Tap} on. ${Tap} the start to close the round.`,
+          };
+    case 'route-free':
+      return { text: `${Tap} along the way. ${Tap} a station to go on along the line.` };
+    case 'route-followed':
+      return { text: `It follows the ${state.what}.` };
+    case 'route-closed':
+      return {
+        text: `Back at the start: ${metresOf(state.metres)}. ${Tap} on for another round, or press Mark.`,
+      };
+    case 'going-on':
+      return { text: 'Going on from the end. Undo takes it back.' };
+    case 'select-none':
+      return { text: `${Tap} the route or a mark to change it.` };
+    case 'stretch':
+      if (state.off)
+        return {
+          strong: `Off the line, ${metresOf(state.metres)}.`,
+          text: 'Drag a point to correct it.',
+        };
+      return {
+        strong: `${metresOf(state.metres)}${state.kind && BY[state.kind] ? ` ${BY[state.kind]}` : ''}.`,
+        text: 'Drag an end to make this stretch longer or shorter.',
+      };
+    case 'point': {
+      const depth = state.depth === null ? '' : `, ${formatDepth(state.depth)}`;
+      return { text: state.station ? `At ${state.station}${depth}. Drag it.` : 'Drag it.' };
+    }
+    case 'turn':
+      return { text: 'You turned here. Drag it along the route.' };
+    case 'mark':
+      return { strong: `${state.number}. ${state.name}.`, text: 'Drag it.' };
+    case 'mark-none':
+      return { text: `${Tap} where it was.` };
+    case 'mark-placed':
+      return state.typing
+        ? { text: `Type the note, or ${tap} for the next one.` }
+        : { strong: `${state.name}.`, text: `${Tap} for the next one.` };
+    case 'dragging':
+      return { text: `Let go where you swam. The route is now ${metresOf(state.metres)}.` };
+    case 'line-part':
+      return {
+        text: state.small
+          ? 'This follows the line. Zoom in, then drag the dot to take another way.'
+          : 'This follows the line. Drag the dot to take another way.',
+      };
+  }
+}

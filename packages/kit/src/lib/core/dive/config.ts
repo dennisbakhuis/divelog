@@ -185,6 +185,8 @@ export function createUrls(config: DivelogConfig) {
       dives: (params?: QueryParams): string => withQuery(`${admin}/dives`, params),
       dive: (n: number | string, hash?: string): string =>
         withHash(`${admin}/dives/${pathPart(n)}`, hash),
+      /** The editor of what a dive has on the map. */
+      diveMap: (n: number | string): string => `${admin}/dives/${pathPart(n)}/map`,
       newDive: (params?: NewDiveParams): string =>
         withQuery(
           `${admin}/dives/new`,

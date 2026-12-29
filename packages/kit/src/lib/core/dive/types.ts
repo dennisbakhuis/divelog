@@ -302,3 +302,7 @@ export type SiteFieldsOut = Schemas['SiteFieldsOut'];
 
 /** The editable fields of an attachment (`PATCH /admin/attachments/{id}`). */
 export type AttachmentPatch = Schemas['AttachmentPatch'];
+/** A dive drawn on a map. */
+export type MapDive = Schemas['MapDiveOut'];
+/** How a stored overlay stands against its map. */
+export type OverlayHelp = Schemas['OverlayHelp'];

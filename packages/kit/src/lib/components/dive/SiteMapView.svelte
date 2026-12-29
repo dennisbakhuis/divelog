@@ -275,8 +275,8 @@
   const fitted = $derived.by(() => {
     if (framed) return framed;
     const drawn = mapBounds(map, Math.max(10, Math.min(30, (extent.maxX - extent.minX) * 0.12)));
-    if (!picture.length) return drawn;
     const empty = !map.nodes.length && !map.areas.length && !map.lines.length;
+    if (!picture.length) return empty && opening ? opening : drawn;
     const xs = [...picture.map((p) => p.x), ...(empty ? [] : [drawn.minX, drawn.maxX])];
     const ys = [...picture.map((p) => p.y), ...(empty ? [] : [drawn.minY, drawn.maxY])];
     return {

@@ -123,6 +123,21 @@ export const diveNewRoute = defineRoute({
   },
 });
 
+export const diveMapRoute = defineRoute({
+  page: 'dive-map',
+  pattern: /^dives\/([^/]+)\/map$/,
+  load: async (divelog, [n], event) => {
+    const number = Number(n);
+    if (!Number.isInteger(number) || number < 1) error(404, 'Dive not found');
+    const { apiOrError, urls } = divelog;
+    const dive = await apiOrError<DiveAdmin>(event, urls.api(`/admin/dives/${number}`));
+    const site = dive.site_id
+      ? await apiOrError<Site>(event, urls.api(`/admin/sites/${encodeURIComponent(dive.site_id)}`))
+      : null;
+    return { dive, site };
+  },
+});
+
 export const diveEditRoute = defineRoute({
   page: 'dive-edit',
   pattern: /^dives\/([^/]+)$/,
@@ -281,6 +296,7 @@ export const importRoute = defineRoute({
 export const adminRoutes = [
   divesRoute,
   diveNewRoute,
+  diveMapRoute,
   diveEditRoute,
   sitesRoute,
   siteNewRoute,

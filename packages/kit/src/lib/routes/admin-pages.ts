@@ -7,6 +7,7 @@ export const adminPageImports = {
   dives: () => import('./admin/AdminDivesPage.svelte'),
   'dive-new': () => import('./admin/AdminDiveNewPage.svelte'),
   'dive-edit': () => import('./admin/AdminDiveEditPage.svelte'),
+  'dive-map': () => import('./admin/AdminDiveMapPage.svelte'),
   sites: () => import('./admin/AdminSitesPage.svelte'),
   'site-new': () => import('./admin/AdminSiteNewPage.svelte'),
   'site-edit': () => import('./admin/AdminSiteEditPage.svelte'),

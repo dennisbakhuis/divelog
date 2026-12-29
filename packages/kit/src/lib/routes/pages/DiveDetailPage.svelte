@@ -266,8 +266,8 @@
       ? {
           edit: { label: 'Edit', href: data.editHref },
           actions: [
-            ...(noRoute
-              ? [{ label: 'Mark route', href: urls.admin.dive(dive.number, 'map') }]
+            ...(dive.site
+              ? [{ label: 'Draw on the map', href: urls.admin.diveMap(dive.number) }]
               : []),
             {
               label: story.trim() ? 'Edit diary' : 'Write diary',

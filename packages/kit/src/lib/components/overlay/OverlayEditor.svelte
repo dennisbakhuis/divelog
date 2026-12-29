@@ -1,0 +1,914 @@
+<script lang="ts">
+  import { flushSync, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
+  import SignPicker from '#lib/components/map/SignPicker.svelte';
+  import Frame, { type FrameTool } from '#lib/components/map/frame/Frame.svelte';
+  import { FRAME_ICONS } from '#lib/components/map/frame/icons.js';
+  import type {
+    FrameAction,
+    FrameFind,
+    FrameMessage,
+    FramePanel,
+  } from '#lib/components/map/frame/types.js';
+  import { renderLocatorImage, type TileSource } from '#lib/components/map/locator-image.js';
+  import { AdminApiError, adminApi, adminJson } from '#lib/core/admin/client.js';
+  import {
+    clearOverlayDraft,
+    readOverlayDraft,
+    writeOverlayDraft,
+  } from '#lib/core/admin/overlay-draft.js';
+  import { sameStored, saveOverlay } from '#lib/core/admin/overlay-save.js';
+  import { getDivelog } from '#lib/core/dive/context.js';
+  import { knownMark, markLabel } from '#lib/core/dive/marks.js';
+  import {
+    copyRoute,
+    drawTo,
+    openOverlay,
+    partToMap,
+    placeOnMap,
+    spotAt,
+  } from '#lib/core/dive/overlay-edit.js';
+  import { LOCATOR_MAP, placeOverlay } from '#lib/core/dive/overlay.js';
+  import type { DiveAdmin, MapDive, OverlayHelp } from '#lib/core/dive/types.js';
+  import {
+    defaultTitle,
+    edgeKey,
+    emptySiteMap,
+    extentOf,
+    findNode,
+    mapBounds,
+    type DiveMapAnnotation,
+    type MapOrigin,
+    type MapPoint,
+    type SiteMapOut,
+  } from '#lib/core/dive/sitemap.js';
+  import { overlaySheet } from '#lib/core/dive/overlay-view.js';
+  import { OBJECT_KINDS } from '#lib/core/dive/objects.js';
+  import type { Act, Hit } from '#lib/core/map/act.js';
+  import { chartPalette } from '#lib/core/map/locator.js';
+  import { openingBox } from '#lib/core/map/opening.js';
+  import { describeHit } from '#lib/core/map/say.js';
+  import { locatorFrame } from '#lib/core/map/trace.js';
+  import type { EditorCommand } from '#lib/core/ui/editor-keys.js';
+  import { legsOnLine } from './handles.js';
+  import { hintFor, type Hint } from './hints.js';
+  import OverlayDetails from './OverlayDetails.svelte';
+  import OverlayMore, { type Copyable } from './OverlayMore.svelte';
+  import OverlayStrip from './OverlayStrip.svelte';
+  import RouteLayer from './RouteLayer.svelte';
+  import { OverlayState, type Draw, type ToolName } from './state.svelte.js';
+  import { mark } from './tools/mark.js';
+  import { route } from './tools/route.js';
+  import { extrasFor, select, selectionFor } from './tools/select.js';
+  import type { Tool } from './tools/types.js';
+
+  const { urls } = getDivelog();
+
+  let {
+    open,
+    maps,
+    siteId = null,
+    place = null,
+    value,
+    saved,
+    number = null,
+    saves = false,
+    help = null,
+    oldMap = null,
+    viewHref,
+    photos = [],
+    tanks = [],
+    tiles = { indexUrl: urls.tiles('index.json'), tilesBase: urls.tilesBase },
+    renderLocator = renderLocatorImage,
+    onclose,
+    onchange,
+    onsaved,
+  }: {
+    open: boolean;
+    /** The drawn maps of the site of the dive. */
+    maps: SiteMapOut[];
+    siteId?: string | null;
+    /** Where the site lies on earth, for drawing on a chart without a map. */
+    place?: MapOrigin | null;
+    /** The overlay the dive has. */
+    value: DiveMapAnnotation | null;
+    /** What the server has, when the form is ahead of it. */
+    saved?: DiveMapAnnotation | null;
+    number?: number | null;
+    /** Save stores the overlay of dive `number` alone; else it is kept by `onchange`. */
+    saves?: boolean;
+    /** How the stored overlay stands on its map. */
+    help?: OverlayHelp | null;
+    /** The map the overlay was drawn on, when the site's was drawn anew since. */
+    oldMap?: SiteMapOut | null;
+    viewHref?: string;
+    photos?: { id: string; url: string; label: string }[];
+    tanks?: string[];
+    tiles?: TileSource;
+    renderLocator?: typeof renderLocatorImage;
+    onclose: () => void;
+    onchange?: (annotation: DiveMapAnnotation | null) => void;
+    onsaved?: (annotation: DiveMapAnnotation | null) => void;
+  } = $props();
+
+  const animals = OBJECT_KINDS.filter((o) => o.group === 'Animals');
+  const TOOLS: Record<ToolName, Tool> = { select, route, mark };
+  const desk = new OverlayState();
+  let view = $state<ReturnType<typeof SiteMapView>>();
+  let frame = $state<ReturnType<typeof Frame>>();
+  let textField = $state<HTMLInputElement>();
+  let depthField = $state<HTMLInputElement>();
+  let coarse = $state(false);
+  const pointer = $derived<'touch' | 'mouse'>(coarse ? 'touch' : 'mouse');
+
+  $effect(() => {
+    const query = window.matchMedia?.('(pointer: coarse)');
+    if (!query) return;
+    coarse = query.matches;
+    const sync = (e: MediaQueryListEvent) => (coarse = e.matches);
+    query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  });
+
+  let panelOf = $state<'details' | 'more' | 'marks' | null>(null);
+  let dives = $state.raw<Copyable[] | null>(null);
+  let looking = $state(false);
+  let sought = $state.raw<Hit | null>(null);
+  let menu = $state.raw<{ x: number; y: number } | null>(null);
+
+  // ── which map ──
+
+  const chart = $derived.by((): SiteMapOut | null => {
+    const at = value?.map_id === LOCATOR_MAP ? (value.locator ?? place) : place;
+    if (!at) return null;
+    return {
+      ...emptySiteMap('sitemap', at),
+      id: LOCATOR_MAP,
+      site_id: siteId ?? '',
+      sort: 0,
+      revision: 1,
+      title: '',
+      changelog: [],
+      updated_at: null,
+      from_commons: false,
+    };
+  });
+
+  function mapFor(annotation: DiveMapAnnotation): SiteMapOut | null {
+    const own = maps.find((m) => m.id === annotation.map_id);
+    if (own) return own;
+    if (annotation.map_id === LOCATOR_MAP) return chart;
+    return overlaySheet(annotation, siteId ?? '');
+  }
+
+  let opening = $state.raw<ReturnType<typeof openingBox>>(null);
+  let loaded = $state(0);
+  let base = $state.raw<DiveMapAnnotation | null>(null);
+  /** What was drawn on each map, so changing your mind loses nothing. */
+  let drawnOn: Record<string, Draw> = {};
+
+  function frameMap(map: SiteMapOut) {
+    const overlay = desk.draw!.overlay;
+    const points: MapPoint[] = [...(overlay.parts ?? []).flatMap((p) => p.points), ...overlay.pins];
+    if (points.length) {
+      const box = extentOf(points);
+      const pad = Math.max(20, 0.15 * Math.max(box.maxX - box.minX, box.maxY - box.minY));
+      opening = {
+        minX: box.minX - pad,
+        minY: box.minY - pad,
+        maxX: box.maxX + pad,
+        maxY: box.maxY + pad,
+      };
+    } else if (map.id === LOCATOR_MAP) {
+      opening = { minX: -150, minY: -150, maxX: 150, maxY: 150 };
+    } else {
+      const entrance = map.nodes.find((n) => n.type === 'entrance' || n.type === 'entry');
+      opening =
+        map.kind === 'stickmap'
+          ? openingBox(map, entrance?.id ?? null, window.innerWidth, window.innerHeight * 0.6)
+          : null;
+    }
+    loaded++;
+  }
+
+  function load(map: SiteMapOut, stored: DiveMapAnnotation | null, kept?: Draw | null) {
+    const was = stored && help && !help.old_map ? help.was : null;
+    desk.load(map, stored, was, kept);
+    frameMap(map);
+  }
+
+  // ── open ──
+
+  type Note = { at: number; overlay: DiveMapAnnotation | null };
+  let restored = $state.raw<Note | null>(null);
+  let conflict = $state.raw<{ theirs: DiveMapAnnotation | null } | null>(null);
+  let notice = $state.raw<{ id: number; text: string } | null>(null);
+  let notices = 0;
+  let failure = $state('');
+  let signedOut = $state(false);
+  let offline = $state(false);
+  let saving = $state(false);
+  let lookAt = $state('');
+  let anew = $state(false);
+  let ghost = $state.raw<MapPoint[][]>([]);
+  let given: DiveMapAnnotation | null = null;
+
+  const tell = (text: string) => (notice = { id: ++notices, text });
+
+  function start() {
+    restored = conflict = notice = null;
+    failure = lookAt = '';
+    signedOut = offline = anew = false;
+    ghost = [];
+    drawnOn = {};
+    panelOf = null;
+    dives = null;
+    base = saved === undefined ? value : saved;
+    given = value;
+    const draft = saves && number !== null ? readOverlayDraft(number) : null;
+    const kept = draft && !sameStored(draft.overlay, value) ? draft : null;
+    if (draft && !kept) clearOverlayDraft(number!);
+    const shown = kept?.overlay ?? value;
+    const map = shown ? mapFor(shown) : maps.length === 1 ? maps[0] : maps.length ? null : chart;
+    if (!map) {
+      desk.unload(value);
+      return;
+    }
+    if (!kept) {
+      load(map, value);
+      desk.ahead = !sameStored(value, base);
+    } else {
+      base = JSON.parse(kept.base) as DiveMapAnnotation | null;
+      const overlay = kept.overlay ?? { ...openOverlay(map, value!), parts: [], pins: [] };
+      load(map, value, { overlay, map: kept.map ?? null, added: kept.added ?? [] });
+      restored = { at: kept.savedAt, overlay: kept.overlay };
+      const stored = saved === undefined ? value : saved;
+      if (!sameStored(base, stored)) conflict = { theirs: stored };
+    }
+    look();
+  }
+
+  /** What has happened to the map since the dive was drawn on it. */
+  function look() {
+    if (!value || !help || value.map_id !== desk.map?.id) return;
+    if (help.old_map) {
+      anew = !!oldMap && value.revision < desk.map.revision;
+      return;
+    }
+    if (help.state !== 'look') return;
+    lookAt = 'The map has changed here. This part keeps the shape you drew.';
+    const placed = placeOverlay(desk.map, value, help.was);
+    const id = placed.parts.find((p) => p.legs.some((leg) => leg.how === 'drawn'))?.id;
+    const part = desk.parts.find((p) => p.id === id);
+    if (!part || part.points.length < 2) return;
+    desk.tool = 'select';
+    desk.select({
+      type: 'stretch',
+      part: part.id,
+      from: 0,
+      to: part.points.length - 2,
+      leg: 0,
+      at: 0.5,
+    });
+  }
+
+  $effect.pre(() => {
+    if (open) untrack(start);
+  });
+
+  // ── keeping ──
+
+  function keep() {
+    if (!saves || number === null || !desk.draw) return;
+    if (!desk.dirty) return clearOverlayDraft(number);
+    const { map, added } = desk.draw;
+    const kept = writeOverlayDraft(number, {
+      overlay: desk.result,
+      base: JSON.stringify(base),
+      map,
+      added,
+    });
+    if (!kept) failure = 'This browser cannot keep your drawing: save before you leave.';
+  }
+
+  $effect(() => {
+    if (!open || !desk.draw) return;
+    const dirty = desk.dirty;
+    if (!saves) {
+      const next = desk.result;
+      if (JSON.stringify(next) === JSON.stringify(given)) return;
+      given = next;
+      untrack(() => onchange?.(next));
+      return;
+    }
+    if (!dirty) {
+      untrack(keep);
+      return;
+    }
+    const timer = setTimeout(keep, 400);
+    return () => clearTimeout(timer);
+  });
+
+  function flush() {
+    if (open) keep();
+  }
+
+  function discard() {
+    restored = conflict = null;
+    if (number !== null) clearOverlayDraft(number);
+    base = value;
+    const map = value ? mapFor(value) : desk.map;
+    if (map) load(map, value);
+  }
+
+  // ── saving ──
+
+  function close() {
+    flush();
+    onclose();
+  }
+
+  async function save(force = false) {
+    if (!saves) return close();
+    if (number === null || !desk.draw) return;
+    saving = true;
+    failure = '';
+    signedOut = offline = false;
+    const sent = desk.draw;
+    const out = await saveOverlay({
+      number,
+      siteId,
+      base,
+      overlay: desk.result,
+      map: sent.map,
+      added: sent.added,
+      force,
+    });
+    saving = false;
+    if (out.type === 'saved') {
+      base = out.overlay;
+      conflict = restored = null;
+      desk.kept(out.overlay, sent, out.map, out.mapFailed);
+      keep();
+      if (out.mapFailed) tell('The map could not be saved, so the part stays free.');
+      onsaved?.(out.overlay);
+      return;
+    }
+    keep();
+    if (out.type === 'changed') conflict = { theirs: out.theirs };
+    else if (out.type === 'signed-out') signedOut = true;
+    else if (out.type === 'offline') offline = true;
+    else failure = out.message;
+  }
+
+  function takeTheirs() {
+    const theirs = conflict!.theirs;
+    conflict = restored = null;
+    if (number !== null) clearOverlayDraft(number);
+    base = theirs;
+    const map = theirs ? mapFor(theirs) : desk.map;
+    if (map) load(map, theirs);
+  }
+
+  function download() {
+    const link = document.createElement('a');
+    const text = JSON.stringify(conflict!.theirs, null, 2);
+    link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    link.download = `dive-${number}-overlay.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  // ── other maps and dives ──
+
+  function chooseMap(target: SiteMapOut) {
+    panelOf = null;
+    dives = null;
+    if (target.id === desk.map?.id) return;
+    const from = desk.draw ? { map: desk.shownMap!, overlay: desk.draw.overlay } : null;
+    if (from) drawnOn[from.map.id] = desk.draw!;
+    const before = drawnOn[target.id];
+    const mine = desk.stored ?? value;
+    load(target, mine);
+    if (before) {
+      desk.commit(before.overlay, null, { map: before.map, added: before.added });
+      desk.use('select');
+      return;
+    }
+    if (!from) return;
+    const count = (o: DiveMapAnnotation) =>
+      (o.parts ?? []).reduce((n, p) => n + p.points.length, 0) + o.pins.length;
+    const all = count(from.overlay);
+    if (!all) return;
+    const placed = placeOnMap(from.map, from.overlay, target);
+    desk.commit(placed.overlay);
+    const there = count(placed.overlay);
+    if (there) desk.use('select');
+    frameMap(target);
+    if (there < all)
+      tell(
+        `${there} of ${all} points are placed. The rest is left out; choose the other map again to have it back.`,
+      );
+  }
+
+  function placeAnew() {
+    const map = desk.map!;
+    const old = openOverlay(oldMap!, value!);
+    const placed = placeOnMap(oldMap!, old, map);
+    ghost = (old.parts ?? []).map((p) => p.points);
+    desk.commit(placed.overlay);
+    desk.use('select');
+    anew = false;
+    const missing = placed.missing[0]?.text;
+    if (missing) tell(missing);
+  }
+
+  async function loadDives() {
+    const map = desk.map;
+    if (!map || map.id === LOCATOR_MAP) return;
+    looking = true;
+    try {
+      const found = await adminJson<MapDive[]>(adminApi('maps', map.id, 'dives'));
+      const others = found.filter((d) => d.number !== number).slice(-24);
+      const full = await Promise.all(
+        others.map((d) => adminJson<DiveAdmin>(adminApi('dives', d.number))),
+      );
+      dives = full.flatMap((d) =>
+        d.map_annotation
+          ? [{ number: d.number, title: d.title, date: d.date, annotation: d.map_annotation }]
+          : [],
+      );
+    } catch (err) {
+      failure = err instanceof AdminApiError ? err.message : 'No connection.';
+      panelOf = null;
+    } finally {
+      looking = false;
+    }
+  }
+
+  function copy(dive: Copyable) {
+    const mine = desk.overlay;
+    const theirs = copyRoute(desk.shownMap!, dive.annotation);
+    desk.commit({ ...theirs, pins: mine.pins, note: mine.note });
+    panelOf = null;
+    desk.use('select');
+    frameMap(desk.map!);
+  }
+
+  function openCopy() {
+    panelOf = 'more';
+    void loadDives();
+  }
+
+  const canAdd = $derived(saves && !!siteId && desk.map?.id !== LOCATOR_MAP);
+
+  function addToMap(id: string) {
+    const out = partToMap(desk.shownMap!, desk.overlay, id, 'unsurveyed');
+    const map = { ...desk.shownMap!, ...out.map };
+    desk.commit(out.overlay, null, { map, added: [...desk.draw!.added, ...out.stations] });
+    desk.select(null);
+    tell('Added to the map. Save stores the map first, then the dive.');
+  }
+
+  // ── the chart under a site without a map ──
+
+  let drawing = $state<HTMLDivElement>();
+  let locator = $state.raw<{
+    href: string;
+    scale: number;
+    dx: number;
+    dy: number;
+    rotation: number;
+    opacity: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  $effect(() => {
+    const map = desk.map;
+    locator = null;
+    if (!open || map?.id !== LOCATOR_MAP || !drawing) return;
+    const framed = locatorFrame(map);
+    if (!framed) return;
+    const style = getComputedStyle(drawing);
+    const palette = chartPalette((token) => style.getPropertyValue(token).trim());
+    renderLocator(framed, tiles, undefined, palette).then(
+      (image) => {
+        if (desk.map !== map) return;
+        locator = {
+          href: image.href,
+          ...framed.placement,
+          width: framed.width,
+          height: framed.height,
+          opacity: 0.6,
+        };
+      },
+      () => tell('The chart could not be drawn. You can draw without it.'),
+    );
+  });
+
+  // ── acting ──
+
+  let rightClick = { x: 0, y: 0 };
+
+  /** Everything the pointer does; `SiteMapView` calls it within the event. */
+  export function act(a: Act): boolean | void {
+    if (!desk.draw || a.type === 'hover') return;
+    desk.k = view?.pixel() ?? desk.k;
+    if (a.type === 'menu') {
+      if (desk.tool === 'select') select.act({ ...a, type: 'tap' }, desk);
+      menu = rightClick;
+      return;
+    }
+    if (a.type === 'tap') sought = null;
+    const wanted = desk.wantsText;
+    const taken = TOOLS[desk.tool].act(a, desk);
+    // At once: a phone opens its keyboard only while the tap is being handled.
+    if (desk.wantsText !== wanted) {
+      flushSync();
+      textField?.focus();
+    }
+    return taken;
+  }
+
+  function oncommand(command: EditorCommand): boolean {
+    if (!desk.draw) return false;
+    desk.k = view?.pixel() ?? desk.k;
+    if (command.type === 'escape') {
+      if (view?.cancelDrag()) {
+        desk.preview(null);
+        return true;
+      }
+    }
+    if (command.type === 'digit') {
+      // Not taken: the key is typed in the field that has the focus now.
+      if (command.digit !== '0' && desk.chosen?.type === 'pin') depthField?.select();
+      if (command.digit !== '0') depthField?.focus();
+      return false;
+    }
+    if (command.type === 'space' && desk.tool === 'route' && !desk.cave) {
+      const last = desk.parts.at(-1)?.points.at(-1);
+      if (!last) return false;
+      const beside = spotAt(desk.shownMap!, { x: last.x + 24 * desk.k, y: last.y }, 0, true);
+      desk.commit(drawTo(desk.shownMap!, desk.overlay, beside, { free: true }));
+      return true;
+    }
+    return TOOLS[desk.tool].command(command, desk);
+  }
+
+  // ── what is on screen ──
+
+  const tool = $derived(TOOLS[desk.tool]);
+  const shown = $derived(desk.draw ? desk.shownMap : null);
+  const onLineKeys = $derived.by(() => {
+    const keys = new SvelteSet<string>();
+    const loose: string[] = [];
+    if (!shown) return { keys, loose };
+    const byKey = new Set(shown.edges.map((e) => edgeKey(e.from, e.to)));
+    for (const part of desk.parts) {
+      const online = shown.kind === 'stickmap' ? legsOnLine(shown, part) : [];
+      online.forEach((on, i) => {
+        const [a, b] = [part.points[i], part.points[(i + 1) % part.points.length]];
+        if (!on) return loose.push(`${part.id}:${i}`);
+        const edge = a.edge ?? b.edge;
+        const key =
+          a.node && b.node ? edgeKey(a.node, b.node) : edge && edgeKey(edge.from, edge.to);
+        if (key && byKey.has(key)) keys.add(key);
+      });
+    }
+    return { keys, loose };
+  });
+
+  const extras = $derived(desk.draw && desk.tool === 'select' ? extrasFor(desk, pointer) : []);
+  const selection = $derived(
+    desk.draw && desk.chosen ? selectionFor(desk, pointer) : sought ? [sought] : [],
+  );
+  const pins = $derived(
+    (desk.draw ? desk.overlay.pins : []).map((p) =>
+      p.kind ? { ...p, note: p.note || markLabel(p.kind) } : p,
+    ),
+  );
+  const chosenPin = $derived(desk.chosen?.type === 'pin' ? desk.chosen.id : null);
+  const pinShown = $derived(
+    desk.draw && chosenPin ? desk.overlay.pins.find((p) => p.id === chosenPin) : undefined,
+  );
+
+  const nowhere = $derived(!desk.draw && !maps.length && !chart);
+  const choosing = $derived(!desk.draw && !nowhere);
+
+  const hint = $derived.by((): Hint => {
+    if (nowhere)
+      return {
+        text: 'This site has no map and no position on earth, so there is nothing to draw on yet.',
+      };
+    if (!desk.draw) return hintFor({ at: 'choose-map' }, coarse);
+    return hintFor(tool.hint(desk), coarse);
+  });
+
+  const label = (thing: Hit) => {
+    if (thing.on === 'extra' || ('of' in thing && thing.of === 'extra'))
+      return `${hint.strong ?? ''} ${hint.text}`.trim();
+    return shown ? describeHit(shown, pins, thing) : '';
+  };
+
+  const kept = $derived(coarse ? 'phone' : 'Mac');
+  const dirty = $derived(!!desk.draw && desk.dirty);
+  const status = $derived.by(() => {
+    if (saving) return 'Saving…';
+    if (signedOut) return 'Log in again to save';
+    if (offline) return `No connection, kept on this ${kept}`;
+    if (!saves) return 'Goes with the dive when you save it';
+    if (dirty) return 'Not saved yet';
+    return desk.stored ? 'Saved' : 'Nothing drawn yet';
+  });
+
+  const clock = (at: number) =>
+    new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const message = $derived.by((): FrameMessage | null => {
+    if (conflict)
+      return {
+        id: 'conflict',
+        kind: 'alert',
+        text: 'The drawing of this dive was changed elsewhere.',
+        actions: [
+          { label: 'Save mine on top', onclick: () => void save(true) },
+          { label: 'Take the other', onclick: takeTheirs },
+          { label: 'Download the other', onclick: download },
+        ],
+      };
+    if (signedOut)
+      return {
+        id: 'signed-out',
+        kind: 'alert',
+        text: `You are signed out. Your drawing is kept on this ${kept}.`,
+        actions: [{ label: 'Log in', href: urls.admin.login(), newTab: true }],
+      };
+    if (failure) return { id: 'failure', kind: 'alert', text: failure };
+    if (anew)
+      return {
+        id: 'anew',
+        kind: 'alert',
+        text: 'This map was drawn anew. The route shows as you drew it.',
+        actions: [{ label: 'Place it on the new map', onclick: placeAnew }],
+      };
+    if (restored)
+      return {
+        id: 'restored',
+        kind: 'status',
+        text: `Not saved yet, from ${clock(restored.at)}`,
+        actions: [{ label: 'Discard', onclick: discard }],
+      };
+    if (notice) return { id: `notice-${notice.id}`, kind: 'status', text: notice.text };
+    if (lookAt) return { id: 'look', kind: 'status', text: lookAt };
+    return null;
+  });
+
+  const tools = $derived<FrameTool[]>(
+    desk.draw
+      ? [
+          { value: 'select', label: 'Select', icon: FRAME_ICONS.select },
+          { value: 'route', label: 'Route', icon: FRAME_ICONS.route },
+          { value: 'mark', label: 'Mark', icon: FRAME_ICONS.pin },
+        ]
+      : [],
+  );
+
+  const actions = $derived<FrameAction[]>(
+    !desk.draw
+      ? []
+      : tool.actions(desk).map((a) => ({
+          id: a.id,
+          label: a.label,
+          icon: a.icon && FRAME_ICONS[a.icon],
+          main: a.main,
+          off: a.off,
+          onclick: a.id === 'details' ? () => (panelOf = 'details') : a.run,
+        })),
+  );
+
+  const panel = $derived.by((): FramePanel | null => {
+    if (choosing) return { title: 'Which map did you dive?', content: moreContent, onclose: close };
+    const onclose = () => (panelOf = null);
+    if (panelOf === 'details' && pinShown) return { title: 'Details', content: details, onclose };
+    if (panelOf === 'marks') return { title: 'All marks', content: allMarks, onclose };
+    if (panelOf === 'more') return { title: 'More', content: moreContent, onclose };
+    return null;
+  });
+
+  const find = $derived.by((): FrameFind | undefined => {
+    const map = shown;
+    if (!map) return undefined;
+    const kindOf = (kind: string | null) => OBJECT_KINDS.find((o) => o.kind === kind);
+    const named = map.nodes.flatMap((n) => {
+      const kind = n.type === 'object' ? kindOf(n.object_kind) : undefined;
+      if (!n.label && !kind) return [];
+      return [
+        {
+          id: `n:${n.id}`,
+          name: n.label || kind!.label,
+          about: [kind?.label, n.depth === null ? '' : `${n.depth} m`].filter(Boolean).join(', '),
+          words: kind ? [kind.label, ...kind.terms] : [],
+        },
+      ];
+    });
+    const marks = desk.overlay.pins.map((p, i) => ({
+      id: `p:${p.id}`,
+      name: p.note || markLabel(p.kind),
+      about: `Mark ${i + 1}`,
+      words: [markLabel(p.kind)],
+    }));
+    return {
+      items: [...named, ...marks],
+      onpick: (item, { enter }) => {
+        const [type, id] = [item.id[0], item.id.slice(2)];
+        const at = type === 'n' ? findNode(map, id) : desk.overlay.pins.find((p) => p.id === id);
+        if (!at) return;
+        const bounds = mapBounds(map, 0);
+        view?.focusOn(at, Math.min(60, bounds.maxX - bounds.minX || 60));
+        if (type === 'p') {
+          desk.use('select');
+          desk.select({ type: 'pin', id });
+        } else if (enter && desk.tool === 'route') {
+          const hit: Hit = { on: 'node', id };
+          act({ type: 'tap', x: at.x, y: at.y, hit, under: [], pointer, shift: false });
+        } else sought = { on: 'node', id };
+      },
+    };
+  });
+
+  const menuView = {
+    zoomIn: () => view?.zoomIn(),
+    zoomOut: () => view?.zoomOut(),
+    fit: () => view?.fit(),
+    turnBy: (degrees: number) => view?.turnBy(degrees),
+    panBy: (dx: number, dy: number) => view?.panBy(dx, dy),
+  };
+</script>
+
+<svelte:window onpagehide={flush} />
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'hidden') flush();
+  }}
+/>
+
+{#snippet moreContent()}
+  <OverlayMore
+    {maps}
+    current={desk.draw ? desk.map : null}
+    onmap={chooseMap}
+    {dives}
+    loading={looking}
+    oncopylist={() => void loadDives()}
+    oncopy={desk.draw && desk.map?.id !== LOCATOR_MAP ? copy : undefined}
+    note={desk.draw ? desk.overlay.note : null}
+    onnote={(note) => desk.commit({ ...desk.overlay, note }, 'note')}
+    viewHref={desk.draw ? viewHref : undefined}
+    onkeys={desk.draw
+      ? () => {
+          panelOf = null;
+          frame?.showKeys();
+        }
+      : undefined}
+  />
+{/snippet}
+
+{#snippet details()}
+  {#if pinShown}<OverlayDetails state={desk} pin={pinShown} {tanks} />{/if}
+{/snippet}
+
+{#snippet allMarks()}
+  <div class="all-marks">
+    <SignPicker
+      of="marks"
+      value={knownMark(desk.markKind)}
+      onpick={(kind) => {
+        desk.markKind = kind;
+        desk.use('mark');
+        panelOf = null;
+      }}
+    />
+  </div>
+{/snippet}
+
+{#snippet hintLine()}
+  {#if hint.strong}<strong>{hint.strong}</strong>{/if}
+  {hint.text}
+{/snippet}
+
+{#snippet strip()}
+  {#if desk.draw}
+    <OverlayStrip
+      state={desk}
+      {animals}
+      {photos}
+      canCopy={desk.map?.id !== LOCATOR_MAP}
+      {canAdd}
+      oncopy={openCopy}
+      onadd={addToMap}
+      onallmarks={() => (panelOf = 'marks')}
+      bind:textField
+      bind:depthField
+    />
+  {:else if nowhere && siteId}
+    <a class="dl-chip" href={urls.admin.site(siteId)}>Give the site a position</a>
+  {/if}
+{/snippet}
+
+<div
+  class="overlay-editor"
+  role="presentation"
+  oncontextmenucapture={(e) => (rightClick = { x: e.clientX, y: e.clientY })}
+>
+  <Frame
+    bind:this={frame}
+    {open}
+    label="Overlay editor"
+    {status}
+    viewHref={status === 'Saved' ? viewHref : undefined}
+    {tools}
+    tool={desk.tool}
+    ontool={(t) => {
+      desk.use(t as ToolName);
+      panelOf = null;
+    }}
+    more={!!desk.draw}
+    onmore={() => (panelOf = 'more')}
+    canUndo={desk.canUndo}
+    canRedo={desk.canRedo}
+    onundo={() => desk.undo()}
+    onredo={() => desk.redo()}
+    onclose={close}
+    canSave={!saving && !!desk.draw && (!saves || dirty)}
+    saveLabel={saves ? 'Save' : 'Done'}
+    onsave={() => void save()}
+    {find}
+    {actions}
+    {menu}
+    onmenuclose={() => (menu = null)}
+    hint={hintLine}
+    {strip}
+    {message}
+    {panel}
+    view={desk.draw ? menuView : undefined}
+    {oncommand}
+  >
+    <div class="stage" bind:this={drawing}>
+      {#if shown}
+        {#key `${shown.id}:${loaded}`}
+          <SiteMapView
+            bind:this={view}
+            map={shown}
+            title={shown.title || defaultTitle(shown.kind)}
+            fill
+            steady
+            {opening}
+            {locator}
+            route={onLineKeys.keys}
+            {pins}
+            {selection}
+            {extras}
+            empty={tool.empty(desk)}
+            join={tool.join}
+            {label}
+            onact={act}
+          >
+            {#snippet layers(layer)}
+              <RouteLayer
+                {layer}
+                parts={desk.parts}
+                turned={desk.overlay.turned}
+                loose={onLineKeys.loose}
+                current={desk.tool === 'route' ? (desk.parts.at(-1)?.id ?? null) : null}
+                stretch={desk.chosen?.type === 'stretch' ? desk.chosen : null}
+                {ghost}
+                pins={desk.overlay.pins}
+                {chosenPin}
+              />
+            {/snippet}
+          </SiteMapView>
+        {/key}
+      {/if}
+    </div>
+  </Frame>
+</div>
+
+<style>
+  .overlay-editor :global(a.dl-chip) {
+    display: inline-flex;
+    align-items: center;
+    color: var(--dl-color-text);
+    text-decoration: none;
+  }
+  .overlay-editor {
+    display: contents;
+  }
+  .stage {
+    height: 100%;
+  }
+  .all-marks {
+    padding: 0 12px 12px;
+  }
+</style>

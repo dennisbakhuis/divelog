@@ -14,6 +14,7 @@ vi.mock('$app/navigation', () => ({
 import { goto } from '$app/navigation';
 import DiveDetailPage from './DiveDetailPage.svelte';
 import { emptySiteMap } from '#lib/core/dive/sitemap.js';
+import { fakeSite } from '#lib/testing/sharing.js';
 import type { DiveSigning } from '../public.js';
 import type { BuddyNote, Dive } from '#lib/core/dive/types.js';
 import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
@@ -590,5 +591,37 @@ describe('files and maps others wrote', () => {
     expect(sheet.textContent).toContain('Quarry');
     expect(sheet.textContent).toContain('Dive #9');
     sheet.remove();
+  });
+});
+
+describe('DiveDetailPage draw on the map', () => {
+  function mounted(owner: unknown) {
+    const rendered = render(DiveDetailPage, {
+      data: {
+        page: 'dive',
+        dive: {
+          ...publicDive(),
+          site: fakeSite({ slug: 'bay', name: 'The bay' }) as never,
+        },
+        editHref: '/admin/dives/9',
+        signing: null,
+        owner: owner as never,
+      },
+    });
+    destroy = rendered.destroy;
+    return rendered.target;
+  }
+
+  const link = (target: HTMLElement) =>
+    [...target.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Draw on the map');
+
+  it('offers the signed-in owner the map editor of this dive', () => {
+    const target = mounted({ name: 'Owner' });
+    expect(link(target)?.getAttribute('href')).toBe('/admin/dives/9/map');
+  });
+
+  it('has nothing of it in the page of a visitor', () => {
+    const target = mounted(null);
+    expect(target.innerHTML).not.toContain('Draw on the map');
   });
 });

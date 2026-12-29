@@ -88,12 +88,17 @@
   import Field from '#lib/components/ui/Field.svelte';
   import DiveRouteEditor from './DiveRouteEditor.svelte';
   import AnnotationStale from './AnnotationStale.svelte';
+  import {
+    divePhotos,
+    oldMapOf,
+    sitePlace,
+    tankLabels,
+  } from '#lib/components/overlay/dive-info.js';
   import CommonsSearch from './CommonsSearch.svelte';
   import SiteCreate from './SiteCreate.svelte';
   import BuddyNotesPanel, { openForNewRequest } from './BuddyNotesPanel.svelte';
   import DiaryEditor from './DiaryEditor.svelte';
-  import { legLabel } from '#lib/core/dive/sharing.js';
-  import type { DiveMapAnnotation, MapEdgeRef } from '#lib/core/dive/sitemap.js';
+  import type { DiveMapAnnotation } from '#lib/core/dive/sitemap.js';
   import { getDivelog } from '#lib/core/dive/context.js';
 
   const { config, urls } = getDivelog();
@@ -156,11 +161,10 @@
   let form = $state(structuredClone(initial));
   let computerText = $state(initial.computer.join(', '));
   let saved = $state(formSnapshot(initial, initial.computer.join(', ')));
+  /** The overlay as the server has it. */
+  let storedOverlay = $state.raw(initial.map_annotation);
   let busy = $state(false);
   let error = $state('');
-  /** The part of `error` that is not about a field: the drawing shows it too. */
-  let failure = $state('');
-  let signedOut = $state(false);
   let fieldErrors = $state<Record<string, string>>({});
   let savedAt = $state<Date | null>(null);
   let restoredAt = $state<string | null>(null);
@@ -931,8 +935,6 @@
 
   async function persist(after: After = 'stay'): Promise<boolean> {
     unplaced = [];
-    failure = '';
-    signedOut = false;
     if (!(await finishBuddies())) return false;
     if (form.tanks.some(isBlankTank)) form.tanks = form.tanks.filter((t) => !isBlankTank(t));
     const missing = validateEssentials(form);
@@ -1009,8 +1011,6 @@
                 ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
                 : err.message
             : 'No connection. Your changes are kept in this browser; try again later.';
-        failure = error;
-        signedOut = err instanceof AdminApiError && err.status === 401;
         announce(`Save failed: ${error}`, { assertive: true });
       }
       return false;
@@ -1050,23 +1050,14 @@
     if (!(await persist())) form.visibility = before;
   }
 
-  async function repin(annotation: DiveMapAnnotation, dropped: MapEdgeRef[]) {
-    const map = siteMaps.find((m) => m.id === annotation.map_id);
-    const pending = formSnapshot(form, computerText) !== saved;
+  /** The editor stored the overlay on its own: the rest of the form stays as it was. */
+  function overlaySaved(annotation: DiveMapAnnotation | null) {
+    const stored = (snapshot: string) =>
+      JSON.stringify({ ...JSON.parse(snapshot), map_annotation: annotation });
     form.map_annotation = annotation;
-    if (!dive) return;
-    if (pending) {
-      announce(`Route re-pinned to map revision ${annotation.revision}; save the dive to keep it`);
-      return;
-    }
-    const legs = dropped.map((leg) => legLabel(leg, map)).join(', ');
-    if (await persist())
-      toast.show({
-        kind: 'success',
-        message: `Route re-pinned to map revision ${annotation.revision}${
-          legs ? `; dropped ${legs}` : ''
-        }`,
-      });
+    storedOverlay = annotation;
+    saved = stored(saved);
+    startedFrom = stored(startedFrom);
   }
 
   async function remove() {
@@ -2006,20 +1997,22 @@
   >
     <div class="stack on-map" id="map" data-section="map">
       {#if site}
-        <AnnotationStale annotation={form.map_annotation} maps={siteMaps} {busy} onRepin={repin} />
-
-        {#if siteMaps.length || form.map_annotation}
-          <DiveRouteEditor
-            maps={siteMaps}
-            value={form.map_annotation}
-            onChange={(a) => (form.map_annotation = a)}
-            unsaved={dirty}
-            saving={busy}
-            {failure}
-            signIn={signedOut ? urls.admin.login() : ''}
-            onSave={dive ? () => persist() : undefined}
-          />
-        {/if}
+        <AnnotationStale help={dive?.overlay ?? null} />
+        <DiveRouteEditor
+          maps={siteMaps}
+          value={form.map_annotation}
+          onChange={(a) => (form.map_annotation = a)}
+          siteId={site.id}
+          place={sitePlace(site)}
+          number={dive?.number ?? null}
+          saved={storedOverlay}
+          help={dive?.overlay ?? null}
+          oldMap={dive ? oldMapOf(dive) : null}
+          photos={divePhotos(dive?.attachments ?? [])}
+          tanks={tankLabels(form.tanks)}
+          viewHref={dive ? urls.dive(dive.number) : undefined}
+          onSaved={overlaySaved}
+        />
         <div class="row">
           {#if !siteMaps.length}
             <p class="muted">No drawn map for {site.name} yet.</p>
@@ -2044,7 +2037,10 @@
           <span class="muted">after drawing one in another tab</span>
         </div>
       {:else}
-        <p class="muted">Pick a site first to mark the route on one of its maps.</p>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled>
+          Draw on the map
+        </button>
+        <p class="muted">Pick a site first to draw the route on one of its maps.</p>
       {/if}
     </div>
   </Disclosure>
