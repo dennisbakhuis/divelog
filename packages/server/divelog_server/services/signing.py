@@ -146,17 +146,24 @@ def _move_invites(store: Store, state: AuthState, before: dict[int, DiveRecord])
 def _corrected(
     store: Store, invite: SignInvite, before: dict[int, DiveRecord]
 ) -> DiveRecord | None:
-    """The dive with the number and day of ``invite`` whose start was corrected.
+    """The dive with the number of ``invite`` whose start was corrected.
 
-    Not a dive that had another number before.
+    Its day, duration and depth are as before, and no other new or changed dive with the buddy
+    has the same ones; else it can be a dive that was put in.
     """
     dive, earlier = store.dives.get(invite.dive), before.get(invite.dive)
     if dive is None or earlier is None or not invite.is_for(earlier):
         return None
-    if invite.person not in dive.people or dive.date != earlier.date:
-        return None
-    others = (d for number, d in before.items() if number != dive.number)
-    return None if any(DiveMark.of(d).fits(dive) for d in others) else dive
+    others = [DiveMark.of(d) for number, d in before.items() if number != dive.number]
+    was = (earlier.date, earlier.duration_min, earlier.max_depth_m)
+    fits = [
+        d
+        for d in store.dives.values()
+        if invite.person in d.people
+        and (d.date, d.duration_min, d.max_depth_m) == was
+        and not any(mark.fits(d) for mark in others)
+    ]
+    return dive if fits == [dive] else None
 
 
 def sign_link(number: int, token: str) -> str:

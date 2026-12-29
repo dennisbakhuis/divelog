@@ -1005,7 +1005,7 @@
           err instanceof AdminApiError
             ? err.status === 401
               ? 'You are signed out. Your changes are kept in this browser. Sign in from another tab, then come back here and save.'
-              : unanswered && err.status === 409
+              : unanswered && err.status === 409 && /already exists/i.test(err.message)
                 ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
                 : err.message
             : 'No connection. Your changes are kept in this browser; try again later.';

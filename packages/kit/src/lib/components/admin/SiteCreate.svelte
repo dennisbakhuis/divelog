@@ -318,7 +318,7 @@
           if (err instanceof AdminApiError) {
             const fields = { ...err.fieldErrors };
             if (fields.site_id) fields.name = `Id ${newId}: ${fields.site_id}`;
-            if (err.status === 409) {
+            if (err.status === 409 && /already in use/i.test(err.message)) {
               availability = 'taken';
               fields.name = `The id ${newId} is already in use; change the name.`;
             }

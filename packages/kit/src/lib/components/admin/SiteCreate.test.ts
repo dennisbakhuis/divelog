@@ -295,6 +295,24 @@ describe('SiteCreate', () => {
     unmount(app);
   });
 
+  it('shows why the server refused a site whose id is not in use', async () => {
+    const detail =
+      'sites/nld-example.md exists already but is not in use, for example because it could not ' +
+      'be read; repair or remove that file first';
+    fakeFetch({
+      'GET /api/v1/meta/countries': { body: COUNTRIES },
+      'GET /api/v1/admin/sites/nearby': { body: NOTHING },
+      'POST /api/v1/admin/sites': { status: 409, body: { detail } },
+    });
+    const { target, app, byLabel, button } = render({ initial: { country: 'NLD' } });
+    type(byLabel<HTMLInputElement>('Name'), 'Example');
+    button('Create').click();
+    await settle();
+    expect(target.textContent).toContain(detail);
+    expect(target.textContent).not.toContain('change the name');
+    unmount(app);
+  });
+
   it('offers one "Create & use" and a Cancel in the dialog', async () => {
     const created = fakeSite();
     fakeFetch({

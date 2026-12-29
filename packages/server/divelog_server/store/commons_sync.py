@@ -6,11 +6,14 @@ stale. ``search`` is the "adopt a site" lookup over the commons records, by word
 allowed, see :mod:`~divelog_server.store.site_search`) and/or distance.
 """
 
+import asyncio
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, overload
 
+from divelog_server.store.git import GitRepo
 from divelog_server.store.manifest import locate_commons, read_manifest, write_manifest
 from divelog_server.store.proposals import commit_all, is_git_repo, run_git, short_head
 from divelog_server.store.site_search import match, words
@@ -179,9 +182,13 @@ def pull(
     if run_git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").returncode:
         output = "no upstream branch; pinning the local checkout"
     else:
-        done = run_git(root, "pull", "--ff-only", "--quiet")
-        output = (done.stdout + done.stderr).strip()
-        if done.returncode != 0:
+        done = run_git(root, "fetch", "--quiet")
+        ok, output = done.returncode == 0, (done.stdout + done.stderr).strip()
+        if ok:
+            checkout = GitRepo(root, author_name="", author_email="", readonly=True)
+            with ThreadPoolExecutor(1) as pool:
+                ok, output = pool.submit(asyncio.run, checkout.fast_forward()).result()
+        if not ok:
             raise PullError(f"git pull --ff-only failed in {root}: {output}")
     head = short_head(root)
     if ref:
