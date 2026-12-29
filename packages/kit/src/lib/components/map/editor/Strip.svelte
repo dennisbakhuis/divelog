@@ -23,7 +23,6 @@
   import SelectField from '../frame/SelectField.svelte';
   import TextField from '../frame/TextField.svelte';
   import { kindChips, TEXT_KIND, type EditorState, type Numbers } from './state.svelte.js';
-  import { donePicture } from './tools/picture.js';
   import { openNumbers } from './tools/select.js';
   import { bearingText, MAP_OF } from './words.js';
 
@@ -183,7 +182,7 @@
       of="metres"
       value={parseNumber(ed.picture.metres) ?? null}
       oninput={(v) => (ed.picture = { ...ed.picture!, metres: v === null ? '' : String(v) })}
-      onenter={() => donePicture(ed)}
+      onenter={() => ed.finishPicture()}
       returns={ed.env.coarse()}
     />
   </div>
@@ -385,9 +384,9 @@
     display: none;
   }
   :global(.map-frame:not(.wide)) .cave:not(.drawing) {
-    --dl-field-width: 60px;
+    --dl-field-width: 64px;
     & :global(.dl-field) {
-      padding-inline: 6px;
+      padding-inline: 5px 4px;
     }
     & .more > :global(.choose) {
       --dl-field-width: 84px;

@@ -3,9 +3,7 @@
  * picture, and the ruler.
  */
 
-import { rescaleUnderlay } from '#lib/core/map/trace.js';
 import type { Act } from '#lib/core/map/act.js';
-import { parseNumber } from '../../NumberField.svelte';
 import { pictureHint, rulerHint } from '../hints.js';
 import type { EditorState } from '../state.svelte.js';
 import { dragThing } from './move.js';
@@ -17,21 +15,6 @@ export function startPicture(state: EditorState) {
   state.ruler = false;
   state.panel = null;
   state.picture = { spots: [], metres: '' };
-}
-
-/** Done: with two spots and a distance the picture gets its size. */
-export function donePicture(state: EditorState) {
-  const picture = state.picture;
-  state.picture = null;
-  const underlay = state.map.underlay;
-  if (!picture || !underlay || picture.spots.length < 2) return;
-  const metres = parseNumber(picture.metres);
-  if (!metres || metres <= 0) return;
-  const next = rescaleUnderlay(underlay, picture.spots[0], picture.spots[1], metres);
-  if (!next) return;
-  state.commit({ ...state.map, underlay: next });
-  // The picture stays as large on the screen; the metres change under it.
-  state.env.zoom(picture.spots[0], underlay.scale / next.scale);
 }
 
 function spot(act: Act, state: EditorState) {
@@ -54,14 +37,14 @@ export const pictureTool: Tool = {
     if (act.type === 'press') return false;
   },
   command: (key, state) => {
-    if (key.type === 'finish' || key.type === 'enter') donePicture(state);
+    if (key.type === 'finish' || key.type === 'enter') state.finishPicture();
     else if (key.type === 'escape') state.picture = null;
     else if (key.type === 'delete') state.remove();
     else return false;
     return true;
   },
   hint: pictureHint,
-  actions: (state) => [{ id: 'done', label: 'Done', main: true, run: () => donePicture(state) }],
+  actions: (state) => [{ id: 'done', label: 'Done', main: true, run: () => state.finishPicture() }],
   cursor: 'crosshair',
   empty: () => 'pan',
   join: () => false,

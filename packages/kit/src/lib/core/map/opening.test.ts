@@ -8,7 +8,8 @@ const cave = normalizeSiteMap({ nodes, edges });
 
 it('opens a long cave at the station, with its neighbours a finger apart', () => {
   const box = openingBox(cave, 'n0', 360, 600)!;
-  expect(box.maxX - box.minX).toBeCloseTo(100);
+  // Ten metres between two stations, on a drawing 360 pixels wide.
+  expect((10 * 360) / (box.maxX - box.minX)).toBeCloseTo(44);
   expect(box.minX).toBeLessThan(0);
   expect(box.maxX).toBeGreaterThan(60);
 });

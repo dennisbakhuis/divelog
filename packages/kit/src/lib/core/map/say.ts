@@ -14,7 +14,10 @@ import {
 } from '../dive/sitemap.js';
 import type { Hit } from './act.js';
 
-const metres = (value: number) => `${Number(value.toFixed(1))} metres`;
+const metres = (value: number) => {
+  const said = Number(value.toFixed(1));
+  return `${said} ${said === 1 ? 'metre' : 'metres'}`;
+};
 
 /** Name, kind and depth, such as "Glory Run, station, 24.6 metres, 3 lines". Empty for nothing. */
 export function describeHit(map: SiteMap, pins: readonly DiveMapPin[], hit: Hit): string {

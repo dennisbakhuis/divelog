@@ -46,6 +46,7 @@ import { moveUnderlay } from '#lib/core/map/trace.js';
 import { noSteps, record, redoStep, undoStep, type Steps } from '#lib/core/ui/steps.js';
 import type { Hit } from '#lib/core/map/act.js';
 import type { UnfinishedShape } from '#lib/core/admin/map-draft.js';
+import { rescaleUnderlay } from '#lib/core/map/trace.js';
 import { parseNumber } from '../NumberField.svelte';
 
 export type ToolName = 'select' | 'station' | 'line' | 'area' | 'object';
@@ -308,6 +309,7 @@ export class EditorState {
     this.draft = to.draft;
     if (to.draft.length) this.tool = to.tool;
     this.selection = to.selection.filter((hit) => this.exists(hit));
+    if (this.selection.length > 1) this.several = true;
     this.run = to.run.filter((id) => findNode(to.map, id));
     this.legs = to.legs;
     this.note = null;
@@ -374,7 +376,7 @@ export class EditorState {
     this.note = null;
     this.going = null;
     this.numbers = null;
-    this.picture = null;
+    this.finishPicture();
     this.byHand = false;
     this.run = [];
     this.legs = [];
@@ -383,6 +385,21 @@ export class EditorState {
       this.lineKindPicked = false;
     }
     if (next !== 'select') this.selection = keep ? [{ on: 'node', id: keep }] : [];
+  }
+
+  /** The picture is placed: with two spots and a distance it gets its size. */
+  finishPicture() {
+    const { picture } = this;
+    this.picture = null;
+    const { underlay } = this.map;
+    if (!picture || !underlay || picture.spots.length < 2) return;
+    const metres = parseNumber(picture.metres);
+    if (!metres || metres <= 0) return;
+    const next = rescaleUnderlay(underlay, picture.spots[0], picture.spots[1], metres);
+    if (!next) return;
+    this.commit({ ...this.map, underlay: next });
+    // The picture stays as large on the screen; the metres change under it.
+    this.env.zoom(picture.spots[0], underlay.scale / next.scale);
   }
 
   // ── Lines and areas being drawn ──
@@ -533,7 +550,7 @@ export class EditorState {
     if (this.selection.length > 1) return this.duplicateSeveral();
     const node = this.node;
     if (!node || !isObjectNode(node)) return;
-    const { map, id } = duplicateObject(this.map, node.id, 22 * this.env.pixel());
+    const { map, id } = duplicateObject(this.map, node.id, 32 * this.env.pixel());
     if (!id) return;
     this.commit(map);
     this.selection = [{ on: 'node', id }];
@@ -541,7 +558,7 @@ export class EditorState {
 
   private duplicateSeveral() {
     const { nodes, lines, areas } = this.things;
-    const by = 22 * this.env.pixel();
+    const by = 32 * this.env.pixel();
     let next = this.map;
     const ids = new SvelteMap<string, string>();
     const added: Hit[] = [];

@@ -3,7 +3,7 @@
 import { edgeLength, findNode, mapBounds, type Box, type SiteMap } from '../dive/sitemap.js';
 
 /** Pixels between two neighbouring stations on the opening view: a finger apart. */
-const APART = 36;
+const APART = 44;
 const NEIGHBOURS = 8;
 
 /**

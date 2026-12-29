@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TEXT_KIND } from './state.svelte.js';
 import type { Act } from '#lib/core/map/act.js';
 import { toolOf } from './tools/index.js';
-import { donePicture, startPicture } from './tools/picture.js';
+import { startPicture } from './tools/picture.js';
 import { openNumbers } from './tools/select.js';
 import { turnHandle } from './tools/move.js';
 import { cave, editor, empty } from './__fixtures__/editor.js';
@@ -466,13 +466,45 @@ describe('placing the picture', () => {
     e.tap(100, 0);
     expect(e.env.focus).toHaveBeenCalledWith('metres');
     e.state.picture = { ...e.state.picture!, metres: '50' };
-    donePicture(e.state);
+    e.state.finishPicture();
     expect(e.state.map.underlay!.scale).toBeCloseTo(0.1, 6);
     expect(e.state.picture).toBeNull();
     expect(e.env.zoom, 'the picture keeps its size on the screen').toHaveBeenCalledWith(
       { x: 0, y: 0 },
       2,
     );
+  });
+});
+
+describe('nothing is lost on the way', () => {
+  it('gives a picture its size when another tool is chosen before "Done"', () => {
+    const map = empty('sitemap');
+    map.underlay = { ref: 'a', scale: 0.2, dx: 0, dy: 0, rotation: 0, opacity: 0.5 };
+    const e = editor(map);
+    startPicture(e.state);
+    e.tap(0, 0);
+    e.tap(100, 0);
+    e.state.picture = { ...e.state.picture!, metres: '50' };
+    e.state.setTool('line');
+    expect(e.state.map.underlay!.scale).toBeCloseTo(0.1, 6);
+  });
+
+  it('has several things chosen again after their removal is taken back', () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [20, 0],
+        [40, 0],
+      ]),
+    );
+    e.action('Several');
+    e.box({ x: 15, y: -5 }, { x: 45, y: 5 });
+    e.action('Delete');
+    e.state.clearSelection();
+    e.state.undo();
+    expect(e.state.selection).toHaveLength(2);
+    expect(e.actions()).toContain('Delete');
+    expect(e.hint()).toContain('2 selected');
   });
 });
 

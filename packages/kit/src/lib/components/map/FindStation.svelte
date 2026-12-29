@@ -8,7 +8,7 @@
       .filter((other) => other.id !== at.id)
       .map((other) => Math.hypot(other.x - at.x, other.y - at.y))
       .sort((a, b) => a - b);
-    return Math.max(20, (near[2] ?? 10) * 8);
+    return Math.max(20, (near[2] ?? 10) * 5);
   }
 </script>
 

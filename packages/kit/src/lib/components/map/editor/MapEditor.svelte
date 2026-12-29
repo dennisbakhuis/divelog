@@ -169,6 +169,7 @@
 
   /** Make the line or area being drawn part of the map, when it has enough points. */
   export function finishShape() {
+    ed.finishPicture();
     if (ed.draft.length && finishable) ed.finishShape();
   }
 
