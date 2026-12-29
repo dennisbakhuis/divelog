@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -977,6 +978,60 @@ async def test_photo_jobs_run_one_at_a_time() -> None:
     assert most == 1
 
 
+async def test_an_upload_goes_before_the_photos_that_visitors_wait_for() -> None:
+    ended: list[str] = []
+    started = threading.Event()
+
+    def visitor() -> None:
+        started.set()
+        time.sleep(0.05)
+        ended.append("visitor")
+
+    waiting = [asyncio.create_task(images.run_visitor_photo_job(visitor)) for _ in range(5)]
+    await asyncio.to_thread(started.wait, 5)
+    await run_photo_job(lambda: ended.append("upload"))
+    assert ended.index("upload") <= 2
+    await asyncio.gather(*waiting)
+    assert len(ended) == 6
+
+
+async def test_only_so_many_photos_wait_for_visitors(
+    commons_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(images, "VISITOR_JOBS", 2)
+    go = threading.Event()
+    waiting = [asyncio.create_task(images.run_visitor_photo_job(go.wait)) for _ in range(2)]
+    await asyncio.sleep(0)
+    url = f"/media/commons/media/sites/{SITE}-thumb.webp"
+    answer = await commons_client.get(url)
+    assert (answer.status_code, answer.headers["retry-after"]) == (503, "60")
+    go.set()
+    await asyncio.gather(*waiting)
+    assert (await commons_client.get(url)).status_code == 200
+
+
+async def test_a_photo_without_room_is_left_alone_for_a_minute(
+    commons_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    renders: list[threading.Thread],
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(images.time, "sleep", slept.append)
+    monkeypatch.setattr(images, "container_room", lambda: 1_000_000)
+    monkeypatch.setattr(media_api, "_no_room_until", {})
+    url = f"/media/commons/media/sites/{SITE}"
+    for name in ("thumb", "w800", "thumb"):
+        answer = await commons_client.get(f"{url}-{name}.webp")
+        assert (answer.status_code, answer.headers["retry-after"]) == (503, "60")
+    assert len(renders) == 1
+    assert sum(slept) == 0
+    monkeypatch.setattr(images, "container_room", lambda: None)
+    assert (await commons_client.get(f"{url}-thumb.webp")).status_code == 503
+    monkeypatch.setattr(media_api, "NO_ROOM_SECONDS", 0.0)
+    media_api._no_room_until = dict.fromkeys(media_api._no_room_until, 0.0)
+    assert (await commons_client.get(f"{url}-thumb.webp")).status_code == 200
+
+
 @pytest.fixture
 def renders(monkeypatch: pytest.MonkeyPatch) -> list[threading.Thread]:
     """The threads in which commons photos were rendered, one entry per render."""
@@ -1062,7 +1117,7 @@ async def test_a_cached_picture_does_not_wait_for_a_render(
     async def stuck(job: Any) -> None:
         raise AssertionError("waited for the queue")
 
-    monkeypatch.setattr(media_api, "run_photo_job", stuck)
+    monkeypatch.setattr(media_api, "run_visitor_photo_job", stuck)
     assert (await commons_client.get(url)).status_code == 200
 
 

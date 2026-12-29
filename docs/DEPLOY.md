@@ -147,14 +147,21 @@ More than 179 megapixels is always refused, and a file over `MAX_UPLOAD_BYTES` t
 HEIC photo as a grid of small tiles, which are read a row at a time; some programs write it in one
 piece. With the default, HEIC over 51 megapixels and WebP over 5 are stored smaller than 3200
 pixels. A progressive JPEG without colour subsampling may have about half of what the table says,
-a lossless WebP 4 megapixels by default, a GIF 6 and a PNG with real transparency 30.
+a lossless WebP 4 megapixels by default, a GIF 6 and a PNG with real transparency 30. A file with
+more than 8 MB beside its picture, such as metadata or a colour profile, is refused, and a colour
+profile over 1 MB is left out.
 
 Where the container has a memory limit, the server also looks at what is left of it before each
 photo. With too little left it waits a few seconds, then stores the photo smaller or refuses it,
 and logs `photo refused: it needs … MB and the container has … MB left`. Seeing that often means
 the limit is too low for the size of the log. It keeps 10 MB free, so with the server at 198 MB of
 256 MB a progressive JPEG of 12 megapixels only just fits, and may be refused while other uploads
-are busy.
+are busy. The process also gets a limit of its own while a photo is worked on, so a photo that takes
+more than expected fails by itself.
+
+The sizes of a photo in the commons are made when a visitor first asks for one. Those photos do not
+wait for memory: the visitor gets a 503, and the photo is tried again after a minute. An upload goes
+before them. An upload of which nothing arrives for 30 seconds ends with a 408.
 
 Uploads and working files go to `tmp/` in `STATE_DIR`, up to about 110 MB for a short time. The
 server makes that folder at the start, for its own user only, and empties it of what a crash left.

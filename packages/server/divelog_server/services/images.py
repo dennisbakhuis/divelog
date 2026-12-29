@@ -3,10 +3,12 @@ import io
 import logging
 import mmap
 import os
+import re
 import struct
+import threading
 import time
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -18,7 +20,7 @@ from tempfile import TemporaryDirectory
 from typing import IO, Any
 
 import pillow_heif
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, PngImagePlugin
 from PIL.PngImagePlugin import PngInfo
 from pillow_heif import register_heif_opener
 
@@ -26,12 +28,14 @@ from divelog_server.core.config import get_settings
 from divelog_server.core.memory import (
     container_room,
     keep_little_freed_memory,
+    no_more_data_than,
     return_freed_memory,
 )
 from divelog_server.core.work_folder import DiskTrouble, says_disk_trouble, work_folder
-from divelog_server.services.heif_tiles import open_tiled
+from divelog_server.services.heif_tiles import heif_metadata_bytes, open_tiled
 
 register_heif_opener()
+PngImagePlugin.MAX_TEXT_MEMORY = 2_000_000
 
 type PhotoData = bytes | mmap.mmap
 type Rows = Callable[[int, int], bytes]
@@ -55,6 +59,10 @@ WEBP_EFFORT = 1
 ROWS_AT_ONCE = 64
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_DEPTH_AT = 24
+PNG_COLOUR_AT = 25
+PNG_BANDS = {0: 2, 2: 4, 3: 4, 4: 2, 6: 4}
+PNG_PICTURE = (b"IHDR", b"PLTE", b"IDAT", b"IEND", b"fdAT")
+WEBP_PICTURE = (b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANMF")
 PNG_RGB = 2
 PNG_RGBA = 6
 ALPHA_MODES = ("RGBA", "LA", "PA", "P")
@@ -70,7 +78,14 @@ TURNS = {
 SIDEWAYS = (5, 6, 7, 8)
 SPARE_DETAIL = 1.25
 LOADERS = ("Jpeg", "Png", "Webp")
+START_OF_FRAME = 0xC0
+RESTARTS = range(0xD0, 0xD9)
+END_OF_IMAGE = 0xD9
 START_OF_SCAN = 0xDA
+APPLICATION_DATA = range(0xE0, 0xF0)
+COMMENT = 0xFE
+AFTER_SCAN = re.compile(rb"\xff[^\x00\xff\xd0-\xd7]")
+LOSSLESS_PICTURE = re.compile(rb"VP8L.{4}\x2f", re.DOTALL)
 WORKING_BANDS = 5
 LIBRARY_BYTES = 12_000_000
 RESERVED_BYTES = 10_000_000
@@ -83,21 +98,31 @@ SEE_THROUGH_VARIANT_BYTES = 25
 WEBP_DECODER_BYTES = 20_000_000
 COEFFICIENT_BYTES = 2.1
 HEIF_BYTES = 5.5
-INTERLACED_BYTES = 4
 GIF_BYTES = 6
 LOSSLESS_BYTES = 4
-LOSSLESS_MARK_WITHIN = 4096
+METADATA_COPIES = 4
+VISITOR_JOBS = 64
+OUT_OF_MEMORY = ("out of memory", "Insufficient memory")
+LARGEST_METADATA = 8_000_000
+LARGEST_PROFILE = 1_000_000
 TOO_LARGE = "This photo is too large for the server: save it as JPEG, or make it smaller."
 NO_ROOM = (
     "The server is short of memory right now. Try again in a minute, or make the photo smaller."
 )
 
 logger = logging.getLogger(__name__)
+_libraries_in_use = threading.Event()
 _photo_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="photo")
+_visitor_queue = ThreadPoolExecutor(max_workers=1, thread_name_prefix="photo-queue")
+_visitors_waiting = 0
 
 
 class PhotoTooLarge(ValueError):
     """A photo with more pixels than the server can hold in memory."""
+
+
+class PhotoQueueFull(MemoryError):
+    """So many photos wait for visitors that another one is not taken on."""
 
 
 class NoRoomForPhoto(MemoryError):
@@ -124,6 +149,28 @@ def _vips() -> Any:
 async def run_photo_job[T](job: Callable[[], T]) -> T:
     """Run ``job`` off the event loop, one at a time: a decoded photo fills much of the memory."""
     return await asyncio.get_running_loop().run_in_executor(_photo_worker, job)
+
+
+async def run_visitor_photo_job[T](job: Callable[[], T]) -> T:
+    """:func:`run_photo_job` for a job that anybody can ask for.
+
+    One of them at a time goes to the photo thread, so an upload waits for one at most.
+
+    Raises
+    ------
+    PhotoQueueFull
+        ``VISITOR_JOBS`` of them are waiting already.
+    """
+    global _visitors_waiting
+    if _visitors_waiting >= VISITOR_JOBS:
+        raise PhotoQueueFull
+    _visitors_waiting += 1
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            _visitor_queue, lambda: _photo_worker.submit(job).result()
+        )
+    finally:
+        _visitors_waiting -= 1
 
 
 @dataclass
@@ -176,6 +223,15 @@ class _Reader(io.RawIOBase):
 
 
 def _opened(data: PhotoData) -> Image.Image:
+    """A photo as Pillow opens it, without decoding it.
+
+    Raises
+    ------
+    PhotoTooLarge
+        The file has so much beside its picture that reading that alone takes too much memory.
+    """
+    if _metadata_bytes(data) > LARGEST_METADATA:
+        raise PhotoTooLarge(TOO_LARGE)
     file = io.BytesIO(data) if isinstance(data, bytes) else io.BufferedReader(_Reader(data))
     return Image.open(file, formats=sorted(IMAGE_FORMATS - {"MPO"}))
 
@@ -185,10 +241,17 @@ def image_format(data: PhotoData) -> str | None:
 
     The bytes decide, not the type the client declared: a JPEG sent as
     ``application/octet-stream`` is still a JPEG.
+
+    Raises
+    ------
+    PhotoTooLarge
+        ``data`` is a photo that cannot even be opened.
     """
     try:
         with _opened(data) as probe:
             found = probe.format
+    except PhotoTooLarge:
+        raise
     except Exception:
         return None
     return found if found in IMAGE_FORMATS else None
@@ -275,7 +338,8 @@ class _Photo:
 
     ``alpha`` says that its original is a PNG, and ``see_through`` that something of it may be
     transparent. ``turn`` is its EXIF orientation, ``bands`` what a pixel takes on the way and
-    ``held_bytes`` what its decoder holds until the last row.
+    ``held_bytes`` what its decoder holds until the last row, 0 for one that is read row by row.
+    ``metadata_bytes`` is what the file has beside the picture.
     """
 
     format: str
@@ -287,6 +351,7 @@ class _Photo:
     see_through: bool
     bands: int
     held_bytes: int
+    metadata_bytes: int = 0
     longest: int = ORIGINAL_MAX
 
     @property
@@ -307,7 +372,8 @@ class _Photo:
         usual to save memory.
         """
         spare = SPARE_DETAIL if self.longest == ORIGINAL_MAX else 1
-        return next((s for s in (8, 4, 2) if whole / s >= spare * wanted), 1)
+        most = min(self.size)
+        return next((s for s in (8, 4, 2) if whole / s >= spare * wanted and s <= most), 1)
 
     @property
     def upright(self) -> tuple[int, int]:
@@ -326,54 +392,123 @@ class _Photo:
         return sizes
 
 
-def _scans_apart(data: PhotoData, components: int) -> bool:
-    """Whether the first scan of a JPEG has a part of the colours, as every progressive one may."""
-    position = 2
-    while position + 4 < len(data):
-        if data[position] != 0xFF:
-            return True
-        marker = data[position + 1]
-        if marker == 0xFF:
+def _jpeg_metadata_bytes(data: PhotoData) -> int:
+    """The bytes in the application and comment segments of a JPEG, up to its end marker.
+
+    Where the file is not plain segments the rest of it counts, since a decoder looks for the
+    next one in its own way.
+    """
+    position, taken = 2, 0
+    while position + 4 <= len(data):
+        marker, length = data[position + 1], int.from_bytes(data[position + 2 : position + 4])
+        plain = data[position] == 0xFF
+        if plain and marker == 0xFF:
             position += 1
-        elif marker == START_OF_SCAN:
-            return data[position + 4] < components
-        else:
-            position += 2 + int.from_bytes(data[position + 2 : position + 4])
-    return True
+            continue
+        if plain and marker == END_OF_IMAGE:
+            break
+        if not plain or marker < START_OF_FRAME or marker in RESTARTS or length < 2:
+            return taken + len(data) - position
+        if marker in APPLICATION_DATA or marker == COMMENT:
+            taken += length
+        position += 2 + length
+        if marker == START_OF_SCAN:
+            following = AFTER_SCAN.search(data, position)
+            if following is None:
+                break
+            position = following.start()
+    return taken
 
 
-def _jpeg_held_bytes(raw: Image.Image, data: PhotoData) -> int:
-    """The coefficients of a JPEG that comes in several scans; 0 for one in a single scan."""
+def _png_metadata_bytes(data: PhotoData) -> int:
+    position, taken = len(PNG_SIGNATURE), 0
+    while position + 8 <= len(data):
+        length = int.from_bytes(data[position : position + 4])
+        if data[position + 4 : position + 8] not in PNG_PICTURE:
+            taken += min(length, len(data) - position)
+        position += length + 12
+    return taken
+
+
+def _webp_metadata_bytes(data: PhotoData) -> int:
+    position, taken = 12, 0
+    while position + 8 <= len(data):
+        length = int.from_bytes(data[position + 4 : position + 8], "little")
+        if data[position : position + 4] not in WEBP_PICTURE:
+            taken += min(length, len(data) - position)
+        position += 8 + length + length % 2
+    return taken
+
+
+def _metadata_bytes(data: PhotoData) -> int:
+    """The bytes of a file that are not picture: its readers hold several copies of them."""
+    if data[:2] == b"\xff\xd8":
+        return _jpeg_metadata_bytes(data)
+    if data[: len(PNG_SIGNATURE)] == PNG_SIGNATURE:
+        return _png_metadata_bytes(data)
+    if data[8:12] == b"WEBP":
+        return _webp_metadata_bytes(data)
+    if data[4:8] == b"ftyp":
+        return heif_metadata_bytes(data)
+    return 0
+
+
+def _jpeg_held_bytes(raw: Image.Image) -> int:
+    """The coefficients of a JPEG that comes in several scans, in whole blocks."""
     layers = getattr(raw, "layer", [])
-    if not raw.info.get("progressive") and not _scans_apart(data, len(layers)):
-        return 0
-    samples = sum(across * down for _, across, down, _ in layers)
-    most = max(across * down for _, across, down, _ in layers)
-    return int(COEFFICIENT_BYTES * raw.width * raw.height * samples / most)
+    across = max(each[1] for each in layers)
+    down = max(each[2] for each in layers)
+    blocks = -(-raw.width // (8 * across)) * -(-raw.height // (8 * down))
+    samples = 64 * sum(each[1] * each[2] for each in layers)
+    return int(COEFFICIENT_BYTES * blocks * samples)
 
 
 def _heif_held_bytes(raw: Image.Image, data: PhotoData) -> int:
-    """The file, and a row of tiles or for a photo that is one tile all of it."""
-    tiling = raw.info.get("tiling") or {}
-    if raw.mode == "RGB" and tiling.get("num_columns", 1) * tiling.get("num_rows", 1) > 1:
-        return len(data) + 3 * raw.width * int(tiling["tile_height"])
+    """The file, with a tile and a row of them, or all of a photo that is not read by tiles."""
+    with open_tiled(data) as tiled:
+        if raw.mode == "RGB" and tiled is not None and tiled.size == raw.size:
+            width, height = tiled.tile_size
+            return len(data) + 3 * raw.width * height + int(HEIF_BYTES * width * height)
     return len(data) + int(HEIF_BYTES * raw.width * raw.height)
 
 
+def _is_lossless(data: PhotoData) -> bool:
+    """Whether a WebP file has a lossless picture anywhere, known by its name and first byte."""
+    return LOSSLESS_PICTURE.search(data) is not None
+
+
 def _held_bytes(raw: Image.Image, data: PhotoData) -> int:
-    """What the decoder holds until the last row; a WebP photo adds its scaled size to that."""
+    """What the decoder holds until the last row; a WebP photo adds its scaled size to that.
+
+    libvips says itself whether it reads a JPEG or PNG row by row. A file in which it finds
+    another photo than Pillow is refused: the estimate would be about the wrong one.
+    """
     pixels = raw.width * raw.height
-    if raw.format in ("JPEG", "MPO"):
-        return _jpeg_held_bytes(raw, data)
     if raw.format == "HEIF":
         return _heif_held_bytes(raw, data)
-    if raw.format == "PNG":
-        return (
-            INTERLACED_BYTES * data[PNG_DEPTH_AT] // 8 * pixels if raw.info.get("interlace") else 0
-        )
     if raw.format == "GIF":
-        return GIF_BYTES * pixels
-    return LOSSLESS_BYTES * pixels if b"VP8L" in data[:LOSSLESS_MARK_WITHIN] else 0
+        return len(data) + GIF_BYTES * pixels
+    kind = "JPEG" if raw.format == "MPO" else str(raw.format)
+    try:
+        found = _open_loader(_vips().Source.new_from_memory(data), kind)
+    except _vips().Error as exc:
+        raise OSError(f"cannot read the photo: {exc}") from exc
+    if (found.width, found.height) != raw.size:
+        raise OSError("the photo has more than one size")
+    if kind == "WEBP":
+        return LOSSLESS_BYTES * pixels if _is_lossless(data) else 0
+    if kind == "PNG":
+        if not found.get_typeof("interlaced"):
+            return 0
+        bands, depth = PNG_BANDS[data[PNG_COLOUR_AT]], max(8, data[PNG_DEPTH_AT])
+        return bands * depth // 8 * pixels
+    return _jpeg_held_bytes(raw) if found.get("jpeg-multiscan") else 0
+
+
+def _profile(raw: Image.Image) -> bytes | None:
+    """The colour profile to keep; one of a megabyte is no profile, and every size has it."""
+    icc = raw.info.get("icc_profile") if raw.mode != "CMYK" else None
+    return icc if icc and len(icc) <= LARGEST_PROFILE else None
 
 
 def _header(data: PhotoData) -> _Photo:
@@ -395,12 +530,13 @@ def _header(data: PhotoData) -> _Photo:
             bands=3 if raw.mode not in ("CMYK", *ALPHA_MODES) else WORKING_BANDS,
             turn=exif.get(ORIENTATION, 1),
             taken_at=_taken_at(exif),
-            icc=raw.info.get("icc_profile") if raw.mode != "CMYK" else None,
+            icc=_profile(raw),
             held_bytes=_held_bytes(raw, data),
+            metadata_bytes=_metadata_bytes(data),
         )
 
 
-def _fitted_photo(data: PhotoData) -> _Photo:
+def _fitted_photo(data: PhotoData, *, wait: bool = True) -> _Photo:
     """What a photo is and how large its original can be.
 
     Raises
@@ -420,17 +556,17 @@ def _fitted_photo(data: PhotoData) -> _Photo:
     allowed = [choice for choice in choices if memory_needed(choice) <= limit]
     if not allowed:
         raise PhotoTooLarge(TOO_LARGE)
-    return _with_room(allowed)
+    return _with_room(allowed, ROOM_WAITS if wait else ROOM_WAITS[:1])
 
 
-def _with_room(choices: list[_Photo]) -> _Photo:
+def _with_room(choices: list[_Photo], waits: Sequence[float]) -> _Photo:
     """The first of ``choices``, largest first, that fits in what the container has left.
 
-    The largest one gets ``ROOM_WAITS`` seconds: another upload may be about to end, and the
+    The largest one gets the seconds in ``waits``: another upload may be about to end, and the
     system counts memory a moment late.
     """
-    loaded = LIBRARY_BYTES if _vips.cache_info().currsize else 0
-    for wait in ROOM_WAITS:
+    loaded = LIBRARY_BYTES if _libraries_in_use.is_set() else 0
+    for wait in waits:
         time.sleep(wait)
         return_freed_memory()
         room = container_room()
@@ -475,7 +611,8 @@ def memory_needed(photo: _Photo) -> int:
     scaled = VARIANT_ROWS * line // (photo.shrink(longest, max(width, height)) if shrinks else 1)
     encoder = (SEE_THROUGH_VARIANT_BYTES if photo.see_through else VARIANT_BYTES) * width * height
     variant = max(scaled, encoder) if photo.by_way_of_disk else scaled + encoder
-    return LIBRARY_BYTES + int(max(copied, original, variant))
+    held = METADATA_COPIES * photo.metadata_bytes
+    return LIBRARY_BYTES + held + int(max(copied, original, variant))
 
 
 def _pixels(data: PhotoData, kind: str, photo: _Photo, **options: Any) -> Any:
@@ -483,10 +620,15 @@ def _pixels(data: PhotoData, kind: str, photo: _Photo, **options: Any) -> Any:
     return _loaded(_vips().Source.new_from_memory(data), kind, photo, **options)
 
 
+def _open_loader(source: Any, kind: str, **options: Any) -> Any:
+    """A photo as libvips opens it, with nothing but its header read."""
+    load = getattr(_vips().Image, f"{kind.lower()}load_source")
+    return load(source, access="sequential", fail_on="truncated", **options)
+
+
 def _loaded(source: Any, kind: str, photo: _Photo, **options: Any) -> Any:
     """A libvips image of a photo as 8-bit RGB, or RGBA with ``photo.alpha``, read row by row."""
-    load = getattr(_vips().Image, f"{kind.lower()}load_source")
-    image = load(source, access="sequential", fail_on="truncated", **options)
+    image = _open_loader(source, kind, **options)
     if image.format == "ushort":
         image = (image >> 8).cast("uchar")
     if image.interpretation == "cmyk":
@@ -695,7 +837,7 @@ def _write_working_copy(data: PhotoData, photo: _Photo, path: Path) -> None:
             stream.close()
 
 
-def process_image(data: PhotoData, *, square: bool = False) -> ProcessedImage:
+def process_image(data: PhotoData, *, square: bool = False, wait: bool = True) -> ProcessedImage:
     """Strip metadata, cap the original and render the WebP variants.
 
     EXIF orientation is applied before the metadata is dropped, and the date the
@@ -706,6 +848,10 @@ def process_image(data: PhotoData, *, square: bool = False) -> ProcessedImage:
 
     The photo is decoded again for each size and goes from the decoder to the encoder a few rows
     at a time. One with a decoder that cannot do so is made into a working copy first.
+
+    A file can be made to take more than its header says. So that it costs that file and not the
+    server, the process gets no more memory meanwhile than the container has left. Without
+    ``wait`` a lack of room now is not given a few seconds to pass.
 
     Raises
     ------
@@ -719,8 +865,15 @@ def process_image(data: PhotoData, *, square: bool = False) -> ProcessedImage:
         The photo cannot be read.
     """
     try:
-        return _processed(data, _fitted_photo(data), square)
+        photo = _fitted_photo(data, wait=wait)
+        with no_more_data_than(container_room()):
+            return _processed(data, photo, square)
+    except NoRoomForPhoto:
+        raise
+    except MemoryError as exc:
+        raise PhotoTooLarge(TOO_LARGE) from exc
     finally:
+        _libraries_in_use.set()
         return_freed_memory()
 
 
@@ -738,6 +891,8 @@ def _processed(data: PhotoData, photo: _Photo, square: bool) -> ProcessedImage:
         except _vips().Error as exc:
             if says_disk_trouble(str(exc)):
                 raise DiskTrouble from exc
+            if any(words in str(exc) for words in OUT_OF_MEMORY):
+                raise PhotoTooLarge(TOO_LARGE) from exc
             raise OSError(f"cannot read the photo: {exc}") from exc
 
 

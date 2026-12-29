@@ -1,6 +1,9 @@
 """Keeping the memory of the process small, and how much the container has left."""
 
 import ctypes
+import resource
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 M_TRIM_THRESHOLD = -1
@@ -8,6 +11,8 @@ M_MMAP_THRESHOLD = -3
 M_ARENA_MAX = -8
 KEPT_FREE_BYTES = 128 * 1024
 CGROUP = Path("/sys/fs/cgroup")
+PROCESS = Path("/proc/self/status")
+THREAD_BYTES = 16 * 1024 * 1024
 NOT_RECLAIMABLE = (
     "anon",
     "shmem",
@@ -53,3 +58,29 @@ def container_room() -> int | None:
     except (OSError, ValueError):
         return None
     return int(limit) - used if limit.isdigit() else None
+
+
+@contextmanager
+def no_more_data_than(room: int | None) -> Iterator[None]:
+    """Refuse this process more than ``room`` bytes of new memory for a while.
+
+    A library that asks for more gets an error, where the system would otherwise kill the whole
+    server. Two new threads fit beside it, since their stacks count although they are hardly
+    used. Nothing changes without a ``room``, or on a system that does not tell what is in use.
+    """
+    try:
+        used = int(PROCESS.read_text().split("VmData:")[1].split()[0]) * 1024
+    except (OSError, IndexError):
+        used = None
+    if room is None or used is None:
+        yield
+        return
+    soft, hard = resource.getrlimit(resource.RLIMIT_DATA)
+    wanted = used + room + THREAD_BYTES
+    unlimited = resource.RLIM_INFINITY
+    capped = min(wanted, *(limit for limit in (soft, hard) if limit != unlimited), wanted)
+    resource.setrlimit(resource.RLIMIT_DATA, (capped, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_DATA, (soft, hard))

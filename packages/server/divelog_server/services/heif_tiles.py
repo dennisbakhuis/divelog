@@ -41,6 +41,14 @@ heif_error heif_context_get_primary_image_handle(heif_context *, heif_image_hand
 void heif_image_handle_release(const heif_image_handle *);
 heif_error heif_image_handle_get_image_tiling(
     const heif_image_handle *, int, heif_image_tiling *);
+int heif_context_get_number_of_top_level_images(heif_context *);
+int heif_context_get_list_of_top_level_image_IDs(heif_context *, uint32_t *, int);
+heif_error heif_context_get_image_handle(heif_context *, uint32_t, heif_image_handle **);
+int heif_image_handle_get_number_of_metadata_blocks(const heif_image_handle *, const char *);
+int heif_image_handle_get_list_of_metadata_block_IDs(
+    const heif_image_handle *, const char *, uint32_t *, int);
+size_t heif_image_handle_get_metadata_size(const heif_image_handle *, uint32_t);
+size_t heif_image_handle_get_raw_color_profile_size(const heif_image_handle *);
 heif_decoding_options *heif_decoding_options_alloc(void);
 void heif_decoding_options_free(heif_decoding_options *);
 heif_error heif_image_handle_decode_image_tile(
@@ -86,6 +94,7 @@ class TiledPhoto:
         self._tiling = tiling
         self._cached: tuple[int, bytearray] | None = None
         self.size: tuple[int, int] = tiling.image_width, tiling.image_height
+        self.tile_size: tuple[int, int] = tiling.tile_width, tiling.tile_height
         beside = tiling.num_columns * tiling.tile_width - tiling.image_width
         above = tiling.num_rows * tiling.tile_height - tiling.image_height
         self._left = beside if tiling.left_offset else 0
@@ -200,3 +209,40 @@ def open_tiled(data: Buffer) -> Iterator[TiledPhoto | None]:
         finally:
             ffi.release(options)
             ffi.release(context)
+
+
+def _handle_metadata_bytes(handle: Any) -> int:
+    ffi, lib = _libheif()
+    count = lib.heif_image_handle_get_number_of_metadata_blocks(handle, ffi.NULL)
+    blocks = ffi.new("uint32_t[]", max(count, 1))
+    found = lib.heif_image_handle_get_list_of_metadata_block_IDs(handle, ffi.NULL, blocks, count)
+    sizes = (lib.heif_image_handle_get_metadata_size(handle, blocks[at]) for at in range(found))
+    return sum(sizes) + int(lib.heif_image_handle_get_raw_color_profile_size(handle))
+
+
+def heif_metadata_bytes(data: Buffer) -> int:
+    """The metadata and colour profiles of all pictures in a file, 0 for one that is no HEIC.
+
+    pillow-heif unpacks them for every picture as soon as it opens the file.
+    """
+    ffi, lib = _libheif()
+    context = ffi.gc(lib.heif_context_alloc(), lib.heif_context_free)
+    taken = 0
+    with ffi.from_buffer(data) as source:
+        try:
+            read = lib.heif_context_read_from_memory_without_copy
+            if read(context, source, len(source), ffi.NULL).code:
+                return 0
+            count = lib.heif_context_get_number_of_top_level_images(context)
+            pictures = ffi.new("uint32_t[]", max(count, 1))
+            lib.heif_context_get_list_of_top_level_image_IDs(context, pictures, count)
+            for at in range(count):
+                found = ffi.new("heif_image_handle **")
+                if lib.heif_context_get_image_handle(context, pictures[at], found).code:
+                    continue
+                handle = ffi.gc(found[0], lib.heif_image_handle_release)
+                taken += _handle_metadata_bytes(handle)
+                ffi.release(handle)
+        finally:
+            ffi.release(context)
+    return taken

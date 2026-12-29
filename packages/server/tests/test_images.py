@@ -18,6 +18,10 @@ from divelog_server.services.images import (
     image_format,
     process_image,
 )
+from tests.heic_boxes import mirror, rotation, with_boxes
+
+TURN_BACK = {90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180}
+TURN_BACK[270] = Image.Transpose.ROTATE_270
 
 
 def _encode(image: Image.Image, fmt: str, **params: object) -> bytes:
@@ -260,6 +264,26 @@ def test_a_heic_read_by_tiles_is_the_same_picture(size: tuple[int, int], turn: i
         height = pixels.height
         parts = [tiled.rows(top, min(top + 50, height)) for top in range(0, height, 50)]
     assert b"".join(parts) == pixels.tobytes()
+
+
+@pytest.mark.parametrize("mirrored", [None, 0, 1])
+@pytest.mark.parametrize("quarters", [0, 1, 2, 3])
+@pytest.mark.parametrize("size", [(900, 640), (610, 310), (512, 512)])
+def test_a_heic_that_its_own_boxes_turn_is_read_upright(
+    size: tuple[int, int], quarters: int, mirrored: int | None
+) -> None:
+    drawn = _drawn(size)
+    turns = [rotation(quarters)] + ([] if mirrored is None else [mirror(mirrored)])
+    data = with_boxes(_encode(drawn, "HEIF", tile_size=256, quality=95), *turns)
+    wanted = drawn if not quarters else drawn.transpose(TURN_BACK[90 * quarters])
+    if mirrored is not None:
+        flips = Image.Transpose.FLIP_TOP_BOTTOM, Image.Transpose.FLIP_LEFT_RIGHT
+        wanted = wanted.transpose(flips[mirrored])
+    with open_tiled(data) as tiled:
+        assert tiled is not None and tiled.size == wanted.size
+    with Image.open(io.BytesIO(process_image(data).original)) as ours:
+        assert ours.size == wanted.size
+        assert max(ImageStat.Stat(ImageChops.difference(ours, wanted)).mean) < 10
 
 
 def test_a_heic_of_one_tile_is_not_read_by_tiles() -> None:

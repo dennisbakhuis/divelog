@@ -183,9 +183,14 @@ unless a section says otherwise.
 - Server: uploads and photos in progress are kept in `STATE_DIR/tmp`, not in `/tmp`, which may be in
   memory. A photo that the server has no memory for at that moment gets a message of its own (503),
   and a full disk is named as such (507); a photo is stored whole or not at all.
+- Server: a photo is refused when its file has more than 8 MB beside the picture, and a colour
+  profile over 1 MB is not kept. A photo of one pixel high is read. An upload goes before the
+  photos of the commons that visitors wait for, and one of those without room in memory is tried
+  again after a minute.
 - Server: an upload may be 20 MB (`MAX_UPLOAD_BYTES`, was 50 MB). The answer to a larger one names
   the limit, for attachments and all imports, and arrives also while the browser is still sending.
-  At most two uploads are received at a time.
+  At most two uploads are received at a time, and one of which nothing arrives for 30 seconds ends
+  with a 408 and makes room for the next.
 - Kit: a file that is too large is named as such also when a proxy refuses it without a message.
 - `divelog media upload` names a photo it cannot process, goes on with the others and ends with
   exit code 1.
@@ -193,7 +198,7 @@ unless a section says otherwise.
   behind, and files are deleted only after the record without them is saved. The sign links of a
   deleted dive end also when its files cannot be deleted.
 - Server: a commons photo that was replaced no longer shows in its old sizes, one that failed
-  on a full disk or a lack of memory is tried again at the next request, and a commons record
+  on a full disk is tried again at the next request, and a commons record
   cannot change who sees a file of the log or have it deleted.
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)

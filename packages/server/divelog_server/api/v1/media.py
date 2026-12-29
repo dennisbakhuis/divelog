@@ -17,7 +17,13 @@ from divelog_server.core.config import get_settings
 from divelog_server.core.deps import OptionalOwnerDep, StateDep, StoreDep
 from divelog_server.core.work_folder import is_disk_trouble
 from divelog_server.services import signing
-from divelog_server.services.images import PhotoData, mapped_file, process_image, run_photo_job
+from divelog_server.services.images import (
+    NoRoomForPhoto,
+    PhotoData,
+    mapped_file,
+    process_image,
+    run_visitor_photo_job,
+)
 from divelog_server.services.storage import (
     COMMONS_PREFIX,
     REPO_PREFIX,
@@ -45,8 +51,10 @@ BYTE_RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 VARIANT_FILE = re.compile(rf"^(?P<base>.+)-(?P<variant>{'|'.join(VARIANT_NAMES)})\.webp$")
 ORIGINAL_EXTENSIONS = ("jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG")
 INDEX_SECONDS = 60.0
+NO_ROOM_SECONDS = 60.0
 
 _index_read: tuple[Storage, float, bytes | None] | None = None
+_no_room_until: dict[Path, float] = {}
 
 
 def _file_response(file: Path, key: str, cache_control: str) -> FileResponse:
@@ -136,7 +144,7 @@ class _Variants:
     def _sizes(self, data: PhotoData, square: bool) -> dict[str, bytes] | None:
         """The rendered variants by name, or None for a photo that no attempt can render."""
         try:
-            return process_image(data, square=square).variants
+            return process_image(data, square=square, wait=False).variants
         except MemoryError:
             raise
         except Exception as exc:
@@ -145,15 +153,25 @@ class _Variants:
             logger.warning("%s could not be rendered", self.original, exc_info=True)
             return None
 
+    def without_room(self) -> bool:
+        """Whether there was no room for this photo a moment ago."""
+        if time.monotonic() < _no_room_until.get(self.stem, 0.0):
+            return True
+        _no_room_until.pop(self.stem, None)
+        return False
+
     def render(self, variant: str) -> None:
         """Write every variant of the photo, unless ``variant`` or its marker is there already.
 
         The markers are written first: a photo that takes the whole server down is not tried
         again after the restart. They stay for a photo that is too large or cannot be read, and
         go when something else failed, such as a full disk, which may be over at the next request.
+        A photo without room in memory is tried again after ``NO_ROOM_SECONDS``.
         """
         if self.fresh(self.file(variant)) or self.fresh(self.marker(variant)):
             return
+        if self.without_room():
+            raise NoRoomForPhoto
         stamp = self.original.stat().st_mtime_ns
         data = mapped_file(self.original)
         self.stem.parent.mkdir(parents=True, exist_ok=True)
@@ -166,7 +184,9 @@ class _Variants:
                 return
             for name, blob in rendered.items():
                 self.write(self.file(name), blob, stamp)
-        except (OSError, MemoryError):
+        except (OSError, MemoryError) as exc:
+            if isinstance(exc, NoRoomForPhoto):
+                _no_room_until[self.stem] = time.monotonic() + NO_ROOM_SECONDS
             for name in VARIANT_NAMES:
                 self.marker(name).unlink(missing_ok=True)
             raise
@@ -210,7 +230,9 @@ async def serve_commons_file(path: str, request: Request, store: StoreDep) -> Re
     cached = variants.file(variant)
     try:
         if not variants.fresh(cached):
-            await run_photo_job(partial(variants.render, variant))
+            if variants.without_room():
+                raise NoRoomForPhoto
+            await run_visitor_photo_job(partial(variants.render, variant))
         found = variants.fresh(cached)
     except MemoryError as exc:
         raise HTTPException(status_code=503, headers={"Retry-After": "60"}) from exc
