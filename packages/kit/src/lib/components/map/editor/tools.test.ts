@@ -154,6 +154,36 @@ describe('station and point', () => {
     expect(e.state.selection).toEqual([{ on: 'node', id: 'n1' }]);
   });
 
+  it('takes the station itself after Undo brought it back, and the line under it on the next tap', () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [20, 0],
+      ]),
+    );
+    const again = () =>
+      toolOf(e.state).act(
+        {
+          type: 'tap',
+          pointer: 'mouse',
+          shift: false,
+          alt: false,
+          x: 20,
+          y: 0,
+          hit: { on: 'node', id: 'n2' },
+          under: [{ on: 'edge', from: 'n1', to: 'n2', at: 1 }],
+        } as Act,
+        e.state,
+      );
+    again();
+    e.action('Delete');
+    e.state.undo();
+    again();
+    expect(e.state.station?.id).toBe('n2');
+    again();
+    expect(e.state.edge).toBeDefined();
+  });
+
   it('connects two stations and leaves the new leg selected for its style', () => {
     const e = editor(
       cave([

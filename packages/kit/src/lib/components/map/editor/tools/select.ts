@@ -13,7 +13,8 @@ import type { Action, Tool } from './types.js';
 /** A tap this close to the last one is on the same spot, in pixels. */
 const SAME_SPOT = 10;
 
-const lastTap = new WeakMap<EditorState, { x: number; y: number }>();
+/** The last tap and what it selected: after an Undo or another change the next tap is a first one. */
+const lastTap = new WeakMap<EditorState, { x: number; y: number; selection: readonly Hit[] }>();
 
 /** The field a text on the map is edited in. */
 const fieldOfText = { name: 'name', depth: 'depth', length: 'length' } as const;
@@ -29,6 +30,12 @@ export function toggle(state: EditorState, hit: Hit) {
 }
 
 function tap(act: Act, state: EditorState) {
+  choose(act, state);
+  const last = lastTap.get(state);
+  if (last) last.selection = state.selection;
+}
+
+function choose(act: Act, state: EditorState) {
   if (state.several || act.shift) {
     if (!state.several) state.selection = state.selection.map(thingOf);
     toggle(state, act.hit);
@@ -40,9 +47,10 @@ function tap(act: Act, state: EditorState) {
     return;
   }
   const before = lastTap.get(state);
-  lastTap.set(state, { x: act.x, y: act.y });
+  lastTap.set(state, { x: act.x, y: act.y, selection: [] });
   const again =
     !!before &&
+    before.selection === state.selection &&
     Math.hypot(before.x - act.x, before.y - act.y) <= SAME_SPOT * state.env.pixel() &&
     act.hit.on !== 'point';
   const hit = again ? nextUnder(act, state.selection[0]) : act.hit;
