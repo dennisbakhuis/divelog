@@ -613,7 +613,7 @@ describe('AdminImportPage', () => {
       stubCloud(() => new Response('', { status: 413, statusText: 'Payload Too Large' }));
       const { target, app } = await preview();
       expect(target.querySelector('[role=alert]')?.textContent).toBe(
-        'The export is too large to upload.',
+        'The file is too large to upload.',
       );
       unmount(app);
     });
@@ -657,7 +657,7 @@ describe('AdminImportPage', () => {
       importButton(target).click();
       await settle();
       expect(target.querySelector('[role=alert]')?.textContent).toBe(
-        'The export is too large to upload.',
+        'The file is too large to upload.',
       );
       expect(target.querySelector('.preview')).not.toBeNull();
       unmount(app);

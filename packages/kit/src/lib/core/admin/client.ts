@@ -54,9 +54,12 @@ export class AdminApiError extends Error {
   }
 }
 
+/** A 413 without a message of the server comes from a proxy in front of it. */
+const TOO_LARGE = 'The file is too large to upload.';
+
 async function handle<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    let detail = response.statusText;
+    let detail = response.status === 413 ? TOO_LARGE : response.statusText;
     let fieldErrors: Record<string, string> = {};
     try {
       const body = (await response.json()) as { detail?: unknown };
@@ -68,7 +71,7 @@ async function handle<T>(response: Response): Promise<T> {
         fieldErrors = parseFieldErrors(body.detail);
       }
     } catch {
-      // keep status text
+      // keep the text for the status
     }
     throw new AdminApiError(response.status, detail, fieldErrors);
   }

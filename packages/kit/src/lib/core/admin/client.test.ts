@@ -116,6 +116,17 @@ describe('admin client', () => {
     await expect(adminJson('/x')).rejects.toMatchObject({ message: 'Server Error' });
   });
 
+  it('passes on why a file is too large, and says so itself when nobody else does', async () => {
+    const file = new File(['data'], 'photo.jpg', { type: 'image/jpeg' });
+    const said = 'This file is over 20 MB, the most the log takes.';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(413, { detail: said })));
+    await expect(adminUpload('/x', file)).rejects.toMatchObject({ message: said });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 413 })));
+    await expect(adminUpload('/x', file)).rejects.toMatchObject({
+      message: 'The file is too large to upload.',
+    });
+  });
+
   it('uploads multipart with query fields', async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(response(201, { id: 'a' })));
     vi.stubGlobal('fetch', fetchMock);

@@ -745,10 +745,9 @@ export function cloudFields({
   return fields;
 }
 
-/** What the page says when an upload fails; a 413 may come from a proxy without a message. */
+/** What the page says when an upload fails: the server's message, else `fallback`. */
 export function cloudErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof AdminApiError)) return fallback;
-  if (err.status === 413) return 'The export is too large to upload.';
   return err.message || fallback;
 }
 
