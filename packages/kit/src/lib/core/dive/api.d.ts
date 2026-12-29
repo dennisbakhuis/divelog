@@ -1336,8 +1336,8 @@ export interface paths {
      *     decides. By default a dive that shares only the number becomes a new draft and one that
      *     shares only the start is left out, so nothing is attached unasked.
      *
-     *     A new site keeps the file's notes as owner-only notes and shows its region only, until the
-     *     owner sets its position to exact.
+     *     A new site is public with its position, like any other; the file's notes about it are kept
+     *     as owner-only notes.
      *
      *     With ``dry_run=true`` nothing is stored or written: the result says which dives would be
      *     created (with the numbers they would get) or updated, and which sites would be created.

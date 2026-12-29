@@ -1,17 +1,25 @@
 """What an import of a stranger's file cannot do: leave its folder, replace or publish things
 that are there, break the public pages or use up the memory."""
 
+import asyncio
 import gzip
 import json
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient, Response
+from lxml import etree
 
-from divelog_server.importers import shearwater, shearwater_cloud, shearwater_pnf, subsurface
+from divelog_server.importers import (
+    shearwater,
+    shearwater_cloud,
+    shearwater_pnf,
+    subsurface,
+    xml_stream,
+)
 from divelog_server.services.storage import get_storage
 from divelog_server.store.models import DiveRecord
 from divelog_server.store.store import Store
@@ -249,12 +257,17 @@ async def test_document_type_declaration_is_refused(owner_client: AsyncClient) -
     assert response.status_code == 400 and "document type" in response.text
 
 
-def test_many_dives_are_read_one_by_one() -> None:
-    samples = "".join(f"<sample time='{i}:00 min' depth='{i % 30}.5 m'/>" for i in range(400))
-    dive = f"<dive date='2024-01-01'><divecomputer>{samples}</divecomputer></dive>"
-    log = subsurface.parse_subsurface(f"<divelog><dives>{dive * 1000}</dives></divelog>".encode())
-    assert len(log.dives) == 1000
-    assert len(log.dives[-1].samples) == 241
+def test_records_are_dropped_as_they_are_read() -> None:
+    held: list[int] = []
+
+    def count(element: etree._Element) -> None:
+        parent = element.getparent()
+        assert parent is not None
+        held.append(len(parent))
+
+    xml_stream.read_records(f"<a>{'<r><s/></r>' * 100_000}</a>".encode(), {"r"}, count)
+    assert len(held) == 100_000
+    assert max(held) < 10_000
 
 
 @pytest.mark.parametrize(
@@ -316,3 +329,151 @@ def test_inflated_log_is_bounded() -> None:
     blob = len(body).to_bytes(4, "little") + gzip.compress(body)
     with pytest.raises(ValueError, match="over 4 MB"):
         shearwater_pnf.unwrap(blob)
+
+
+async def log_dive_while_it_waits(store: Store, number: int, request: Any) -> Response:
+    """Log dive ``number`` while ``request`` waits to write, as another request would."""
+    other = DiveRecord(number=number, date=date(2024, 1, 1), duration_min=30, max_depth_m=9)
+    other.title = "logged meanwhile"
+    async with store.lock:
+        task = asyncio.create_task(request)
+        while not store.lock._waiters and not task.done():
+            await asyncio.sleep(0.01)
+        await store._write_dive(other, "meanwhile", None)
+    response: Response = await task
+    return response
+
+
+@pytest.mark.parametrize("route", ["subsurface", "shearwater", "new dive"])
+async def test_a_dive_logged_meanwhile_is_not_written_over(
+    owner_client: AsyncClient, store: Store, route: str
+) -> None:
+    requests = {
+        "subsurface": lambda: import_subsurface(owner_client, subsurface_xml(number=5)),
+        "shearwater": lambda: import_perdix(owner_client, PERDIX),
+        "new dive": lambda: owner_client.post(f"{ADMIN}/dives", json=new_dive(5)),
+    }
+    response = await log_dive_while_it_waits(store, 5, requests[route]())
+    assert store.dives[5].title == "logged meanwhile"
+    assert response.status_code == (409 if route == "new dive" else 200), response.text
+    if route != "new dive":
+        assert response.json()["created"] == [6] and store.dives[6].profiles
+
+
+def new_dive(number: int, **fields: Any) -> dict[str, Any]:
+    return {"number": number, "date": "2024-02-02", "duration_min": 30, "max_depth_m": 9} | fields
+
+
+async def test_drawn_profile_of_a_renumbered_dive_is_kept(
+    owner_client: AsyncClient, store: Store
+) -> None:
+    drawn = [{"t": 0, "d": 0}, {"t": 60, "d": 7}]
+    again = [{"t": 0, "d": 0}, {"t": 60, "d": 3}]
+    first = await owner_client.post(f"{ADMIN}/dives", json=new_dive(301, profile=drawn))
+    assert first.status_code == 201, first.text
+    moved = await owner_client.put(f"{ADMIN}/dives/301", json=new_dive(302))
+    assert moved.status_code == 200, moved.text
+    await owner_client.post(f"{ADMIN}/dives", json=new_dive(301, profile=again))
+    assert store.dives[302].profiles != store.dives[301].profiles
+    assert stored_profile(store, 302)["samples"][1]["d"] == 7
+    await owner_client.put(f"{ADMIN}/dives/301", json=new_dive(301, profile=drawn))
+    assert store.dives[301].profiles == ["profiles/manual_00301_2.json"]
+    assert stored_profile(store, 301)["samples"][1]["d"] == 7
+
+
+def delete_during_import(monkeypatch: pytest.MonkeyPatch, store: Store) -> None:
+    """Delete dive 1 when the first raw file is stored, as another request would."""
+    storage = get_storage()
+    put = storage.put
+
+    async def wrapped(*args: Any, **kwargs: Any) -> Any:
+        if 1 in store.dives:
+            await store.delete_dive(1, "delete dive 1")
+        return await put(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "put", wrapped)
+
+
+async def test_perdix_import_goes_on_past_a_deleted_dive(
+    owner_client: AsyncClient, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await put_on_perdix_day(store)
+    delete_during_import(monkeypatch, store)
+    other = perdix(startDate="2019-06-20 10:00:00", number="12")
+    files = [("files", (f"{i}.xml", d, "application/xml")) for i, d in enumerate([PERDIX, other])]
+    response = await owner_client.post(f"{ADMIN}/import/shearwater", files=files)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["skipped"] == 1 and len(body["created"]) == 1
+    assert body["import_id"] in store.imports
+
+
+async def test_cloud_import_goes_on_past_a_deleted_dive(
+    owner_client: AsyncClient, store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dive = store.dives[1].model_copy(
+        update={"date": date(2025, 3, 1), "time_in": "09:30", "profiles": []}
+    )
+    await store.save_dive(dive, "move dive 1")
+    delete_during_import(monkeypatch, store)
+    later = pnf_log(number=8, start=datetime(2025, 3, 1, 12))
+    response = await upload(owner_client, cloud_db(tmp_path, [pnf_log(number=7), later]))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["skipped"] == 1 and len(body["created"]) == 1
+    assert body["dives"][0]["dive_number"] is None
+    assert body["import_id"] in store.imports
+
+
+async def test_a_bad_file_stops_the_import_before_it_writes(
+    owner_client: AsyncClient, store: Store
+) -> None:
+    files = [("files", (f"{i}.xml", d, "text/xml")) for i, d in enumerate([PERDIX, b"<x/>"])]
+    response = await owner_client.post(f"{ADMIN}/import/shearwater", files=files)
+    assert response.status_code == 400, response.text
+    assert 5 not in store.dives
+
+
+@pytest.mark.parametrize("value", ["999", "", "nan"])
+async def test_a_missing_water_temperature_is_not_zero(
+    owner_client: AsyncClient, store: Store, value: str
+) -> None:
+    response = await import_perdix(owner_client, perdix(waterTemp=value))
+    number = response.json()["created"][0]
+    profile = stored_profile(store, number)
+    assert profile["temp_c"][0] is None
+    assert profile["temp_min_c"] == store.dives[number].water_temp_c == 18
+
+
+def test_listed_cloud_dives_keep_no_samples(tmp_path: Path) -> None:
+    export = shearwater_cloud.open_export(cloud_db(tmp_path, [pnf_log()]))
+    (listed,) = export.dives(samples=False)
+    (kept,) = export.dives()
+    assert listed.dive is not None and listed.dive.t_s == []
+    assert kept.dive is not None and listed.full().profile() == kept.dive.profile()
+
+
+async def test_a_long_dive_history_can_be_listed_and_imported_in_part(
+    owner_client: AsyncClient, tmp_path: Path
+) -> None:
+    depths = [0.0, *[18.5, 12.0] * 900, 0.0]
+    start = datetime(2024, 1, 1, 9)
+    logs = [
+        pnf_log(number=n, start=start + timedelta(days=n), depths=depths) for n in range(1, 561)
+    ]
+    db = cloud_db(tmp_path, logs)
+    response = await upload(owner_client, db, dry_run="true")
+    assert response.status_code == 200, response.text
+    assert response.json()["dives_in_file"] == 560
+    one = await upload(owner_client, db, only="1")
+    assert one.status_code == 200 and len(one.json()["created"]) == 1, one.text
+
+
+def test_the_samples_of_one_dive_are_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shearwater_cloud, "MAX_DIVE_SAMPLES", 8, raising=False)
+    later = pnf_log(start=datetime(2025, 3, 1, 9, 40))
+    export = shearwater_cloud.open_export(cloud_db(tmp_path, [pnf_log(), later]))
+    with pytest.raises(ValueError, match="one dive"):
+        list(export.dives())

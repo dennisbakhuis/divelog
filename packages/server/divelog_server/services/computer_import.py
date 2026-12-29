@@ -460,29 +460,34 @@ async def apply(
         message = f"Attach {label} #{numbered} to dive #{match.dive.number}"
         return (await store.update_dive(match.dive.number, attach, message)).number
 
-    number = store.next_dive_number()
-    payload["log_dive_no"] = number
     gas, o2, he = gas_of(dive)
-    record = DiveRecord(
-        number=number,
-        date=dive.start.date(),
-        time_in=dive.time_in,
-        time_out=dive.time_out,
-        duration_min=max(dive.duration_min, 1),
-        max_depth_m=dive.max_depth_m,
-        avg_depth_m=dive.avg_depth_m,
-        water_temp_c=min(dive.temp_c, default=None),
-        gas=gas,
-        o2_pct=o2,
-        he_pct=he,
-        computer=numbers,
-        profiles=[store.save_profile(profile_name(number), payload)],
-        flags=list(flags),
-        visibility="draft",
-        import_id=import_id,
+
+    def build() -> DiveRecord:
+        number = store.next_dive_number()
+        payload["log_dive_no"] = number
+        return DiveRecord(
+            number=number,
+            date=dive.start.date(),
+            time_in=dive.time_in,
+            time_out=dive.time_out,
+            duration_min=max(dive.duration_min, 1),
+            max_depth_m=dive.max_depth_m,
+            avg_depth_m=dive.avg_depth_m,
+            water_temp_c=dive.min_temp_c,
+            gas=gas,
+            o2_pct=o2,
+            he_pct=he,
+            computer=numbers,
+            profiles=[store.save_profile(profile_name(number), payload)],
+            flags=list(flags),
+            visibility="draft",
+            import_id=import_id,
+        )
+
+    record = await store.add_dive(
+        build, lambda added: f"Import {label} #{numbered} as draft dive #{added.number}"
     )
-    await store.save_dive(record, f"Import {label} #{numbered} as draft dive #{number}")
-    return number
+    return record.number
 
 
 def free_profile_name(store: Store, stem: str, suffix: str = "") -> str:
@@ -520,7 +525,7 @@ def _fill_empty(target: DiveRecord, dive: ShearwaterDive) -> None:
     if target.avg_depth_m is None:
         target.avg_depth_m = dive.avg_depth_m
     if target.water_temp_c is None:
-        target.water_temp_c = min(dive.temp_c, default=None)
+        target.water_temp_c = dive.min_temp_c
 
 
 def import_month() -> str:

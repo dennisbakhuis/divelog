@@ -7,9 +7,11 @@ parsed with ``shearwater_pnf``. Logs the computer split at a surface break (same
 dive number) are merged into one dive. Each log's ``DiveId`` becomes one of the dive's
 ``source_ids``.
 
-The bounds keep a crafted database within a small host's memory and lie far above real exports:
-a log is some kilobytes, and a million samples (about 200 MB parsed) is some 2,700 hour-long
-dives at the computer's ten-second interval.
+The bounds keep a crafted database within a small host's memory and time and lie far above real
+exports. A parsed sample takes some 190 bytes, so the import keeps no samples of the dives it
+lists and reads a dive's again when it writes it. One dive is bounded at 500,000 samples (eleven
+days at a two-second interval) and one export at 20 million (over 5,000 hour-long dives at two
+seconds, or 27,000 at ten).
 """
 
 import io
@@ -18,12 +20,17 @@ import sqlite3
 import zipfile
 import zlib
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import IO
 
 from divelog_server.importers.shearwater import SERIAL_TEXT, ShearwaterDive
-from divelog_server.importers.shearwater_pnf import merge_parts, parse_pnf, unwrap
+from divelog_server.importers.shearwater_pnf import (
+    merge_parts,
+    parse_pnf,
+    surface_breaks_of,
+    unwrap,
+)
 
 ZIP_MAGIC = b"PK\x03\x04"
 SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -33,7 +40,8 @@ CHUNK_BYTES = 1024 * 1024
 MAX_VALUE_BYTES = 8 * 1024 * 1024
 MAX_LOGS = 20_000
 MAX_TOTAL_BLOB_BYTES = 64 * 1024 * 1024
-MAX_TOTAL_SAMPLES = 1_000_000
+MAX_TOTAL_SAMPLES = 20_000_000
+MAX_DIVE_SAMPLES = 500_000
 TABLES = ("log_data", "dive_details")
 PNF_FORMAT = "sw-pnf"
 LOGS_QUERY = "SELECT log_id, file_name, data_bytes_1 FROM log_data WHERE format = ?"
@@ -70,6 +78,40 @@ class CloudDive:
     model: str | None = None
     logged_at: datetime | None = None
     source_ids: list[str] = field(default_factory=list)
+    logs: list[CloudLog] = field(default_factory=list)
+    breaks: list[tuple[int, int]] | None = None
+
+    def surface_breaks(self) -> list[tuple[int, int]]:
+        """``surface_breaks_of`` the dive, also when its samples were not kept."""
+        if self.breaks is not None or self.dive is None:
+            return self.breaks or []
+        return surface_breaks_of(self.dive)
+
+    def full(self) -> ShearwaterDive:
+        """The dive with its samples, read from its logs again when they were not kept.
+
+        Raises
+        ------
+        ValueError
+            The dive has no readable log.
+        """
+        if self.dive is not None and self.dive.t_s:
+            return self.dive
+        parsed = [dive for log in self.logs if (dive := _parse(log)[0]) is not None]
+        merged = merge_parts(parsed)
+        if self.dive is None:
+            return merged
+        return replace(
+            merged,
+            start=self.dive.start,
+            end=self.dive.end,
+            clock_offset_min=self.dive.clock_offset_min,
+        )
+
+
+def without_samples(dive: ShearwaterDive) -> ShearwaterDive:
+    """The dive with its figures and gas switches, without the sample columns."""
+    return replace(dive, t_s=[], depth_m=[], temp_c=[], ndl_min=[], tts_min=[], stop_depth_m=[])
 
 
 @dataclass
@@ -80,6 +122,9 @@ class _Group:
     blobs: list[bytes] = field(default_factory=list)
     log_ids: list[str] = field(default_factory=list)
     dives: list[ShearwaterDive] = field(default_factory=list)
+    logs: list[CloudLog] = field(default_factory=list)
+    breaks: list[tuple[int, int]] | None = None
+    size: int = 0
     errors: list[str] = field(default_factory=list)
     model: str | None = None
     logged_at: datetime | None = None
@@ -97,8 +142,13 @@ class CloudExport:
     def __init__(self, logs: list[CloudLog]) -> None:
         self.logs = logs
 
-    def dives(self) -> Iterator[CloudDive]:
+    def dives(self, *, samples: bool = True) -> Iterator[CloudDive]:
         """Every dive, with the logs of a split dive merged.
+
+        Parameters
+        ----------
+        samples : bool
+            Keep each dive's sample columns. Without them ``CloudDive.full`` reads them again.
 
         Yields
         ------
@@ -107,11 +157,12 @@ class CloudExport:
             that cannot be parsed makes its dive an error entry instead of failing the export.
         """
         groups: dict[tuple[str, int | str], _Group] = {}
-        samples = 0
+        total = 0
         for index, log in enumerate(self.logs):
             dive, error = _parse(log)
-            samples += len(dive.t_s) if dive else 0
-            if samples > MAX_TOTAL_SAMPLES:
+            size = len(dive.t_s) if dive else 0
+            total += size
+            if total > MAX_TOTAL_SAMPLES:
                 raise ValueError("too many samples in the export; export fewer dives at a time")
             named = FILE_NAME.match(log.file_name)
             if dive is not None:
@@ -128,7 +179,14 @@ class CloudExport:
             group.log_ids.append(log.log_id)
             group.model = group.model or model
             group.logged_at = group.logged_at or log.logged_at
+            group.logs.append(log)
+            group.size += size
+            if group.size > MAX_DIVE_SAMPLES:
+                raise ValueError(f"too many samples in one dive: {log.file_name or 'log'}")
             if dive is not None:
+                if not samples:
+                    group.breaks = surface_breaks_of(dive)
+                    dive = without_samples(dive)
                 group.dives.append(dive)
             if error is not None:
                 group.errors.append(f"{log.file_name or 'log'}: {error}")
@@ -145,15 +203,27 @@ class CloudExport:
                     model=group.model,
                     logged_at=group.logged_at,
                     source_ids=[i for i in group.log_ids if i],
+                    logs=group.logs,
                 )
                 continue
             order = sorted(range(len(group.dives)), key=lambda k: group.dives[k].start)
+            breaks = group.breaks
+            if not samples and len(group.logs) > 1:
+                merged = merge_parts(
+                    [part for log in group.logs if (part := _parse(log)[0]) is not None]
+                )
+                breaks = surface_breaks_of(merged)
+                summary = without_samples(merged)
+            else:
+                summary = merge_parts(group.dives)
             yield CloudDive(
                 serial=serial,
                 computer_no=computer_no,
                 file_names=[group.file_names[k] for k in order],
                 blobs=[group.blobs[k] for k in order],
-                dive=merge_parts(group.dives),
+                dive=summary,
+                logs=[group.logs[k] for k in order],
+                breaks=breaks,
                 model=group.model,
                 logged_at=group.logged_at,
                 source_ids=[group.log_ids[k] for k in order if group.log_ids[k]],

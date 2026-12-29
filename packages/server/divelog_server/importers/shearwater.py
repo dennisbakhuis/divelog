@@ -53,7 +53,7 @@ class ShearwaterDive:
     serial: str
     t_s: list[int] = field(default_factory=list)
     depth_m: list[float] = field(default_factory=list)
-    temp_c: list[float] = field(default_factory=list)
+    temp_c: list[float | None] = field(default_factory=list)
     ndl_min: list[int] = field(default_factory=list)
     tts_min: list[int] = field(default_factory=list)
     stop_depth_m: list[float] = field(default_factory=list)
@@ -81,6 +81,14 @@ class ShearwaterDive:
         return round(sum(below) / len(below), 1) if below else None
 
     @property
+    def min_temp_c(self) -> float | None:
+        return min((t for t in self.temp_c if t is not None), default=None)
+
+    @property
+    def max_temp_c(self) -> float | None:
+        return max((t for t in self.temp_c if t is not None), default=None)
+
+    @property
     def sample_interval_s(self) -> float | None:
         gaps = [b - a for a, b in zip(self.t_s, self.t_s[1:], strict=False) if b > a]
         return round(statistics.median(gaps), 1) if gaps else None
@@ -100,8 +108,8 @@ class ShearwaterDive:
             "duration_min": self.duration_min,
             "max_depth_m": self.max_depth_m,
             "avg_depth_m": self.avg_depth_m,
-            "temp_min_c": min(self.temp_c, default=None),
-            "temp_max_c": max(self.temp_c, default=None),
+            "temp_min_c": self.min_temp_c,
+            "temp_max_c": self.max_temp_c,
             "deco": any(s > 0 for s in self.stop_depth_m),
             "gf": self.gf,
             "deco_model": self.deco_model,
@@ -157,7 +165,7 @@ def _gas_label(o2: float | None, he: float | None) -> str:
 
 def parse_shearwater(data: bytes) -> ShearwaterDive:
     """Parse one export; raises ValueError when it is not a Shearwater dive."""
-    samples: list[tuple[int, float, float, int, int, float, str]] = []
+    samples: list[tuple[int, float, float | None, int, int, float, str]] = []
 
     def take(record: etree._Element) -> None:
         t_ms = _number(record, "currentTime", 0, MAX_SECONDS * 1000)
@@ -170,7 +178,7 @@ def parse_shearwater(data: bytes) -> ShearwaterDive:
             (
                 int(round(t_ms / 1000)),
                 round(depth, 1),
-                _number(record, "waterTemp", MIN_TEMP_C, MAX_TEMP_C) or 0.0,
+                _number(record, "waterTemp", MIN_TEMP_C, MAX_TEMP_C),
                 int(_number(record, "currentNdl", 0, MAX_SECONDS) or 0),
                 int(_number(record, "ttsMins", 0, MAX_SECONDS) or 0),
                 _number(record, "firstStopDepth", 0, MAX_DEPTH_M) or 0.0,

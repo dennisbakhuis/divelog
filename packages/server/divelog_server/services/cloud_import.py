@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from divelog_server.importers.shearwater import ShearwaterDive
-from divelog_server.importers.shearwater_cloud import CloudDive
-from divelog_server.importers.shearwater_pnf import merge_parts, split_at, surface_breaks_of
+from divelog_server.importers.shearwater_cloud import CloudDive, without_samples
+from divelog_server.importers.shearwater_pnf import merge_parts, split_at
 from divelog_server.schemas.dive import (
     ImportBreakOut,
     ImportCandidateOut,
@@ -65,11 +65,20 @@ class Unit:
     match: Match
     imported: bool
     part: int = 0
+    cuts: tuple[Cut, ...] = ()
 
     @property
     def head(self) -> int:
         """The index of the unit's first dive."""
         return self.indices[0]
+
+    def full(self, entries: Sequence[CloudDive]) -> ShearwaterDive:
+        """``dive`` with its samples, built again from the export's dives as ``plan`` did."""
+        if self.part:
+            return split_at(entries[self.head].full(), list(self.cuts))[self.part - 1]
+        if len(self.indices) > 1:
+            return merge_parts([entries[index].full() for index in self.indices])
+        return entries[self.head].full()
 
 
 @dataclass
@@ -228,7 +237,7 @@ def _cuts(
         if group is not None:
             others = "+".join(str(n) for n in group if n != number) or str(number)
             raise PlanError(f"{refused}: it is joined to #{others}")
-        breaks = dict(surface_breaks_of(dive))
+        breaks = dict(entries[indices[0]].surface_breaks())
         for start_s in starts:
             if start_s not in breaks:
                 raise PlanError(f"{refused}: no surface break at {round(start_s / 60)} min")
@@ -338,14 +347,15 @@ def _parts(
         entry = entries[index]
         if entry.dive is None:
             continue
-        for part, piece in enumerate(split_at(entry.dive, cuts[index]), start=1):
+        for part, piece in enumerate(split_at(entry.full(), cuts[index]), start=1):
             target = chosen.get((entry.computer_no, part)) or _part_match(
                 profiles, piece, entry.serial, taken
             )
             if target is not None:
                 taken.add(target.number)
             match = Match("attach", target) if target is not None else Match("new")
-            units.append(Unit([index], piece, match, False, part))
+            summary = without_samples(piece)
+            units.append(Unit([index], summary, match, False, part, tuple(cuts[index])))
     return units
 
 
@@ -476,10 +486,10 @@ def _rows(
             row.suggested = suggest(found)
     targets = _row_targets(units)
     for unit in units:
-        dive = entries[unit.head].dive
-        if len(unit.indices) == 1 and unit.part <= 1 and dive is not None:
+        entry = entries[unit.head]
+        if len(unit.indices) == 1 and unit.part <= 1 and entry.dive is not None:
             exclude = {n for head, n in targets if head != unit.head}
-            rows[unit.head].breaks = _breaks(profiles, dive, entries[unit.head].serial, exclude)
+            rows[unit.head].breaks = _breaks(profiles, entry, exclude)
     return rows
 
 
@@ -507,9 +517,7 @@ def _row_targets(units: Sequence[Unit]) -> set[tuple[int, int]]:
     }
 
 
-def _breaks(
-    profiles: Profiles, dive: ShearwaterDive, serial: str, exclude: Collection[int]
-) -> list[ImportBreakOut]:
+def _breaks(profiles: Profiles, entry: CloudDive, exclude: Collection[int]) -> list[ImportBreakOut]:
     """The surface breaks of a computer dive, suggested where a logged dive starts after one.
 
     A break is suggested when a log dive without a profile from this computer, and not the
@@ -517,7 +525,10 @@ def _breaks(
     after it.
     """
     found: list[ImportBreakOut] = []
-    for start_s, end_s in surface_breaks_of(dive):
+    dive, serial = entry.dive, entry.serial
+    if dive is None:
+        return found
+    for start_s, end_s in entry.surface_breaks():
         began = dive.start + timedelta(seconds=start_s)
         ended = dive.start + timedelta(seconds=end_s)
         logged = starting_between(
