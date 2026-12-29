@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
+from divelog_server.schemas.sitemap import MapObjectKind
 from divelog_server.services.markdown import foreign_images
 from divelog_server.store.files import parse_yaml
 from divelog_server.store.gitfiles import GitFilesError, GitTree
@@ -515,10 +516,18 @@ def check_redirects(tree: CommonsTree) -> list[Problem]:
 
 
 def check_map_nodes(tree: CommonsTree) -> list[Problem]:
-    """Retired node ids are not used again; renamed nodes resolve to an existing node."""
+    """Retired node ids are not used again; renamed nodes resolve to an existing node.
+
+    A kind of object this version does not know is a warning: a typo, or a newer version.
+    """
     problems: list[Problem] = []
+    known = get_args(MapObjectKind)
     for drawn in tree.maps:
         record = drawn.record
+        for node in record.nodes:
+            if node.object_kind is not None and node.object_kind not in known:
+                message = f"node {node.id!r}: unknown object_kind {node.object_kind!r}"
+                problems.append(Problem(drawn.path, message, "warning"))
         node_ids = {n.id for n in record.nodes}
         for node_id in sorted(node_ids & set(record.retired_nodes)):
             problems.append(Problem(drawn.path, f"retired node id {node_id!r} is used again"))

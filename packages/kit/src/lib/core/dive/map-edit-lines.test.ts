@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addNode, emptySiteMap, updateEdge, updateNode, type SiteMap } from './sitemap.js';
-import { edgeAt, guessDepth, splitEdge } from './split-edge.js';
+import { dragHandle, edgeAt, guessDepth, splitEdge, type EdgeHit } from './map-edit.js';
 
 function line(north = 0): SiteMap {
   let map = { ...emptySiteMap('stickmap'), north };
@@ -8,6 +8,8 @@ function line(north = 0): SiteMap {
   map = addNode(a.map, 100, 0, a.id).map;
   return updateEdge(map, 'n1', 'n2', { distance: 120, note: 'silty', style: 'unsurveyed' });
 }
+
+const put = (map: SiteMap, hit: EdgeHit) => splitEdge(map, hit.edge, hit.at);
 
 describe('edgeAt', () => {
   it('finds the line beside a tap, and the place on it', () => {
@@ -22,14 +24,20 @@ describe('edgeAt', () => {
 });
 
 describe('splitEdge', () => {
-  const split = (map: SiteMap) => splitEdge(map, edgeAt(map, 25, 0, 5)!);
+  const split = (map: SiteMap) => put(map, edgeAt(map, 25, 0, 5)!);
 
-  it('puts the station in the line, both halves keeping style and note', () => {
+  it('puts the station in the line, both halves keeping the style, the note once, on the longer one', () => {
     const { map, id } = split(line());
     expect(map.nodes.at(-1)).toMatchObject({ id, type: 'station', x: 25, y: 0, depth: null });
     expect(map.edges).toEqual([
-      expect.objectContaining({ from: 'n1', to: id, distance: 30, note: 'silty' }),
-      expect.objectContaining({ from: id, to: 'n2', distance: 90, style: 'unsurveyed' }),
+      expect.objectContaining({ from: 'n1', to: id, distance: 30, style: 'unsurveyed', note: '' }),
+      expect.objectContaining({
+        from: id,
+        to: 'n2',
+        distance: 90,
+        style: 'unsurveyed',
+        note: 'silty',
+      }),
     ]);
   });
 
@@ -55,14 +63,33 @@ describe('guessDepth', () => {
   it('takes it from both sides, by how far each is', () => {
     let map = updateNode(line(), 'n1', { depth: 10 });
     map = updateNode(map, 'n2', { depth: 18 });
-    const { map: next, id } = splitEdge(map, edgeAt(map, 25, 0, 5)!);
+    const { map: next, id } = put(map, edgeAt(map, 25, 0, 5)!);
     expect(guessDepth(next, id)).toBe(12);
   });
 
   it('guesses nothing from one side', () => {
     const map = updateNode(line(), 'n1', { depth: 10 });
-    const { map: next, id } = splitEdge(map, edgeAt(map, 25, 0, 5)!);
+    const { map: next, id } = put(map, edgeAt(map, 25, 0, 5)!);
     expect(guessDepth(next, id)).toBeNull();
     expect(guessDepth(next, 'n1')).toBeNull();
+  });
+});
+
+describe('dragHandle', () => {
+  const boat = () => {
+    const { map, id } = addNode(emptySiteMap('sitemap'), 0, 0);
+    return { map: updateNode(map, id, { type: 'object', object_kind: 'boat' }), id };
+  };
+
+  it('only turns while the hand stays as far from the middle', () => {
+    const { map, id } = boat();
+    const next = dragHandle(map, id, { x: 0, y: 11 }, { x: 10, y: 0 }).nodes[0];
+    expect(next).toMatchObject({ turn: 90 });
+    expect(next.size ?? null).toBeNull();
+  });
+
+  it('sizes once it is pulled clearly in or out', () => {
+    const { map, id } = boat();
+    expect(dragHandle(map, id, { x: 13, y: 0 }, { x: 10, y: 0 }).nodes[0].size).toBe(26);
   });
 });

@@ -30,6 +30,7 @@ export { default as SiteMapView } from './components/dive/SiteMapView.svelte';
 export { default as StatsBand } from './components/dive/StatsBand.svelte';
 export { default as WorldMap } from './components/dive/WorldMap.svelte';
 export { default as ObjectPicker } from './components/map/ObjectPicker.svelte';
+export { default as SignPicker } from './components/map/SignPicker.svelte';
 export { default as SiteMapEditor } from './components/map/SiteMapEditor.svelte';
 export { default as Attachments } from './components/admin/Attachments.svelte';
 export { default as DiveForm } from './components/admin/DiveForm.svelte';

@@ -381,6 +381,45 @@ describe('SiteMapView labels and opening view', () => {
     lines: [shore],
   };
 
+  it('draws a turned and sized object, and a name where it was put', () => {
+    const target = document.createElement('div');
+    const [a, ...rest] = lake.nodes;
+    const props = {
+      map: {
+        ...lake,
+        nodes: [{ ...a, turn: 45, size: 200, label_dx: -60, label_dy: 20 }, ...rest],
+      },
+    };
+    const app = mount(SiteMapView, { target, props });
+    flushSync();
+    const [first, second] = target.querySelectorAll('.nodes .upright > g');
+    expect(first.getAttribute('transform')).toBe('rotate(45)');
+    expect(second.hasAttribute('transform')).toBe(false);
+    const name = [...target.querySelectorAll('text.label')].find(
+      (text) => text.textContent === 'Kirschbaum',
+    )!;
+    expect(name.getAttribute('text-anchor')).toBe('middle');
+    expect(Number(name.getAttribute('x'))).toBeCloseTo(-60);
+    expect(name.closest('.node')!.getAttribute('aria-roledescription')).toBe('Tree');
+    unmount(app);
+  });
+
+  it('draws a kind it does not know as another object', () => {
+    const target = document.createElement('div');
+    const nodes = ['hoverboard', 'other'].map((object_kind) => ({
+      ...named('x', 0, 0, ''),
+      object_kind,
+    }));
+    const drawn = nodes.map((node) => {
+      const app = mount(SiteMapView, { target, props: { map: { ...lake, nodes: [node] } } });
+      flushSync();
+      const html = target.querySelector('.nodes')!.innerHTML;
+      unmount(app);
+      return html;
+    });
+    expect(drawn[0]).toBe(drawn[1]);
+  });
+
   it('drops the labels that find no free spot, keeping the node itself named', () => {
     const crowd: SiteMap = {
       ...lake,

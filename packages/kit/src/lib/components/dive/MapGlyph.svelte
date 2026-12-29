@@ -1,18 +1,25 @@
 <script lang="ts">
-  import type { NodeType, ObjectKind } from '#lib/core/dive/sitemap.js';
+  import { knownKind } from '#lib/core/dive/objects.js';
+  import { objectSign } from '#lib/core/dive/signs.js';
+  import type { NodeType } from '#lib/core/dive/sitemap.js';
+  import MapSign from './MapSign.svelte';
 
   /** One marker symbol, drawn around (0,0); `k` is map units per screen pixel. */
   let {
     type,
-    objectKind = null,
+    objectKind: storedKind = null,
     k = 1,
     color = null,
   }: {
     type: NodeType;
-    objectKind?: ObjectKind | null;
+    /** A kind this version does not know is drawn as "Other". */
+    objectKind?: string | null;
     k?: number;
     color?: string | null;
   } = $props();
+
+  const objectKind = $derived(storedKind === null ? null : knownKind(storedKind));
+  const sign = $derived(type === 'object' && objectKind ? objectSign(objectKind) : null);
 
   // Sunken objects are the point of a site map: drawn a third larger than
   // survey stations and in a colour of their own so they read at a glance.
@@ -24,7 +31,7 @@
 
 <g
   style:color
-  class={[isObject ? kindClass : '', { object: isObject }]}
+  class={[isObject ? (sign?.family ?? kindClass) : '', { object: isObject }]}
   transform={isObject ? 'scale(1.35)' : undefined}
 >
   {#if type === 'entrance'}
@@ -232,6 +239,8 @@
     <circle class="dot" cx={9.5 * k} cy={0} r={2.3 * k} />
     <ellipse class="dot" rx={7.2 * k} ry={5.4 * k} />
     <ellipse class="inverse-fill" rx={3.2 * k} ry={2.3 * k} />
+  {:else if sign}
+    <MapSign parts={sign.parts} {k} />
   {:else if type === 'object'}
     <rect class="dot" x={-5 * k} y={-5 * k} width={10 * k} height={10 * k} rx={2 * k} />
   {:else if type === 'buoy'}
@@ -311,17 +320,20 @@
   .object.lighthouse,
   .object.postbox,
   .object.hopper,
-  .object.machine {
+  .object.machine,
+  .object.night {
     color: var(--dl-tag-night);
   }
   .object.tree,
   .object.pinnacle,
   .object.turtle,
-  .object.shark {
+  .object.shark,
+  .object.drift {
     color: var(--dl-tag-drift);
   }
   .object.statue,
-  .object.wipkip {
+  .object.wipkip,
+  .object.dpv {
     color: var(--dl-tag-dpv);
   }
   .object.pipe,
@@ -329,7 +341,8 @@
   .object.cage,
   .object.net,
   .object.anchor,
-  .object.reel {
+  .object.reel,
+  .object.gear {
     color: var(--dl-tag-boat);
   }
   .object.other {

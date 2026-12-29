@@ -221,6 +221,20 @@ because dives annotate routes by them: a removed id goes into `retired_nodes`, a
 changelog entry, and `divelog sites adopt` uses the field to find the personal maps the commons
 now holds.
 
+Optional fields, written only when they are set, so a map without them stays the same file:
+
+| Field | On | Meaning |
+| --- | --- | --- |
+| `turn` | a node of type `object`, `platform` or `wreck` | degrees clockwise on the drawing, 0 up to 360; without it the sign stays upright |
+| `size` | the same | the longest side in metres |
+| `label_dx`, `label_dy` | nodes, areas, lines | how far the middle of the name was dragged, in metres on the drawing: from the node itself, from the middle of an area (its first point for a depth band), from the middle of a line |
+| `on` | lines | per point the id of the node it is tied to, or `null`; the editor moves the point along. `points` always holds the place itself, and a missing or unknown id counts as `null` |
+
+`object_kind` is one of the kinds in [`site-map.json`](../schema/v1/site-map.json), from `bus`
+and `bicycle` to `other`. Another word of lowercase letters, digits, `_` and `-` (at most 40) is
+taken for a kind of a newer version: it is shown as "Other object" and saved as it is.
+`divelog validate` warns about it, since it may be a typo.
+
 ```json
 {
  "version": 3,

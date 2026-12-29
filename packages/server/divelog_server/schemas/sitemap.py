@@ -5,9 +5,9 @@ depth contours, dive paths), object pictograms, survey azimuths, a geographic or
 optional tracing underlay.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from divelog_server.schemas.base import ApiModel
 
@@ -62,8 +62,75 @@ MapObjectKind = Literal[
     "hopper",
     "truck",
     "turtle",
+    "bicycle",
+    "motorbike",
+    "tractor",
+    "mobility",
+    "train",
+    "tank",
+    "icecream",
+    "sailboat",
+    "rowboat",
+    "speedboat",
+    "submarine",
+    "helicopter",
+    "raft",
+    "propeller",
+    "mast",
+    "funnel",
+    "engine",
+    "gun",
+    "hatch",
+    "buoy",
+    "rack",
+    "ring",
+    "bell",
+    "helmet",
+    "cylinder",
+    "scooter",
+    "bathtub",
+    "toilet",
+    "chair",
+    "table",
+    "phonebox",
+    "piano",
+    "computer",
+    "tent",
+    "barbecue",
+    "barrel",
+    "tyres",
+    "reefball",
+    "block",
+    "bricks",
+    "beams",
+    "poles",
+    "amphora",
+    "sticks",
+    "rocket",
+    "pyramid",
+    "pillar",
+    "roadsign",
+    "sign",
+    "chest",
+    "skeleton",
+    "gnome",
+    "boulder",
+    "coral",
+    "trunk",
+    "reeds",
+    "spring",
+    "shells",
+    "fish",
+    "pike",
+    "eel",
+    "crab",
+    "seal",
+    "ray",
     "other",
 ]
+KIND_NAME = r"^[a-z0-9][a-z0-9_-]{0,39}$"
+KindName = Annotated[str, Field(pattern=KIND_NAME)]
+"""A kind of a newer version of the log: kept as it is, and shown as "Other"."""
 MapEdgeStyle = Literal["line", "jump", "unsurveyed", "route"]
 MapAreaKind = Literal[
     "outline",
@@ -79,8 +146,37 @@ MapAreaKind = Literal[
 MapLineKind = Literal["shoreline", "depth", "path", "wall", "pipe", "line"]
 
 
-class MapNode(ApiModel):
-    """A station or object on a site map."""
+def _optional(schema: dict[str, Any], model: type[Any]) -> None:
+    """Say in the JSON schema of the output that the late fields can be missing."""
+    late = [name for name in schema.get("required", []) if name not in model.late_fields]
+    if "required" in schema:
+        schema["required"] = late
+
+
+class LateFields(ApiModel):
+    """A thing on a map with fields that came after version 3 was in use.
+
+    Those are only written when they are set, so a map without them stays the same file.
+    """
+
+    model_config = ConfigDict(json_schema_extra=_optional)
+    late_fields: ClassVar[frozenset[str]] = frozenset({"label_dx", "label_dy"})
+
+    # No return type: pydantic would take it for the schema of the output.
+    @model_serializer(mode="wrap")
+    def _leave_out_unset(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        written = handler(self)
+        return {k: v for k, v in written.items() if v is not None or k not in self.late_fields}
+
+
+class MapNode(LateFields):
+    """A station or object on a site map.
+
+    ``turn`` is how many degrees an object is turned clockwise on the drawing (without it the
+    sign stays upright) and ``size`` its longest side in metres.
+    """
+
+    late_fields = LateFields.late_fields | {"turn", "size"}
 
     id: str = Field(min_length=1, max_length=40)
     x: Metres
@@ -88,10 +184,14 @@ class MapNode(ApiModel):
     type: MapNodeType = "station"
     label: str = Field(default="", max_length=80)
     depth: Metres | None = None
-    object_kind: MapObjectKind | None = None
+    object_kind: MapObjectKind | KindName | None = None
     left: float | None = Field(default=None, ge=0, le=MAX_METRES)
     right: float | None = Field(default=None, ge=0, le=MAX_METRES)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    turn: float | None = Field(default=None, ge=0, lt=360)
+    size: float | None = Field(default=None, gt=0, le=MAX_METRES)
+    label_dx: Metres | None = None
+    label_dy: Metres | None = None
 
 
 class MapEdge(ApiModel):
@@ -110,7 +210,7 @@ class MapPoint(ApiModel):
     y: Metres
 
 
-class MapArea(ApiModel):
+class MapArea(LateFields):
     """A closed shape: the shore, a depth band, coral, sand or a wreck footprint."""
 
     id: str = Field(min_length=1, max_length=40)
@@ -118,10 +218,18 @@ class MapArea(ApiModel):
     label: str = Field(default="", max_length=80)
     depth: Metres | None = None
     points: list[MapPoint] = Field(default_factory=list, max_length=500, fail_fast=True)
+    label_dx: Metres | None = None
+    label_dy: Metres | None = None
 
 
-class MapLine(ApiModel):
-    """An open or closed polyline: a shoreline, a depth contour, a dive path, a wall."""
+class MapLine(LateFields):
+    """An open or closed polyline: a shoreline, a depth contour, a dive path, a wall.
+
+    ``on`` holds, per point, the id of the object or station the point is tied to, or null; the
+    editor moves the point along. ``points`` always has the place itself.
+    """
+
+    late_fields = LateFields.late_fields | {"on"}
 
     id: str = Field(min_length=1, max_length=40)
     kind: MapLineKind = "path"
@@ -129,6 +237,11 @@ class MapLine(ApiModel):
     depth: Metres | None = None
     closed: bool = False
     points: list[MapPoint] = Field(default_factory=list, max_length=1000, fail_fast=True)
+    on: list[Annotated[str, Field(max_length=40)] | None] | None = Field(
+        default=None, max_length=1000, fail_fast=True
+    )
+    label_dx: Metres | None = None
+    label_dy: Metres | None = None
 
 
 class MapOrigin(ApiModel):

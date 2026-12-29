@@ -13,6 +13,15 @@
  */
 
 import type { components } from './api';
+import {
+  knownKind,
+  OBJECT_KINDS,
+  storedKind,
+  type ObjectKind,
+  type UnknownKind,
+} from './objects.js';
+
+export { OBJECT_KINDS, type ObjectKind } from './objects.js';
 
 /** One line of a drawn map's changelog: the revision it produced, when, by whom and why. */
 export type ChangeEntry = components['schemas']['ChangeEntry'];
@@ -47,39 +56,10 @@ export type EdgeStyle = 'line' | 'jump' | 'unsurveyed' | 'route';
 export type AreaKind =
   'outline' | 'depth' | 'shallows' | 'coral' | 'sand' | 'wall' | 'wreck' | 'reeds' | 'other';
 
-export type ObjectKind =
-  | 'bus'
-  | 'car'
-  | 'plane'
-  | 'boat'
-  | 'wreck'
-  | 'platform'
-  | 'wipkip'
-  | 'statue'
-  | 'container'
-  | 'pipe'
-  | 'tree'
-  | 'ladder'
-  | 'cage'
-  | 'net'
-  | 'anchor'
-  | 'pinnacle'
-  | 'house'
-  | 'caravan'
-  | 'lighthouse'
-  | 'machine'
-  | 'ruin'
-  | 'gate'
-  | 'reel'
-  | 'postbox'
-  | 'bridge'
-  | 'shark'
-  | 'hopper'
-  | 'truck'
-  | 'turtle'
-  | 'other';
-
 export type LineKind = 'shoreline' | 'depth' | 'path' | 'wall' | 'pipe' | 'line';
+
+/** Where a name was dragged to, in metres on the drawing from its default place. */
+export type LabelPlace = { label_dx?: number | null; label_dy?: number | null };
 
 export type MapNode = {
   id: string;
@@ -88,14 +68,18 @@ export type MapNode = {
   type: NodeType;
   label: string;
   depth: number | null;
-  /** Which pictogram an `object` node draws. */
-  object_kind: ObjectKind | null;
+  /** Which pictogram an `object` node draws; one of a newer version draws as "Other". */
+  object_kind: ObjectKind | UnknownKind | null;
   /** Passage width to the left and right of a survey station, in metres. */
   left: number | null;
   right: number | null;
   /** Overrides the pictogram's default colour; a CSS hex colour. */
   color: string | null;
-};
+  /** Degrees an object is turned clockwise on the drawing; without it the sign stays upright. */
+  turn?: number | null;
+  /** The longest side of an object in metres. */
+  size?: number | null;
+} & LabelPlace;
 
 export type MapEdge = {
   from: string;
@@ -114,7 +98,9 @@ export type MapLine = {
   depth: number | null;
   closed: boolean;
   points: MapPoint[];
-};
+  /** Per point the object or station it is tied to, for a line that follows them. */
+  on?: (string | null)[] | null;
+} & LabelPlace;
 
 export type MapOrigin = { lat: number; lon: number };
 
@@ -137,7 +123,7 @@ export type MapArea = {
   /** Depth of the feature, or of the shallow edge of a depth band. */
   depth: number | null;
   points: MapPoint[];
-};
+} & LabelPlace;
 
 export type SiteMap = {
   version: number;
@@ -290,39 +276,6 @@ export const AREA_KINDS: { kind: AreaKind; label: string }[] = [
   { kind: 'other', label: 'Other area' },
 ];
 
-export const OBJECT_KINDS: { kind: ObjectKind; label: string }[] = [
-  { kind: 'bus', label: 'Bus' },
-  { kind: 'car', label: 'Car' },
-  { kind: 'plane', label: 'Aeroplane' },
-  { kind: 'boat', label: 'Boat' },
-  { kind: 'wreck', label: 'Wreck' },
-  { kind: 'platform', label: 'Platform' },
-  { kind: 'wipkip', label: 'Wipkip' },
-  { kind: 'statue', label: 'Statue' },
-  { kind: 'container', label: 'Container' },
-  { kind: 'pipe', label: 'Pipe / tube' },
-  { kind: 'tree', label: 'Tree' },
-  { kind: 'ladder', label: 'Ladder / stairs' },
-  { kind: 'cage', label: 'Cage' },
-  { kind: 'net', label: 'Net' },
-  { kind: 'anchor', label: 'Anchor' },
-  { kind: 'pinnacle', label: 'Pinnacle / rock' },
-  { kind: 'house', label: 'House / hut' },
-  { kind: 'caravan', label: 'Caravan' },
-  { kind: 'lighthouse', label: 'Lighthouse / tower' },
-  { kind: 'machine', label: 'Machinery' },
-  { kind: 'ruin', label: 'Ruin / rubble' },
-  { kind: 'gate', label: 'Gate' },
-  { kind: 'reel', label: 'Cable reel' },
-  { kind: 'postbox', label: 'Postbox' },
-  { kind: 'bridge', label: 'Bridge' },
-  { kind: 'shark', label: 'Shark' },
-  { kind: 'hopper', label: 'Hopper / silo' },
-  { kind: 'truck', label: 'Truck' },
-  { kind: 'turtle', label: 'Turtle' },
-  { kind: 'other', label: 'Other object' },
-];
-
 export const LINE_KINDS: { kind: LineKind; label: string; hint: string }[] = [
   { kind: 'shoreline', label: 'Shoreline', hint: 'Where the water starts' },
   { kind: 'depth', label: 'Depth contour', hint: 'A line of equal depth, labelled in metres' },
@@ -428,6 +381,33 @@ export function farPointsText(count: number): string {
   return `${count} ${count === 1 ? 'point' : 'points'} too far out to show (more than 1,000 km)`;
 }
 
+/** The fields that are only there when they are used, so a map without them stays as it is. */
+function turnAndSize(raw: Record<string, unknown>): { turn?: number; size?: number } {
+  const turn = numberOrNull(raw.turn);
+  const size = numberOrNull(raw.size);
+  return {
+    ...(turn === null ? {} : { turn: bearing(turn) }),
+    ...(size !== null && size > 0 && size <= MAX_METRES ? { size } : {}),
+  };
+}
+
+function labelPlace(raw: Record<string, unknown>): { label_dx?: number; label_dy?: number } {
+  const dx = numberOrNull(raw.label_dx);
+  const dy = numberOrNull(raw.label_dy);
+  if (dx === null && dy === null) return {};
+  if (!onMap({ x: dx ?? 0, y: dy ?? 0 })) return {};
+  return { label_dx: dx ?? 0, label_dy: dy ?? 0 };
+}
+
+function tiesOf(raw: unknown, kept: number[], ids: Set<string>): { on?: (string | null)[] } {
+  if (!Array.isArray(raw)) return {};
+  const on = kept.map((i) => {
+    const id = (raw as unknown[])[i];
+    return typeof id === 'string' && ids.has(id) ? id : null;
+  });
+  return on.some((id) => id !== null) ? { on } : {};
+}
+
 /** Fill in defaults so partially stored maps (or hand-written JSON) render. */
 export function normalizeSiteMap(input: unknown): SiteMap {
   const raw = (input ?? {}) as Record<string, unknown>;
@@ -449,10 +429,12 @@ export function normalizeSiteMap(input: unknown): SiteMap {
       type: NODE_TYPES.find((t) => t.type === n.type)?.type ?? 'station',
       label: text(n.label, 80),
       depth: numberOrNull(n.depth),
-      object_kind: OBJECT_KINDS.find((k) => k.kind === n.object_kind)?.kind ?? null,
+      object_kind: storedKind(n.object_kind),
       left: numberOrNull(n.left),
       right: numberOrNull(n.right),
       color: typeof n.color === 'string' && /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : null,
+      ...turnAndSize(n),
+      ...labelPlace(n),
     });
   }
   const cleanEdges: MapEdge[] = [];
@@ -487,15 +469,16 @@ export function normalizeSiteMap(input: unknown): SiteMap {
       label: text(a.label, 80),
       depth: numberOrNull(a.depth),
       points,
+      ...labelPlace(a),
     });
   }
   const lineIds = new Set<string>();
   const cleanLines: MapLine[] = [];
   for (const l of lines) {
     if (!l || typeof l.id !== 'string' || !l.id || lineIds.has(l.id)) continue;
-    const points = (Array.isArray(l.points) ? (l.points as Record<string, unknown>[]) : [])
-      .filter((p) => p && onMap(p))
-      .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+    const stored = Array.isArray(l.points) ? (l.points as Record<string, unknown>[]) : [];
+    const kept = stored.map((p, i) => ({ p, i })).filter(({ p }) => p && onMap(p));
+    const points = kept.map(({ p }) => ({ x: Number(p.x), y: Number(p.y) }));
     if (points.length < 2) continue;
     lineIds.add(l.id);
     cleanLines.push({
@@ -505,6 +488,12 @@ export function normalizeSiteMap(input: unknown): SiteMap {
       depth: numberOrNull(l.depth),
       closed: l.closed === true,
       points,
+      ...tiesOf(
+        l.on,
+        kept.map(({ i }) => i),
+        ids,
+      ),
+      ...labelPlace(l),
     });
   }
   const origin = raw.origin as Record<string, unknown> | null | undefined;
@@ -593,15 +582,34 @@ export function removeNode(map: SiteMap, id: string): SiteMap {
     ...map,
     nodes: map.nodes.filter((n) => n.id !== id),
     edges: map.edges.filter((e) => e.from !== id && e.to !== id),
+    lines: map.lines.map((l) => untied(l, (on) => on === id)),
   };
+}
+
+/** A line with the points let go that `gone` picks by what they are tied to and their place. */
+function untied(line: MapLine, gone: (on: string, index: number) => boolean): MapLine {
+  if (!line.on?.some((on, i) => on !== null && gone(on, i))) return line;
+  const { on, ...rest } = line;
+  const left = on!.map((id, i) => (id !== null && gone(id, i) ? null : id));
+  return left.some((id) => id !== null) ? { ...rest, on: left } : rest;
 }
 
 export function updateNode(map: SiteMap, id: string, patch: Partial<MapNode>): SiteMap {
   return { ...map, nodes: map.nodes.map((n) => (n.id === id ? { ...n, ...patch, id } : n)) };
 }
 
+/** Move a station or an object; the lines that are tied to it follow. */
 export function moveNode(map: SiteMap, id: string, x: number, y: number): SiteMap {
-  return updateNode(map, id, { x, y });
+  const moved = updateNode(map, id, { x, y });
+  if (!map.lines.some((l) => l.on?.includes(id))) return moved;
+  return {
+    ...moved,
+    lines: map.lines.map((l) =>
+      l.on?.includes(id)
+        ? { ...l, points: l.points.map((p, i) => (l.on![i] === id ? { x, y } : p)) }
+        : l,
+    ),
+  };
 }
 
 /** Connect two stations, or remove the line between them if it already exists. */
@@ -729,7 +737,12 @@ export function moveLinePoint(
   return {
     ...map,
     lines: map.lines.map((l) =>
-      l.id === id ? { ...l, points: l.points.map((p, i) => (i === index ? { x, y } : p)) } : l,
+      l.id === id
+        ? {
+            ...untied(l, (_, i) => i === index),
+            points: l.points.map((p, i) => (i === index ? { x, y } : p)),
+          }
+        : l,
     ),
   };
 }
@@ -855,6 +868,14 @@ export function extentOf(points: readonly MapPoint[]): Box {
 export function mapBounds(map: SiteMap, pad = 12): Box {
   const points: MapPoint[] = [
     ...map.nodes,
+    ...map.nodes.flatMap(({ x, y, size }) =>
+      size
+        ? [
+            { x: x - size / 2, y: y - size / 2 },
+            { x: x + size / 2, y: y + size / 2 },
+          ]
+        : [],
+    ),
     ...map.areas.flatMap((a) => a.points),
     ...map.lines.flatMap((l) => l.points),
   ];
@@ -902,7 +923,9 @@ export function legendKey(entry: LegendEntry): string {
 export function legendFor(map: SiteMap): LegendEntry[] {
   const nodeTypes = new Set(map.nodes.map((n) => n.type));
   const objectKinds = new Set(
-    map.nodes.filter((n) => n.type === 'object' && n.object_kind).map((n) => n.object_kind),
+    map.nodes
+      .filter((n) => n.type === 'object' && n.object_kind)
+      .map((n) => knownKind(n.object_kind)),
   );
   const edgeStyles = new Set(map.edges.map((e) => e.style));
   const lineKinds = new Set(map.lines.map((l) => l.kind));

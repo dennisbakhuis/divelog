@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import MapGlyph from './MapGlyph.svelte';
+  import { objectLabel } from '#lib/core/dive/objects.js';
   import {
     depthLabel,
     edgeEndpoints,
@@ -15,6 +16,7 @@
     type MapArea,
     type MapEdge,
     type MapEdgeRef,
+    type LabelPlace,
     type LegPhase,
     legPhases,
     type MapLine,
@@ -410,6 +412,8 @@
   /** Stations closer together than their own dots would hide the line, so those get smaller. */
   const dotScale = $derived(!steady ? 1 : Math.min(1, Math.max(0.35, typicalLeg / k / 12)));
   function glyph(node: MapNode): number {
+    // An object with a size is drawn as large as it is, and never smaller than its sign.
+    if (node.size && isObject(node)) return Math.max(k, node.size / SIGN_WIDTH);
     return node.type === 'station' && selection?.node !== node.id ? k * dotScale : k;
   }
 
@@ -1074,7 +1078,11 @@
     const b = line.points[Math.min(i + 1, line.points.length - 1)];
     let angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
     if (angle > 90 || angle < -90) angle += 180;
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle };
+    return {
+      x: (a.x + b.x) / 2 + (line.label_dx ?? 0),
+      y: (a.y + b.y) / 2 + (line.label_dy ?? 0),
+      angle,
+    };
   }
 
   /** Direction of the line through a station, for drawing its passage width. */
@@ -1206,6 +1214,11 @@
     return !!route && route.has(edgeKey(edge.from, edge.to));
   }
 
+  /** What an object is, for a screen reader; null for a station or an object without a kind. */
+  function kindOf(node: MapNode): string | null {
+    return node.type === 'object' && node.object_kind ? objectLabel(node.object_kind) : null;
+  }
+
   function nodeOnRoute(id: string): boolean {
     if (!route || !routed) return true;
     for (const key of route) if (key.split('|').includes(id)) return true;
@@ -1225,8 +1238,12 @@
   const isObject = (node: MapNode) =>
     node.type === 'object' || node.type === 'platform' || node.type === 'wreck';
 
+  /** How wide the sign of an object is, in pixels. */
+  const SIGN_WIDTH = 27;
+
   /** Half the on-screen size of a node's symbol, in pixels. */
-  function glyphRadius(node: MapNode): number {
+  function glyphRadius(node: MapNode, unit: number): number {
+    if (node.size && isObject(node)) return Math.max(16, node.size / 2 / unit);
     return isObject(node) ? 16 : 9;
   }
 
@@ -1393,6 +1410,14 @@
       y: (b * p.x + d * p.y) / unit,
     });
     const turn = (Math.atan2(b, a) * 180) / Math.PI;
+    const zoomed = Math.hypot(a, b);
+    /** The one spot of a name that was dragged, centred there; null for one that was not. */
+    const put = (thing: LabelPlace, from: MapPoint, w: number, h: number) => {
+      if (thing.label_dx == null && thing.label_dy == null) return null;
+      const x = from.x + (thing.label_dx ?? 0);
+      const y = from.y + (thing.label_dy ?? 0);
+      return { fixed: true, options: centred(screen({ x, y }), w, h) };
+    };
     const candidates: LabelCandidate[] = [];
     const obstacles: Obstacle[] = [];
     const segments: Segment[] = [];
@@ -1413,7 +1438,7 @@
 
     map.nodes.forEach((node) => {
       const at = screen(node);
-      const r = glyphRadius(node);
+      const r = glyphRadius(node, unit / zoomed);
       const id = `n:${node.id}`;
       obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
       // What is being edited is always readable, however crowded the map is.
@@ -1428,7 +1453,12 @@
               ? PRIORITY.object
               : PRIORITY.feature) + off;
         const w = textWidth(node.label, NAME);
-        candidates.push({ id, priority, options: around(at, w, lineH(NAME), r + 3) });
+        candidates.push({
+          id,
+          priority,
+          options: around(at, w, lineH(NAME), r + 3),
+          ...put(node, node, w, lineH(NAME)),
+        });
         if (depth && (soundings || chosen)) {
           const dw = textWidth(depth, SOUNDING);
           candidates.push({
@@ -1448,6 +1478,7 @@
           id,
           priority: PRIORITY.measure + off,
           options: around(at, w, lineH(SOUNDING), r + 3),
+          ...put(node, node, w, lineH(SOUNDING)),
         });
       }
     });
@@ -1487,6 +1518,7 @@
         id: `a:${area.id}`,
         priority: area.label ? PRIORITY.feature + 0.2 : PRIORITY.measure,
         options: spots.flatMap((p) => centred(p, w, h)),
+        ...put(area, area.kind === 'depth' ? bandLabelAt(area) : centroid(area.points), w, h),
       });
     }
 
@@ -1501,6 +1533,7 @@
         id: `l:${line.id}`,
         priority: line.label ? PRIORITY.feature + 0.2 : PRIORITY.measure,
         options: [{ slot: 'centre', box }],
+        fixed: line.label_dx != null || line.label_dy != null,
       });
     }
 
@@ -1956,7 +1989,8 @@
             transform="translate({node.x} {node.y})"
             role={editable ? 'button' : 'img'}
             tabindex={editable ? 0 : undefined}
-            aria-label={[node.label || node.type, depthLabel(node.depth)]
+            aria-roledescription={node.label ? (kindOf(node) ?? undefined) : undefined}
+            aria-label={[node.label || (kindOf(node) ?? node.type), depthLabel(node.depth)]
               .filter(Boolean)
               .join(', ')}
             onpointerdown={(e) => nodeDown(e, node)}
@@ -1970,7 +2004,10 @@
               }
             }}
           >
-            <circle class="hit" r={(coarse ? REACH : 14) * k} />
+            <circle
+              class="hit"
+              r={Math.max((coarse ? REACH : 14) * k, isObject(node) ? (node.size ?? 0) / 4 : 0)}
+            />
             {#if editable && selection?.node === node.id}
               <circle class="chosen-ring" r={12 * k} />
             {/if}
@@ -1988,12 +2025,18 @@
               />
             {/if}
             <g class="upright" transform="rotate({-rotation})">
-              <MapGlyph
-                type={node.type}
-                objectKind={node.object_kind}
-                color={node.color}
-                k={glyph(node)}
-              />
+              <g
+                transform={node.turn != null && isObject(node)
+                  ? `rotate(${node.turn + rotation})`
+                  : undefined}
+              >
+                <MapGlyph
+                  type={node.type}
+                  objectKind={node.object_kind}
+                  color={node.color}
+                  k={glyph(node)}
+                />
+              </g>
               {#if name}
                 {const sounding = $derived(
                   node.label ? nodeText(`d:${node.id}`, node, SOUNDING) : null,

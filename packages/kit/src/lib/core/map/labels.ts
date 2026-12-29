@@ -27,6 +27,8 @@ export type LabelCandidate = {
   options: { slot: Slot; box: LabelBox }[];
   /** A label that only shows under another one (a depth under a name) and goes when it goes. */
   parent?: string;
+  /** Someone put it where it is: it gets its first spot, whatever is there. */
+  fixed?: boolean;
   /** For a label with a parent: its options, made from the box the parent got. */
   follow?: (parent: LabelBox) => { slot: Slot; box: LabelBox }[];
 };
@@ -177,7 +179,10 @@ export function placeLabels(
 ): Map<string, PlacedLabel> {
   const order = candidates
     .map((c, i) => ({ c, i }))
-    .sort((a, b) => a.c.priority - b.c.priority || a.i - b.i)
+    .sort(
+      (a, b) =>
+        Number(!!b.c.fixed) - Number(!!a.c.fixed) || a.c.priority - b.c.priority || a.i - b.i,
+    )
     .map(({ c }) => c)
     .slice(0, MAX_LABELS);
   const placed = new Map<string, PlacedLabel>();
@@ -217,9 +222,9 @@ export function placeLabels(
       if (!host) continue;
       options = c.follow ? c.follow(host.box) : options;
     }
-    let pick: (typeof options)[number] | undefined;
+    let pick: (typeof options)[number] | undefined = c.fixed ? options[0] : undefined;
     let least = Infinity;
-    for (const o of options) {
+    for (const o of c.fixed ? [] : options) {
       if (!free(o.box, c.id, c.parent)) continue;
       const price = lines.length ? cost(o.box, c.id) : 0;
       if (price < least) {

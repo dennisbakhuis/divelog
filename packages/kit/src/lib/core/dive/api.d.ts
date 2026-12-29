@@ -3272,6 +3272,10 @@ export interface components {
       depth?: number | null;
       /** Points */
       points?: components['schemas']['MapPoint'][];
+      /** Label Dx */
+      label_dx?: number | null;
+      /** Label Dy */
+      label_dy?: number | null;
     };
     /**
      * MapArea
@@ -3296,6 +3300,10 @@ export interface components {
       depth: number | null;
       /** Points */
       points: components['schemas']['MapPoint'][];
+      /** Label Dx */
+      label_dx?: number | null;
+      /** Label Dy */
+      label_dy?: number | null;
     };
     /** MapEdge */
     'MapEdge-Input': {
@@ -3351,6 +3359,9 @@ export interface components {
     /**
      * MapLine
      * @description An open or closed polyline: a shoreline, a depth contour, a dive path, a wall.
+     *
+     *     ``on`` holds, per point, the id of the object or station the point is tied to, or null; the
+     *     editor moves the point along. ``points`` always has the place itself.
      */
     'MapLine-Input': {
       /** Id */
@@ -3375,10 +3386,19 @@ export interface components {
       closed?: boolean;
       /** Points */
       points?: components['schemas']['MapPoint'][];
+      /** On */
+      on?: (string | null)[] | null;
+      /** Label Dx */
+      label_dx?: number | null;
+      /** Label Dy */
+      label_dy?: number | null;
     };
     /**
      * MapLine
      * @description An open or closed polyline: a shoreline, a depth contour, a dive path, a wall.
+     *
+     *     ``on`` holds, per point, the id of the object or station the point is tied to, or null; the
+     *     editor moves the point along. ``points`` always has the place itself.
      */
     'MapLine-Output': {
       /** Id */
@@ -3403,10 +3423,19 @@ export interface components {
       closed: boolean;
       /** Points */
       points: components['schemas']['MapPoint'][];
+      /** On */
+      on?: (string | null)[] | null;
+      /** Label Dx */
+      label_dx?: number | null;
+      /** Label Dy */
+      label_dy?: number | null;
     };
     /**
      * MapNode
      * @description A station or object on a site map.
+     *
+     *     ``turn`` is how many degrees an object is turned clockwise on the drawing (without it the
+     *     sign stays upright) and ``size`` its longest side in metres.
      */
     'MapNode-Input': {
       /** Id */
@@ -3475,8 +3504,73 @@ export interface components {
             | 'hopper'
             | 'truck'
             | 'turtle'
+            | 'bicycle'
+            | 'motorbike'
+            | 'tractor'
+            | 'mobility'
+            | 'train'
+            | 'tank'
+            | 'icecream'
+            | 'sailboat'
+            | 'rowboat'
+            | 'speedboat'
+            | 'submarine'
+            | 'helicopter'
+            | 'raft'
+            | 'propeller'
+            | 'mast'
+            | 'funnel'
+            | 'engine'
+            | 'gun'
+            | 'hatch'
+            | 'buoy'
+            | 'rack'
+            | 'ring'
+            | 'bell'
+            | 'helmet'
+            | 'cylinder'
+            | 'scooter'
+            | 'bathtub'
+            | 'toilet'
+            | 'chair'
+            | 'table'
+            | 'phonebox'
+            | 'piano'
+            | 'computer'
+            | 'tent'
+            | 'barbecue'
+            | 'barrel'
+            | 'tyres'
+            | 'reefball'
+            | 'block'
+            | 'bricks'
+            | 'beams'
+            | 'poles'
+            | 'amphora'
+            | 'sticks'
+            | 'rocket'
+            | 'pyramid'
+            | 'pillar'
+            | 'roadsign'
+            | 'sign'
+            | 'chest'
+            | 'skeleton'
+            | 'gnome'
+            | 'boulder'
+            | 'coral'
+            | 'trunk'
+            | 'reeds'
+            | 'spring'
+            | 'shells'
+            | 'fish'
+            | 'pike'
+            | 'eel'
+            | 'crab'
+            | 'seal'
+            | 'ray'
             | 'other'
           )
+        | string
         | null;
       /** Left */
       left?: number | null;
@@ -3484,10 +3578,21 @@ export interface components {
       right?: number | null;
       /** Color */
       color?: string | null;
+      /** Turn */
+      turn?: number | null;
+      /** Size */
+      size?: number | null;
+      /** Label Dx */
+      label_dx?: number | null;
+      /** Label Dy */
+      label_dy?: number | null;
     };
     /**
      * MapNode
      * @description A station or object on a site map.
+     *
+     *     ``turn`` is how many degrees an object is turned clockwise on the drawing (without it the
+     *     sign stays upright) and ``size`` its longest side in metres.
      */
     'MapNode-Output': {
       /** Id */
@@ -3556,8 +3661,73 @@ export interface components {
             | 'hopper'
             | 'truck'
             | 'turtle'
+            | 'bicycle'
+            | 'motorbike'
+            | 'tractor'
+            | 'mobility'
+            | 'train'
+            | 'tank'
+            | 'icecream'
+            | 'sailboat'
+            | 'rowboat'
+            | 'speedboat'
+            | 'submarine'
+            | 'helicopter'
+            | 'raft'
+            | 'propeller'
+            | 'mast'
+            | 'funnel'
+            | 'engine'
+            | 'gun'
+            | 'hatch'
+            | 'buoy'
+            | 'rack'
+            | 'ring'
+            | 'bell'
+            | 'helmet'
+            | 'cylinder'
+            | 'scooter'
+            | 'bathtub'
+            | 'toilet'
+            | 'chair'
+            | 'table'
+            | 'phonebox'
+            | 'piano'
+            | 'computer'
+            | 'tent'
+            | 'barbecue'
+            | 'barrel'
+            | 'tyres'
+            | 'reefball'
+            | 'block'
+            | 'bricks'
+            | 'beams'
+            | 'poles'
+            | 'amphora'
+            | 'sticks'
+            | 'rocket'
+            | 'pyramid'
+            | 'pillar'
+            | 'roadsign'
+            | 'sign'
+            | 'chest'
+            | 'skeleton'
+            | 'gnome'
+            | 'boulder'
+            | 'coral'
+            | 'trunk'
+            | 'reeds'
+            | 'spring'
+            | 'shells'
+            | 'fish'
+            | 'pike'
+            | 'eel'
+            | 'crab'
+            | 'seal'
+            | 'ray'
             | 'other'
           )
+        | string
         | null;
       /** Left */
       left: number | null;
@@ -3565,6 +3735,14 @@ export interface components {
       right: number | null;
       /** Color */
       color: string | null;
+      /** Turn */
+      turn?: number | null;
+      /** Size */
+      size?: number | null;
+      /** Label Dx */
+      label_dx?: number | null;
+      /** Label Dy */
+      label_dy?: number | null;
     };
     /**
      * MapOrigin

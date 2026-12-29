@@ -35,11 +35,12 @@
   import FindStation, { FIND_FROM, spanAround } from './FindStation.svelte';
   import EditorFrame, { FRAME_ICONS, PHONE_QUERY, type FrameTool } from './EditorFrame.svelte';
   import NumberField, { parseNumber } from './NumberField.svelte';
-  import ObjectPicker from './ObjectPicker.svelte';
+  import { knownKind } from '#lib/core/dive/objects.js';
+  import SignPicker from './SignPicker.svelte';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import Popover from '#lib/components/ui/Popover.svelte';
   import { getDivelog } from '#lib/core/dive/context.js';
-  import { edgeAt, guessDepth, splitEdge } from '#lib/core/dive/split-edge.js';
+  import { edgeAt, guessDepth, splitEdge } from '#lib/core/dive/map-edit.js';
   import { behindDialog, editorCommand, inField } from '#lib/core/ui/editor-keys.js';
   import {
     locatorFrame,
@@ -494,7 +495,7 @@
       // A cave is laid station after station along its line; on open water points stand alone.
       const from = map.kind === 'stickmap' ? selectedNode : null;
       const hit = edgeAt(map, x, y, (phone ? 14 : 8) * (view?.pixel() ?? 0));
-      const { map: next, id } = hit ? splitEdge(map, hit) : addNode(map, sx, sy, from);
+      const { map: next, id } = hit ? splitEdge(map, hit.edge, hit.at) : addNode(map, sx, sy, from);
       commit(next);
       selectedNode = id;
       if (typingDepth) {
@@ -1231,10 +1232,10 @@
     {#if node.type === 'object'}
       <div class="field">
         <span>Object</span>
-        <ObjectPicker
-          compact
-          value={node.object_kind ?? 'other'}
-          onchange={(kind) => patchNode({ object_kind: kind })}
+        <SignPicker
+          of="objects"
+          value={knownKind(node.object_kind)}
+          onpick={(kind) => patchNode({ object_kind: kind })}
         />
       </div>
       <label class="row">
@@ -1794,7 +1795,7 @@
       <label class="name">
         <span>Kind</span>
         <select
-          value={node.object_kind ?? 'other'}
+          value={knownKind(node.object_kind)}
           onchange={(e) => {
             objectKind = e.currentTarget.value as ObjectKind;
             patchNode({ type: 'object', object_kind: objectKind });
@@ -2124,7 +2125,7 @@
           <p class="focus-note" aria-hidden="true">Shortcuts active · <kbd>?</kbd> lists them</p>
         {/if}
         {#if tool === 'object' && !aligning && !measure}
-          <ObjectPicker value={objectKind} onchange={(kind) => (objectKind = kind)} />
+          <SignPicker of="objects" value={objectKind} onpick={(kind) => (objectKind = kind)} />
         {/if}
         <p class="hint" id="{distanceId}-hint">
           {#if measure}
