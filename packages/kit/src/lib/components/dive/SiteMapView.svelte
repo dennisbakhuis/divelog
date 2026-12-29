@@ -366,16 +366,16 @@
                   : 1,
   );
   const gridLines = $derived.by(() => {
-    const xs: number[] = [];
-    const ys: number[] = [];
     const longer = Math.max(visible.maxX - visible.minX, visible.maxY - visible.minY);
     // A frame far longer than it is wide would take more lines than a page can hold.
-    if (!(longer / gridStep <= MAX_GRID_LINES)) return { xs, ys };
-    for (let x = Math.ceil(visible.minX / gridStep) * gridStep; x <= visible.maxX; x += gridStep)
-      xs.push(x);
-    for (let y = Math.ceil(visible.minY / gridStep) * gridStep; y <= visible.maxY; y += gridStep)
-      ys.push(y);
-    return { xs, ys };
+    if (!(longer / gridStep <= MAX_GRID_LINES)) return { xs: [], ys: [] };
+    // Counted, not added up: far from zero a step can be too small to change the number.
+    const steps = (min: number, max: number) => {
+      const first = Math.ceil(min / gridStep);
+      const count = Math.max(0, Math.floor(max / gridStep) - first + 1);
+      return Array.from({ length: count }, (_, i) => (first + i) * gridStep);
+    };
+    return { xs: steps(visible.minX, visible.maxX), ys: steps(visible.minY, visible.maxY) };
   });
 
   let svg = $state<SVGSVGElement>();

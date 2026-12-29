@@ -276,7 +276,7 @@ describe('AdminSiteEditPage unsaved-changes guard', () => {
   });
 });
 
-describe('deleting a site with an odd id', () => {
+describe('deleting a site', () => {
   it('asks for that site only', async () => {
     const urls = stubFetch();
     vi.stubGlobal(
@@ -289,6 +289,21 @@ describe('deleting a site with an odd id', () => {
       .click();
     await settle();
     expect(urls).toContain('/api/v1/admin/sites/..%2Fdives%2F650');
+    unmount(app);
+  });
+
+  it('says that the drawn maps go too', async () => {
+    stubFetch();
+    const confirm = vi.fn<(text?: string) => boolean>(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const { target, app } = render(
+      fakeSite({ dives: 0, maps: [{ collection: 'drawn' }, { collection: 'drawn' }] as never }),
+    );
+    [...target.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim().startsWith('Delete'))!
+      .click();
+    await settle();
+    expect(confirm.mock.calls[0][0]).toContain('Its 2 drawn maps go too.');
     unmount(app);
   });
 });

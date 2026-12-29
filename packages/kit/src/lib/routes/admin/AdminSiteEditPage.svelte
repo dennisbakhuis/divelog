@@ -107,7 +107,9 @@
     if (
       !(await confirmDialog({
         title: `Delete ${site.name}?`,
-        body: 'This cannot be undone.',
+        body: drawnCount
+          ? `Its ${drawnCount === 1 ? 'drawn map goes' : `${drawnCount} drawn maps go`} too. This cannot be undone.`
+          : 'This cannot be undone.',
         danger: true,
       }))
     )

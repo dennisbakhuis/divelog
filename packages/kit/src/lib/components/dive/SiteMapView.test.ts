@@ -552,4 +552,11 @@ describe('SiteMapView with broken shapes', () => {
     expect(target.querySelectorAll('.grid line').length).toBeLessThan(1000);
     unmount(app);
   });
+
+  it('ends the grid of a map so far out that a step no longer changes a number', () => {
+    const far = 1e18;
+    const { target, app } = draw({ ...map, nodes: [node('a', far), node('b', far)], edges: [] });
+    expect(target.querySelectorAll('.grid line').length).toBeLessThan(2000);
+    unmount(app);
+  });
 });
