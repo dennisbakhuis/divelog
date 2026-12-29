@@ -1,7 +1,12 @@
 """The site editor's helper endpoints: nearby sites, lookups, notes, credits and the OSM seed."""
 
 import io
-from collections.abc import AsyncIterator
+import json
+import threading
+import time
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager, suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
@@ -14,6 +19,7 @@ from divelog_server.core.config import get_settings
 from divelog_server.importers.site_match import nearby
 from divelog_server.main import create_app
 from divelog_server.services import auth as auth_service
+from divelog_server.services import overpass as overpass_service
 from divelog_server.services.overpass import (
     HttpOverpassClient,
     OverpassError,
@@ -456,6 +462,71 @@ async def test_http_overpass_client_fails_fast_when_nothing_answers() -> None:
     client = HttpOverpassClient(endpoints=("http://127.0.0.1:9/api/interpreter",), timeout_s=2)
     with pytest.raises(OverpassError):
         await client.fetch(51.6, 3.9, 100)
+
+
+@contextmanager
+def overpass_server(reply: bytes, pause_s: float = 0.0) -> Iterator[str]:
+    """A local endpoint that answers every query with ``reply``, byte by byte when pausing."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            step = 1 if pause_s else max(len(reply), 1)
+            with suppress(OSError):
+                for i in range(0, len(reply), step):
+                    self.wfile.write(reply[i : i + step])
+                    self.wfile.flush()
+                    time.sleep(pause_s)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/api/interpreter"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+async def test_http_overpass_client_returns_the_reply() -> None:
+    with overpass_server(json.dumps(tiny_osm()).encode()) as url:
+        assert await HttpOverpassClient((url,)).fetch(51.6, 3.9, 100) == tiny_osm()
+
+
+async def test_http_overpass_client_stops_a_reply_that_is_too_large(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(overpass_service, "MAX_BYTES", 100)
+    with (
+        overpass_server(json.dumps(tiny_osm()).encode()) as url,
+        pytest.raises(OverpassError, match="smaller radius"),
+    ):
+        await HttpOverpassClient((url,)).fetch(51.6, 3.9, 100)
+
+
+async def test_http_overpass_client_refuses_too_many_points(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(overpass_service, "MAX_POINTS", 5)
+    with (
+        overpass_server(json.dumps(tiny_osm()).encode()) as url,
+        pytest.raises(OverpassError, match="smaller radius"),
+    ):
+        await HttpOverpassClient((url,)).fetch(51.6, 3.9, 100)
+
+
+async def test_http_overpass_client_gives_up_on_a_trickling_reply() -> None:
+    with overpass_server(b'{"elements": []}' + b" " * 100, pause_s=0.1) as url:
+        client = HttpOverpassClient((url,), timeout_s=1)
+        started = time.monotonic()
+        with pytest.raises(OverpassError):
+            await client.fetch(51.6, 3.9, 100)
+        assert time.monotonic() - started < 4
 
 
 def test_overpass_query_carries_the_timeout_and_radius() -> None:

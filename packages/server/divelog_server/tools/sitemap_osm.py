@@ -20,6 +20,8 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from bisect import bisect_left, bisect_right
+from collections import deque
 from collections.abc import Mapping
 from itertools import pairwise
 from pathlib import Path
@@ -43,6 +45,9 @@ from divelog_server.tools.common import (
 )
 
 Point = tuple[float, float]
+
+SIMPLIFY_WORK = 200_000
+SIMPLIFY_WORK_PER_POINT = 40
 
 OVERPASS = (
     "https://overpass-api.de/api/interpreter",
@@ -177,23 +182,38 @@ def overpass(lat: float, lon: float, radius: int) -> dict[str, Any]:
 
 
 def simplify(points: list[Point], tolerance: float) -> list[Point]:
-    """Ramer–Douglas–Peucker."""
+    """Ramer–Douglas–Peucker with bounded work.
+
+    A line that would cost far more than a mapped shape ever does keeps the points of the
+    stretches not yet looked at.
+    """
     if len(points) < 3:
         return points
-    (x0, y0), (x1, y1) = points[0], points[-1]
-    dx, dy = x1 - x0, y1 - y0
-    length = math.hypot(dx, dy) or 1e-9
-    best, index = 0.0, 0
-    for i in range(1, len(points) - 1):
-        px, py = points[i]
-        distance = abs(dy * px - dx * py + x1 * y0 - y1 * x0) / length
-        if distance > best:
-            best, index = distance, i
-    if best > tolerance:
-        left = simplify(points[: index + 1], tolerance)
-        right = simplify(points[index:], tolerance)
-        return left[:-1] + right
-    return [points[0], points[-1]]
+    last = len(points) - 1
+    keep = {0, last}
+    spans = [(0, last)]
+    work = SIMPLIFY_WORK + SIMPLIFY_WORK_PER_POINT * len(points)
+    while spans:
+        first, end = spans.pop()
+        if end - first < 2:
+            continue
+        if work < 0:
+            keep.update(range(first, end))
+            continue
+        work -= end - first
+        (x0, y0), (x1, y1) = points[first], points[end]
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy) or 1e-9
+        best, index = 0.0, first
+        for i in range(first + 1, end):
+            px, py = points[i]
+            distance = abs(dy * px - dx * py + x1 * y0 - y1 * x0) / length
+            if distance > best:
+                best, index = distance, i
+        if best > tolerance:
+            keep.add(index)
+            spans += [(first, index), (index, end)]
+    return [points[i] for i in sorted(keep)]
 
 
 def clip_segment(a: Point, b: Point, half: float) -> tuple[Point, Point] | None:
@@ -279,27 +299,52 @@ def element_points(frame: Frame, element: dict[str, Any]) -> list[list[Point]]:
 
 def stitch(rings: list[list[Point]]) -> list[list[Point]]:
     """Join relation member ways end to end where they touch."""
-    remaining = [list(r) for r in rings if len(r) > 1]
+    pool = [ring for ring in rings if len(ring) > 1]
+    ends: dict[Point, list[int]] = {}
+    for i, ring in enumerate(pool):
+        for point in {ring[0], ring[-1]}:
+            ends.setdefault(point, []).append(i)
+    taken: set[int] = set()
+
+    def take(i: int) -> list[Point]:
+        taken.add(i)
+        for point in {pool[i][0], pool[i][-1]}:
+            del ends[point][bisect_left(ends[point], i)]
+        return pool[i]
+
+    def touching(current: deque[Point], after: int) -> int | None:
+        found = []
+        for point in (current[0], current[-1]):
+            indices = ends.get(point, [])
+            position = bisect_right(indices, after)
+            if position < len(indices):
+                found.append(indices[position])
+        return min(found, default=None)
+
     out: list[list[Point]] = []
-    while remaining:
-        current = remaining.pop(0)
-        grown = True
-        while grown:
-            grown = False
-            for other in list(remaining):
-                if other[0] == current[-1]:
-                    current += other[1:]
-                elif other[-1] == current[-1]:
-                    current += list(reversed(other))[1:]
-                elif other[-1] == current[0]:
-                    current = other[:-1] + current
-                elif other[0] == current[0]:
-                    current = list(reversed(other))[:-1] + current
-                else:
-                    continue
-                remaining.remove(other)
-                grown = True
-        out.append(current)
+    for start in range(len(pool)):
+        if start in taken:
+            continue
+        current = deque(take(start))
+        cursor = -1
+        while True:
+            found = touching(current, cursor)
+            if found is None:
+                if cursor == -1:
+                    break
+                cursor = -1
+                continue
+            other = take(found)
+            cursor = found
+            if other[0] == current[-1]:
+                current.extend(other[1:])
+            elif other[-1] == current[-1]:
+                current.extend(other[-2::-1])
+            elif other[-1] == current[0]:
+                current.extendleft(other[-2::-1])
+            else:
+                current.extendleft(other[1:])
+        out.append(list(current))
     return out
 
 
@@ -334,13 +379,15 @@ def starter_map(site: Mapping[str, Any], osm: dict[str, Any], radius: int) -> di
     areas: list[dict[str, Any]] = []
     nodes: list[dict[str, Any]] = []
     ids: set[str] = set()
+    numbers: dict[str, int] = {}
 
     def unique(base: str) -> str:
         candidate = base
-        n = 2
+        stem = base[:36]
         while candidate in ids:
-            candidate = f"{base[:36]}-{n}"
-            n += 1
+            number = numbers.get(stem, 2)
+            candidate = f"{stem}-{number}"
+            numbers[stem] = number + 1
         ids.add(candidate)
         return candidate
 

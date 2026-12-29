@@ -13,8 +13,11 @@ publishable position and either have dives or are personal (not commons-only)::
 
     divelog tiles --log ~/divelog-data --media /data/media [--dry-run] [--upload]
 
-Only archives whose cluster changed are rebuilt. ``--upload`` pushes ``tiles/`` to the S3 bucket
-of the server configuration (``S3_*``). Data is © OpenStreetMap contributors (ODbL); the
+Only archives whose cluster changed are rebuilt. They are moved into ``tiles/`` once all of them
+are cut. Archives that no longer belong to a cluster are removed, but only those named as this
+tool names them for the sites of the log. ``--upload`` pushes ``tiles/`` to the S3 bucket of the
+server configuration (``S3_*``) and removes such archives from the bucket too; ``--dry-run``
+lists what would be removed. Data is © OpenStreetMap contributors (ODbL); the
 Protomaps basemap tiles carry that attribution on every map.
 """
 
@@ -22,10 +25,14 @@ import argparse
 import asyncio
 import json
 import math
+import os
+import re
 import shutil
 import subprocess
+from collections.abc import Callable, Collection
 from datetime import date, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, TextIO
 from urllib.request import Request, urlopen
 
@@ -43,6 +50,7 @@ MAX_ZOOM = 15
 DENSE_MAX_ZOOM = 14
 WORLD_FILE = "world.pmtiles"
 WORLD_MAX_ZOOM = 7
+PLAIN_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 Site = tuple[str, float, float]
 BBox = tuple[float, float, float, float]
@@ -75,6 +83,8 @@ def placed_sites(store: Store) -> list[Site]:
     out = []
     for site_id in sorted(store.sites):
         site = store.sites[site_id]
+        if not PLAIN_ID.fullmatch(site_id):
+            continue
         if site.location_visibility != "exact" or site.lat is None or site.lon is None:
             continue
         personal = store.site_origin.get(site_id, "log") != "commons"
@@ -146,6 +156,28 @@ def slug_for(group: list[Site]) -> str:
     return "-".join(countries) + "-" + ids[0].split("-", 1)[-1]
 
 
+def named_for(name: str, site_ids: Collection[str]) -> bool:
+    """Whether ``name`` is an archive name :func:`slug_for` gives a cluster of these sites."""
+    stem = name.removesuffix(".pmtiles")
+    if stem == name or name == WORLD_FILE:
+        return False
+    countries = {site_id.split("-", 1)[0] for site_id in site_ids}
+    for site_id in site_ids:
+        country, first = site_id.split("-", 1)[0], site_id.split("-", 1)[-1]
+        if not stem.endswith(f"-{first}"):
+            continue
+        prefix = stem.removesuffix(f"-{first}").split("-")
+        if country in prefix and set(prefix) <= countries and prefix == sorted(set(prefix)):
+            return True
+    return False
+
+
+def indexed_files(index: bytes | str) -> set[str]:
+    """The cluster archive names an ``index.json`` lists."""
+    names = {entry["file"] for entry in json.loads(index).get("archives", [])}
+    return {n for n in names if n.endswith(".pmtiles") and "/" not in n and n != WORLD_FILE}
+
+
 def latest_build() -> str:
     """The most recent daily planet build that actually exists."""
     today = date.today()
@@ -191,18 +223,55 @@ def world_entry(
     return entry
 
 
-def upload(media: Path, out: TextIO) -> None:
-    """Push every file under ``<media>/tiles`` to the configured S3 bucket."""
+def upload(
+    media: Path,
+    current: set[str],
+    is_ours: Callable[[str], bool],
+    out: TextIO,
+    dry_run: bool = False,
+) -> None:
+    """Push ``<media>/tiles`` to the S3 bucket and remove the archives that no longer belong.
+
+    Parameters
+    ----------
+    media
+        The media directory.
+    current
+        Names of the cluster archives of this run.
+    is_ours
+        Whether a file name is one this tool gives an archive; names listed by the index in
+        the bucket count too.
+    out
+        Where to report.
+    dry_run
+        Only report what would be removed.
+    """
     from divelog_server.services.storage import S3Storage, guess_content_type
 
     storage = S3Storage()
     files = sorted(p for p in (media / "tiles").rglob("*") if p.is_file())
 
     async def push() -> None:
-        for path in files:
-            key = str(path.relative_to(media))
-            print(f"  put {key}", file=out)
-            await storage.put(key, path.read_bytes(), guess_content_type(key))
+        index = await storage.get("tiles/index.json")
+        indexed = indexed_files(index) if index else set()
+        if not dry_run:
+            for path in files:
+                key = str(path.relative_to(media))
+                print(f"  put {key}", file=out)
+                await storage.put(key, path.read_bytes(), guess_content_type(key))
+        pages = storage.client.get_paginator("list_objects_v2").paginate(
+            Bucket=storage.bucket, Prefix="tiles/"
+        )
+        keys = [item["Key"] for page in pages for item in page.get("Contents", [])]
+        for key in keys:
+            name = key.removeprefix("tiles/")
+            if "/" in name or not name.endswith(".pmtiles") or name in current | {WORLD_FILE}:
+                continue
+            if name not in indexed and not is_ours(name):
+                continue
+            print(f"{'would remove' if dry_run else 'removed'} {key} from the bucket", file=out)
+            if not dry_run:
+                await storage.delete(key)
 
     asyncio.run(push())
 
@@ -244,40 +313,64 @@ def run(args: argparse.Namespace, out: TextIO) -> int:
     except PullError as exc:
         print(exc, file=out)
         return 1
+    for site_id in sorted(store.sites):
+        if not PLAIN_ID.fullmatch(site_id):
+            print(f"skipped site {site_id!r}: the id is not a plain name", file=out)
     sites = placed_sites(store)
     build = args.build or (None if args.dry_run else latest_build())
     world = world_entry(previous_world, tiles, build, args.force, out)
     archives = []
-    for group, entry in plan_archives(sites, build):
-        name, zoom = entry["file"], entry["maxzoom"]
-        bbox = bbox_of(group)
-        print(
-            f"{name:40} {len(group):3} sites  z{zoom}  ~{tile_count(bbox, zoom):>6} tiles",
-            file=out,
-        )
-        if args.dry_run:
+    if not args.dry_run:
+        media.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".tiles-", dir=None if args.dry_run else media) as staging:
+        cut = []
+        for group, entry in plan_archives(sites, build):
+            name, zoom = entry["file"], entry["maxzoom"]
+            bbox = bbox_of(group)
+            print(
+                f"{name:40} {len(group):3} sites  z{zoom}  ~{tile_count(bbox, zoom):>6} tiles",
+                file=out,
+            )
             archives.append(entry)
-            continue
-        unchanged = previous.get(name)
-        if (
-            not args.force
-            and unchanged
-            and unchanged.get("bbox") == entry["bbox"]
-            and unchanged.get("maxzoom") == zoom
-            and (tiles / name).exists()
-        ):
-            entry["build"] = unchanged.get("build")
-            archives.append(entry)
-            continue
-        assert build is not None
-        extract(build, tiles / name, bbox, zoom)
-        archives.append(entry)
+            if args.dry_run:
+                continue
+            unchanged = previous.get(name)
+            if (
+                not args.force
+                and unchanged
+                and unchanged.get("bbox") == entry["bbox"]
+                and unchanged.get("maxzoom") == zoom
+                and (tiles / name).exists()
+            ):
+                entry["build"] = unchanged.get("build")
+                continue
+            assert build is not None
+            extract(build, Path(staging) / name, bbox, zoom)
+            cut.append(name)
+        if cut:
+            tiles.mkdir(parents=True, exist_ok=True)
+        for name in cut:
+            os.replace(Path(staging) / name, tiles / name)
 
-    if args.dry_run:
-        return 0
-    for stale in set(previous) - {a["file"] for a in archives}:
+    current = {a["file"] for a in archives}
+    listed = indexed_files(index_path.read_bytes()) if index_path.exists() else set()
+
+    def is_ours(name: str) -> bool:
+        return name in listed or named_for(name, store.sites)
+
+    present = {p.name for p in tiles.glob("*.pmtiles") if p.is_file()}
+    for stale in sorted((present | listed) - current):
+        if not is_ours(stale):
+            continue
+        if args.dry_run:
+            print(f"would remove {stale}", file=out)
+            continue
         (tiles / stale).unlink(missing_ok=True)
         print(f"removed {stale}", file=out)
+    if args.dry_run:
+        if args.upload:
+            upload(media, current, is_ours, out, dry_run=True)
+        return 0
     write_json(
         index_path,
         {
@@ -292,5 +385,5 @@ def run(args: argparse.Namespace, out: TextIO) -> int:
     )
     print(f"{len(archives)} archives + {WORLD_FILE} in {tiles}", file=out)
     if args.upload:
-        upload(media, out)
+        upload(media, current, is_ours, out)
     return 0

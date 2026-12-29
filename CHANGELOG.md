@@ -5,6 +5,12 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Server: a map seed from OpenStreetMap ends after 30 seconds at the latest and refuses a reply
+  over 16 MB or 250,000 points with a request for a smaller radius. Turning the reply into a map
+  takes bounded time.
+- Server: `divelog tiles` moves new archives into `tiles/` only when all are cut, and removes its
+  own archives that no longer belong, also those of an interrupted run; with `--upload` from the
+  S3 bucket too. `--dry-run` lists them. A site whose id is not a plain name gets no archive.
 - Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
   underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
   maps, also as `default_map`, the gas note and the site and area names as logged are the owner's
