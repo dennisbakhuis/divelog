@@ -47,6 +47,7 @@
     SignRequestsOut,
   } from '#lib/core/dive/types.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { reveal, watchFocus } from '#lib/core/ui/focus.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import Disclosure from '#lib/components/ui/Disclosure.svelte';
   import Field from '#lib/components/ui/Field.svelte';
@@ -154,12 +155,12 @@
 
   /**
    * An action disables or removes the button it started from, which drops the focus: give it
-   * back to that button, or to the first one that now takes its place.
+   * back to that button, or to the first one that now takes its place. `free` comes from
+   * `watchFocus` at the start of the action.
    */
-  async function keepFocus(from: HTMLElement, row?: BuddyRow) {
+  async function keepFocus(from: HTMLElement, free: () => boolean, row?: BuddyRow) {
     await tick();
-    const active = document.activeElement;
-    if (active && active !== document.body && active !== from) return;
+    if (!free()) return;
     if (from.isConnected && !from.matches(':disabled')) return from.focus({ preventScroll: true });
     const items = [...(panel?.querySelectorAll<HTMLElement>('[data-buddy]') ?? [])];
     const item = items.find((el) => el.dataset.buddy === row?.id) ?? items[0];
@@ -209,14 +210,16 @@
   }
 
   async function ask(row: BuddyRow, from: HTMLElement) {
+    const free = watchFocus(from);
     busy = row.slug;
     const result = await send([row], false);
     if (result) toast.show(signRequestsMessage(result, nameOf));
     busy = null;
-    await keepFocus(from, row);
+    await keepFocus(from, free, row);
   }
 
   async function resend(row: BuddyRow, from: HTMLElement) {
+    const free = watchFocus(from);
     busy = row.slug;
     const result = await send([row], true);
     if (result)
@@ -226,7 +229,7 @@
           : signRequestsMessage(result, nameOf),
       );
     busy = null;
-    await keepFocus(from, row);
+    await keepFocus(from, free, row);
   }
 
   async function resendAll(from: HTMLElement) {
@@ -237,11 +240,12 @@
       confirmLabel: 'Send new links',
     });
     if (!ok) return;
+    const free = watchFocus(from);
     busy = ALL;
     const result = await send(targets, true);
     if (result) toast.show(signRequestsMessage(result, nameOf, true));
     busy = null;
-    await keepFocus(from);
+    await keepFocus(from, free);
   }
 
   // ── A link the owner passes on, by WhatsApp for example ──
@@ -293,6 +297,7 @@
       });
       if (!ok) return;
     }
+    const free = watchFocus(from);
     busy = row.slug;
     const making = adminJson<SignLinkOut>(
       adminApi('dives', number, 'sign-requests', row.slug, 'link'),
@@ -318,17 +323,17 @@
           message: `Making a link: no answer from the server. An earlier link to ${row.name} may have stopped working, so try again.`,
         });
       busy = null;
-      await keepFocus(from, row);
+      await keepFocus(from, free, row);
       return;
     }
     busy = null;
+    await tick();
+    const shown = document.getElementById(linkId(row))?.closest('.link');
+    if (shown) reveal(shown, panel?.closest('form')?.querySelector('.save-bar'));
     if (await copying) {
       copied(row);
-      await keepFocus(from, row);
-    } else {
-      await tick();
-      selectLink(row);
-    }
+      await keepFocus(from, free, row);
+    } else if (free()) selectLink(row);
   }
 
   function copied(row: BuddyRow) {
@@ -344,11 +349,14 @@
     input?.select();
   }
 
-  async function copyAgain(row: BuddyRow, url: string) {
+  async function copyAgain(row: BuddyRow, url: string, from: HTMLElement) {
+    const free = watchFocus(from);
     try {
       await navigator.clipboard.writeText(url);
       copied(row);
+      await keepFocus(from, free, row);
     } catch {
+      free();
       selectLink(row);
       toast.show({
         kind: 'error',
@@ -364,6 +372,7 @@
       confirmLabel: 'Withdraw',
     });
     if (!ok) return;
+    const free = watchFocus(from);
     busy = row.slug;
     try {
       await adminJson(adminApi('dives', number, 'sign-requests', row.slug), 'DELETE');
@@ -389,7 +398,7 @@
     } finally {
       busy = null;
     }
-    await keepFocus(from, row);
+    await keepFocus(from, free, row);
   }
 
   async function remove(row: BuddyRow, from: HTMLElement) {
@@ -400,6 +409,7 @@
       danger: true,
     });
     if (!ok) return;
+    const free = watchFocus(from);
     busy = row.slug;
     try {
       await adminJson(adminApi('dives', number, 'buddy-notes', row.slug), 'DELETE');
@@ -410,7 +420,7 @@
     } finally {
       busy = null;
     }
-    await keepFocus(from, row);
+    await keepFocus(from, free, row);
   }
 </script>
 
@@ -543,7 +553,7 @@
               <button
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
-                onclick={() => copyAgain(row, link.url)}
+                onclick={(e) => copyAgain(row, link.url, e.currentTarget)}
               >
                 Copy <span class="dl-visually-hidden">the sign link for {row.name}</span>
               </button>

@@ -66,13 +66,19 @@
     Site,
     Trip,
   } from '#lib/core/dive/types.js';
-  import { buddyRows, signRequestsMessage, type BuddyRow } from '#lib/core/dive/buddy-notes.js';
+  import {
+    buddyRows,
+    listNames,
+    signRequestsMessage,
+    type BuddyRow,
+  } from '#lib/core/dive/buddy-notes.js';
   import { readFlag, writeFlag } from '#lib/core/admin/remembered-flag.js';
   import type { NewDiveParams } from '#lib/core/dive/config.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { announce } from '#lib/core/ui/announce.js';
+  import { reveal, watchFocus } from '#lib/core/ui/focus.js';
   import type { ComboOption } from '#lib/core/ui/combobox.js';
   import Combobox from '#lib/components/ui/Combobox.svelte';
   import Dialog from '#lib/components/ui/Dialog.svelte';
@@ -338,12 +344,10 @@
       input?.focus();
       return false;
     }
+    const free = watchFocus(input.closest('.address'));
     setAddress(row.id, { error: '', busy: true });
-    const field = input.closest('.address');
     try {
       const person = await storeAddress(row, email);
-      const active = document.activeElement;
-      const hadFocus = !active || active === document.body || !!field?.contains(active);
       // The server derives the slug again, and requests are named by it.
       signRequests = signRequests.map((r) =>
         r.person === row.slug ? { ...r, person: person.slug } : r,
@@ -354,7 +358,8 @@
         kind: 'success',
         message: `E-mail address of ${row.name} saved${withDive ? '' : '; no mail was sent'}`,
       });
-      if (hadFocus && !withDive) await focusAfterAddress(row, place);
+      await tick();
+      if (free() && !withDive) focusAfterAddress(row, place);
       return true;
     } catch (err) {
       const refused = err instanceof AdminApiError;
@@ -364,13 +369,31 @@
           ? (err.fieldErrors.email ?? err.message)
           : 'No connection. The address is not saved; try again.',
       });
-      const active = document.activeElement;
-      if (!active || active === document.body || field?.contains(active)) {
-        await tick();
-        document.getElementById(inputId)?.focus();
-      }
+      await tick();
+      if (free()) document.getElementById(inputId)?.focus();
       return false;
     }
+  }
+
+  /** Wait for a buddy who is being added, so the dive is not saved without them. */
+  async function finishAddingPerson(): Promise<boolean> {
+    if (!personSave) return true;
+    error = '';
+    busy = true;
+    try {
+      const problem = await personSave;
+      if (!problem) return true;
+      error = `Dive not saved: ${problem}`;
+      announce(error, { assertive: true });
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** What was started beside the dive goes first: a new buddy, then the typed addresses. */
+  async function finishBuddies(): Promise<boolean> {
+    return (await finishAddingPerson()) && (await saveTypedAddresses());
   }
 
   /** Save every typed address before the dive; one that fails is shown and stops the save. */
@@ -386,8 +409,10 @@
         if (place === 'notes') notesOpen = true;
         await tick();
         const input = document.getElementById(addressId(place, row.id));
-        input?.scrollIntoView?.({ block: 'center' });
         input?.focus();
+        const field = input?.closest('.address');
+        // The save bar sticks to the bottom: a field in it is in sight, one in the panel may not be.
+        if (field && place === 'notes') reveal(field, formEl?.querySelector('.save-bar'));
         error = `Dive not saved: check the e-mail address for ${row.name}.`;
         announce(`Dive not saved. ${row.name}: ${addresses[row.id]?.error ?? ''}`, {
           assertive: true,
@@ -401,8 +426,7 @@
   }
 
   /** The field is gone: on to the buddy's Ask button, the next address, or the tick box. */
-  async function focusAfterAddress(row: BuddyRow, place: AddressPlace) {
-    await tick();
+  function focusAfterAddress(row: BuddyRow, place: AddressPlace) {
     if (place === 'ask') {
       const id = noEmail[0]?.id;
       const next =
@@ -726,28 +750,37 @@
   );
 
   let addingPerson = $state(false);
+  /** The person being added now: resolves to '' once on the dive, else to what went wrong. */
+  let personSave: Promise<string> | null = null;
 
-  async function addPerson(name: string, close: () => void) {
+  function addPerson(name: string, close: () => void) {
     const text = name.trim();
     if (!text || addingPerson) return;
-    const [first, ...rest] = text.split(/\s+/);
     addingPerson = true;
+    personSave = sendPerson(text, close).finally(() => {
+      addingPerson = false;
+      personSave = null;
+    });
+  }
+
+  async function sendPerson(text: string, close: () => void): Promise<string> {
+    const [first, ...rest] = text.split(/\s+/);
     try {
-      const person = await adminJson<PersonPrivate>(adminApi('people'), 'POST', {
-        first_name: first,
-        last_name: rest.join(' ') || null,
-      });
+      const person = await adminJson<PersonPrivate>(
+        adminApi('people'),
+        'POST',
+        { first_name: first, last_name: rest.join(' ') || null },
+        SAVE_TIMEOUT_MS,
+      );
       if (!people.some((p) => p.id === person.id)) people = [...people, person];
       if (!form.people_ids.includes(person.id)) form.people_ids = [...form.people_ids, person.id];
       close();
       announce(`${person.name} added`);
+      return '';
     } catch (err) {
-      toast.show({
-        kind: 'error',
-        message: err instanceof AdminApiError ? err.message : 'Could not add the person',
-      });
-    } finally {
-      addingPerson = false;
+      const reason = err instanceof AdminApiError ? err.message : '';
+      toast.show({ kind: 'error', message: reason || 'Could not add the person' });
+      return `${text} could not be added${reason ? ` (${reason})` : ''}. Add them again, or save without them.`;
     }
   }
 
@@ -803,12 +836,16 @@
     visibility: form.visibility_m,
   });
 
-  /** `#map` and `#story` in the address open their section; the browser does so only on a reload. */
+  /**
+   * `#map`, `#story` and `#buddy-notes` (in the mail about a signature) in the address open
+   * their section; the browser does so only on a reload.
+   */
   onMount(() => {
     // `location` still names the page before this one when the form is reached by a link.
     const section = (page.url.hash || location.hash).slice(1);
-    if (section !== 'map' && section !== 'story') return;
-    open[section] = true;
+    if (section === 'buddy-notes') notesOpen = true;
+    else if (section === 'map' || section === 'story') open[section] = true;
+    else return;
     void tick().then(() => document.getElementById(section)?.scrollIntoView?.({ block: 'start' }));
   });
 
@@ -887,7 +924,7 @@
     unplaced = [];
     failure = '';
     signedOut = false;
-    if (!(await saveTypedAddresses())) return false;
+    if (!(await finishBuddies())) return false;
     if (form.tanks.some(isBlankTank)) form.tanks = form.tanks.filter((t) => !isBlankTank(t));
     const missing = validateEssentials(form);
     if (Object.keys(missing).length) {
@@ -997,7 +1034,7 @@
   /** Save as a draft; a save that does not go through keeps the visibility it had. */
   async function saveAsDraft() {
     // Before the visibility changes: a draft has no address field by the Save button.
-    if (!(await saveTypedAddresses())) return;
+    if (!(await finishBuddies())) return;
     const before = form.visibility;
     form.visibility = 'draft';
     if (!(await persist())) form.visibility = before;
@@ -2226,23 +2263,25 @@
   {/snippet}
 
   {#if dive && buddyList.length}
-    <BuddyNotesPanel
-      number={dive.number}
-      rows={buddyList}
-      choices={form.buddy_notes}
-      draft={isDraft}
-      savedPeople={dive.people_ids}
-      bind:open={notesOpen}
-      onpublic={setNotePublic}
-      onrequests={(next) => {
-        signRequests = next;
-        // A reload after a save may still be on its way with the old requests: this one wins.
-        void refreshAll();
-      }}
-      ondeleted={forgetNote}
-    >
-      {#snippet address(row)}{@render addressField(row, 'notes')}{/snippet}
-    </BuddyNotesPanel>
+    <div id="buddy-notes">
+      <BuddyNotesPanel
+        number={dive.number}
+        rows={buddyList}
+        choices={form.buddy_notes}
+        draft={isDraft}
+        savedPeople={dive.people_ids}
+        bind:open={notesOpen}
+        onpublic={setNotePublic}
+        onrequests={(next) => {
+          signRequests = next;
+          // A reload after a save may still be on its way with the old requests: this one wins.
+          void refreshAll();
+        }}
+        ondeleted={forgetNote}
+      >
+        {#snippet address(row)}{@render addressField(row, 'notes')}{/snippet}
+      </BuddyNotesPanel>
+    </div>
   {/if}
 
   {#if attachments}
@@ -2350,12 +2389,7 @@
       </label>
       {#if askBuddies && noEmail.length}
         <span class="ask-hint" id="dl-dive-ask-hint">
-          No e-mail address for {#each noEmail as row, i (row.id)}{i
-              ? i === noEmail.length - 1
-                ? ' and '
-                : ', '
-              : ''}<a href={urls.admin.person(encodeURIComponent(row.id))}>{row.name}</a>{/each}, so
-          not asked.
+          No e-mail address for {listNames(noEmail.map((row) => row.name))}, so not asked.
         </span>
         <div class="ask-addresses">
           {#each noEmail as row (row.id)}
@@ -2725,6 +2759,13 @@
   }
   .address > :global(.dl-field) {
     flex: 1 1 14rem;
+  }
+  /* Above the input: what is under it can lie behind a phone's keyboard. */
+  .address :global(.dl-field-error) {
+    order: -1;
+  }
+  #buddy-notes {
+    scroll-margin-top: calc(var(--dl-admin-bar-h, 0px) + 8px);
   }
   .address-actions {
     display: flex;

@@ -116,7 +116,7 @@ def signed_mail(store: Store, dive: DiveRecord, note: BuddyNoteRecord) -> tuple[
     wrote = f"{name} wrote:\n\n{note.comment}\n\n" if note.comment else ""
     text = (
         f"{name} signed dive #{dive.number}{where} on {_long_date(dive)}.\n\n{wrote}"
-        f"{settings.SITE_URL.rstrip('/')}/admin/dives/{dive.number}\n\n"
+        f"{settings.SITE_URL.rstrip('/')}/admin/dives/{dive.number}#buddy-notes\n\n"
         f"-- \n{settings.SITE_NAME}\n"
     )
     return f"{name} signed dive #{dive.number}", text

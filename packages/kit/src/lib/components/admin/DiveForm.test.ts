@@ -7,8 +7,14 @@ vi.mock('$app/navigation', () => ({
   refreshAll: vi.fn(async () => {}),
 }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/dives/7') } }));
+vi.mock('#lib/core/ui/focus.js', async (actual) => {
+  const real = await actual<typeof import('#lib/core/ui/focus.js')>();
+  return { ...real, reveal: vi.fn(real.reveal) };
+});
 
 import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+import { page } from '$app/state';
+import { reveal } from '#lib/core/ui/focus.js';
 import { toast } from '#lib/components/stores/toast.svelte.js';
 import DiveForm from './DiveForm.svelte';
 import { writeFlag } from '#lib/core/admin/remembered-flag.js';
@@ -1223,6 +1229,48 @@ describe('DiveForm errors and site changes', () => {
   });
 });
 
+describe('DiveForm saving while a buddy is being added', () => {
+  const PEOPLE = 'POST /api/v1/admin/people';
+  const jan = { ...anna, id: 'jan', slug: 'jan', name: 'Jan', first_name: 'Jan' };
+
+  async function saveWhileAdding(save: string, answer: Response) {
+    const created = deferred<Response>();
+    const calls = fakeFetch({ [PEOPLE]: () => created.promise as unknown as Response });
+    const { target, app } = render({ dive: fakeDiveAdmin() });
+    footerButton(target, 'Buddies', 'Jan Peters', 'Add person').click();
+    flushSync();
+    button(target, save).click();
+    await settle();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([PEOPLE]);
+    created.resolve(answer);
+    await settle();
+    await settle();
+    return { calls, target, app };
+  }
+
+  it.each(['Save', 'Save as draft'])('waits with %s until the buddy is there', async (save) => {
+    const { calls, app } = await saveWhileAdding(save, new Response(JSON.stringify(jan)));
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'PUT']);
+    expect(calls[1].body!.people_ids).toEqual(['jan']);
+    unmount(app);
+  });
+
+  it('does not save, and says so by the Save button, when adding failed', async () => {
+    const { calls, target, app } = await saveWhileAdding(
+      'Save',
+      new Response('{"detail":"Person jan_peters already exists"}', { status: 409 }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(target.querySelector('.save-bar .error')!.textContent).toBe(
+      'Dive not saved: Jan Peters could not be added (Person jan_peters already exists). Add them again, or save without them.',
+    );
+    saveButton(target).click();
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'PUT']);
+    unmount(app);
+  });
+});
+
 describe('DiveForm asks buddies to sign', () => {
   const kim = {
     ...anna,
@@ -1323,7 +1371,7 @@ describe('DiveForm asks buddies to sign', () => {
     }
   });
 
-  it('names the buddies without an e-mail address, linking their person page', () => {
+  it('names the buddies without an e-mail address, with only the button to add one', () => {
     const { target, app } = render({
       dive: fakeDiveAdmin({ people_ids: ['kim_de_boer', 'robin'] }),
       people,
@@ -1333,7 +1381,8 @@ describe('DiveForm asks buddies to sign', () => {
     expect(hint.textContent?.replace(/\s+/g, ' ')).toBe(
       'No e-mail address for Robin, so not asked.',
     );
-    expect(hint.querySelector('a')!.getAttribute('href')).toBe('/admin/people/robin');
+    expect(target.querySelector('.save-bar a[href^="/admin/people"]')).toBeNull();
+    expect(button(target, 'Add address for Robin')).toBeDefined();
     expect(askBox(target)!.getAttribute('aria-describedby')).toBe('dl-dive-ask-hint');
     unmount(app);
   });
@@ -2068,6 +2117,64 @@ describe('DiveForm e-mail address of a buddy', () => {
     unmount(app);
   });
 
+  it('moves on to Ask on an iPhone, which leaves the focus on the page frame', async () => {
+    fakeFetch(routes);
+    const { target, app } = render({ dive: dive(), people: [robin] });
+    await settle();
+    type(input(panel(target)), 'robin@example.com');
+    target.tabIndex = -1;
+    target.focus();
+    button(panel(target), 'Save address for Robin').click();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(button(panel(target), 'Ask Robin to sign'));
+    unmount(app);
+  });
+
+  it('leaves the focus in the field the owner went on to', async () => {
+    fakeFetch(routes);
+    const { target, app } = render({ dive: dive(), people: [robin] });
+    await settle();
+    type(input(panel(target)), 'robin@example.com');
+    button(panel(target), 'Save address for Robin').click();
+    control(target, 'Title')!.focus();
+    await settle();
+    await settle();
+    expect(input(panel(target))).toBeNull();
+    expect(document.activeElement).toBe(control(target, 'Title'));
+    unmount(app);
+  });
+
+  it('brings a refused address in the panel in sight above the save bar', async () => {
+    fakeFetch(routes);
+    const { target, app } = render({ dive: dive(), people: [robin] });
+    await settle();
+    const field = input(panel(target));
+    type(field, 'robin at home');
+    vi.mocked(reveal).mockClear();
+    saveButton(target).click();
+    await settle();
+    expect(reveal).toHaveBeenCalledWith(field.closest('.address'), bar(target));
+    unmount(app);
+  });
+
+  it('opens the panel for the link in the mail about a signature', async () => {
+    const url = page.url;
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this.id);
+    };
+    Object.assign(page, { url: new URL('http://localhost/admin/dives/7#buddy-notes') });
+    localStorage.setItem('dl-disclosure:dive-form-buddy-notes', '0');
+    const { target, app } = render({ dive: dive(), people: [robin] });
+    await settle();
+    expect(panel(target).closest('details')!.open).toBe(true);
+    expect(scrolled).toEqual(['buddy-notes']);
+    Object.assign(page, { url });
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    unmount(app);
+  });
+
   it('moves on without scrolling after a save, and scrolls to an error', async () => {
     fakeFetch(routes);
     const { target, app } = render({ dive: dive(), people: [robin] });
@@ -2189,6 +2296,10 @@ describe('DiveForm sign link to pass on', () => {
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([LINK]);
     expect((await write.mock.calls[0][0][0].data['text/plain']).size).toBe(LINK_URL.length);
     expect(linkField(target)!.value).toBe(LINK_URL);
+    expect(reveal).toHaveBeenLastCalledWith(
+      linkField(target)!.closest('.link'),
+      target.querySelector('.save-bar'),
+    );
     expect(panel(target).textContent).toContain('Copied. Send it to Robin yourself.');
     expect(show).toHaveBeenCalledWith({
       kind: 'success',

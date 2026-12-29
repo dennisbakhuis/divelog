@@ -442,6 +442,54 @@ describe('BuddyNotesPanel asking', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body as string).people).toEqual(['alex', 'robin']);
   });
 
+  it.each([
+    ['Resend to Alex', 'Resend to Alex'],
+    ['Copy link for Alex', 'Copy link for Alex'],
+    ['Withdraw the request to Alex', 'Withdraw the request to Alex'],
+  ])('puts the focus on "%s" on an iPhone, which leaves it on the page frame', async (used, on) => {
+    vi.spyOn(confirmModule, 'confirmDialog').mockResolvedValue(true);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        answer({
+          sent: ['alex'],
+          skipped: [],
+          url: 'https://x/1',
+          expires_at: '',
+          sign_requests: [],
+        }),
+      ),
+    );
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    const { target } = mountPanel([asked('alex', 'Alex')]);
+    target.tabIndex = -1;
+    target.focus();
+    find(target, used)!.click();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(find(target, on));
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  it('leaves the focus where the owner went meanwhile', async () => {
+    let done: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (done = resolve))),
+    );
+    const { target } = mountPanel([asked('alex', 'Alex')]);
+    const field = document.body.appendChild(document.createElement('input'));
+    find(target, 'Resend to Alex')!.click();
+    field.focus();
+    done(answer({ sent: ['alex'], skipped: [], sign_requests: [] }));
+    await settle();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
   it('gives the focus back without scrolling the page', async () => {
     vi.stubGlobal(
       'fetch',

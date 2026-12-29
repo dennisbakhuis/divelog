@@ -518,7 +518,7 @@ async def test_the_owner_gets_a_mail_when_a_buddy_signs(
     assert subject == "Alex signed dive #1"
     assert "Alex signed dive #1 at Zeelandbrug on 1 January 2024." in text
     assert "Alex wrote:\n\nNice\n" in text
-    assert "http://localhost:5173/admin/dives/1" in text
+    assert "http://localhost:5173/admin/dives/1#buddy-notes\n" in text
     assert token not in text
     assert (await client.post(f"{SIGN}/{token}", json={"comment": "Again"})).status_code == 409
     assert len(mails) == 2

@@ -128,6 +128,12 @@ describe('phone styles', () => {
     );
   });
 
+  it('shows the error of an address above its input, clear of the keyboard', () => {
+    const form = read('components/admin/DiveForm.svelte');
+    expect(rule(form, '.address :global(.dl-field-error)')).toMatch(/order:\s*-1/);
+    expect(rule(form, '  #buddy-notes')).toMatch(/scroll-margin-top:.*--dl-admin-bar-h/);
+  });
+
   it('keeps checkbox labels in the admin pages in a row against the global column label rule', () => {
     const admin = rule(read('styles/divelog.css'), '.divelog .dl-admin-body label');
     expect(admin).toMatch(/flex-direction:\s*column/);
