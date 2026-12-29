@@ -1,4 +1,7 @@
+import asyncio
 import io
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -16,6 +19,19 @@ OFFSET_TIME_ORIGINAL = 36881
 VARIANT_WIDTHS = {"thumb": 480, "w800": 800, "w1600": 1600}
 SQUARE_VARIANTS = {"avatar": 256}
 ORIGINAL_MAX = 3200
+MAX_PIXELS = 50_000_000
+SHRINKABLE_MODES = ("RGB", "RGBA", "L", "CMYK")
+
+_photo_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="photo")
+
+
+class PhotoTooLarge(ValueError):
+    """A photo with more pixels than the server can hold in memory."""
+
+
+async def run_photo_job[T](job: Callable[[], T]) -> T:
+    """Run ``job`` off the event loop, one at a time: a decoded photo fills much of the memory."""
+    return await asyncio.get_running_loop().run_in_executor(_photo_worker, job)
 
 
 @dataclass
@@ -69,7 +85,29 @@ def _taken_at(image: Image.Image) -> datetime | None:
     return taken
 
 
-def process_image(data: bytes, *, square: bool = False) -> ProcessedImage:
+def _open_photo(data: bytes, max_decoded: int) -> Image.Image:
+    """Open a photo without decoding it, refusing one that is too large to decode.
+
+    A large JPEG is set to decode at a half, a quarter or an eighth of its size when that is
+    still at least ``ORIGINAL_MAX``; ``max_decoded`` counts the pixels that are left to decode.
+    """
+    try:
+        image: Image.Image = Image.open(io.BytesIO(data))
+    except Image.DecompressionBombError as exc:
+        raise PhotoTooLarge("The photo has too many pixels") from exc
+    pixels = image.width * image.height
+    factor = max(image.size) // ORIGINAL_MAX
+    if factor > 1:
+        image.draft(None, (image.width // factor, image.height // factor))
+    if pixels > MAX_PIXELS or image.width * image.height > max_decoded:
+        image.close()
+        raise PhotoTooLarge(f"The photo has too many pixels: {pixels / 1_000_000:.0f} megapixels")
+    return image
+
+
+def process_image(
+    data: bytes, *, square: bool = False, max_decoded: int = MAX_PIXELS
+) -> ProcessedImage:
     """Strip metadata, cap the original and render the WebP variants.
 
     EXIF orientation is applied before the metadata is dropped, and the date the
@@ -77,14 +115,23 @@ def process_image(data: bytes, *, square: bool = False) -> ProcessedImage:
     the public site. The colour profile stays with the original and every variant
     (a CMYK one is dropped with the conversion to RGB). ``square`` adds the
     centre-cropped avatar size.
+
+    Raises
+    ------
+    PhotoTooLarge
+        The photo has more than ``MAX_PIXELS`` pixels, or more than ``max_decoded`` would have
+        to be decoded.
     """
-    with Image.open(io.BytesIO(data)) as raw:
+    with _open_photo(data, max_decoded) as raw:
         taken_at = _taken_at(raw)
         icc = raw.info.get("icc_profile") if raw.mode != "CMYK" else None
+        if raw.mode in SHRINKABLE_MODES and max(raw.size) > ORIGINAL_MAX:
+            raw.thumbnail((ORIGINAL_MAX, ORIGINAL_MAX), Image.Resampling.LANCZOS)
         image = ImageOps.exif_transpose(raw) or raw
         image.load()
         has_alpha = image.mode in ("RGBA", "LA", "P")
         image = image.convert("RGBA" if has_alpha else "RGB")
+        image.info = {}
 
     if max(image.size) > ORIGINAL_MAX:
         image.thumbnail((ORIGINAL_MAX, ORIGINAL_MAX), Image.Resampling.LANCZOS)

@@ -24,6 +24,19 @@ unless a section says otherwise.
 - "E-mail buddies to sign" is remembered for new dives only; on an existing dive it starts off, so
   correcting an old dive mails nobody.
 - The sign box leads to the map of the dive, and the map leads back to the box.
+- Server: nothing in a stored file can run in the browser. Images, videos and PDFs open as before;
+  any other file under `/media`, and among the reference maps, is a download.
+- Server: the photos of a private or draft dive are served to the owner only, and to a buddy
+  through the page of a sign link for as long as it works. The avatar of a hidden person is the
+  owner's too, and so is a file under `media/` in the log repository that no public record names
+  or that `media/manifest.json` marks `"public": false`.
+- Server: the tile index and the tiles leave out an area with a site that became `region_only`
+  after they were built, until `divelog tiles` has run again.
+- Server: with an S3 bucket, files and byte ranges are passed on in small parts, not read whole.
+- Server: photos are processed one at a time, with much less memory for a large JPEG. A photo of
+  more than 50 megapixels is refused. The comment in a JPEG is removed with the other metadata.
+- Server: a commons photo that was replaced no longer shows in its old sizes, and a commons record
+  cannot change who sees a file of the log or have it deleted.
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 

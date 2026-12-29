@@ -66,14 +66,20 @@ from divelog_server.schemas.sitemap import SiteMap
 from divelog_server.services import admin_views, cloud_import, computer_import, signing
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
-from divelog_server.services.images import IMAGE_MIMES, image_format, process_image
+from divelog_server.services.images import (
+    IMAGE_MIMES,
+    PhotoTooLarge,
+    image_format,
+    process_image,
+    run_photo_job,
+)
 from divelog_server.services.markdown import render
 from divelog_server.services.overpass import OverpassClient, OverpassError, get_overpass_client
 from divelog_server.services.storage import (
     COMMONS_PREFIX,
     Storage,
+    file_headers,
     get_storage,
-    guess_content_type,
     media_url,
     variant_key,
 )
@@ -582,9 +588,9 @@ async def admin_delete_attachment(media_id: str, store: StoreDep) -> None:
     if isinstance(record, PersonRecord) and record.avatar == media.id:
         record.avatar = None
     record.media.remove(media)
-    if not store.media_referrers(media.key) or len(store.media_referrers(media.key)) == 1:
-        await _delete_files(get_storage(), media)
     await _save_owner(store, owner, record, f"Remove attachment from {owner[0]} {owner[1]}")
+    if not store.media_referrers(media.key):
+        await _delete_files(get_storage(), media)
 
 
 MediaOwner = DiveRecord | SiteRecord | PersonRecord | GearItemRecord
@@ -661,7 +667,9 @@ async def _store_upload(
 
     if is_image:
         try:
-            processed = await asyncio.to_thread(process_image, data, square=kind == "avatar")
+            processed = await run_photo_job(lambda: process_image(data, square=kind == "avatar"))
+        except PhotoTooLarge as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Could not read image") from exc
         ext = "png" if processed.original_mime == "image/png" else "jpg"
@@ -1392,9 +1400,8 @@ async def admin_reference_file(path: str, store: StoreDep) -> Response:
     file = store.reference_file(path)
     if file is None:
         raise HTTPException(status_code=404)
-    return FileResponse(
-        file, media_type=guess_content_type(path), headers={"Cache-Control": "private, no-store"}
-    )
+    headers = file_headers(path, "private, no-store")
+    return FileResponse(file, media_type=headers.pop("Content-Type"), headers=headers)
 
 
 # ── Repository ──────────────────────────────────────────────────────────────
