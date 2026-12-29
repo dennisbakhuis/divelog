@@ -263,6 +263,8 @@ site's `origin` (`log`, `commons` or `fork`); the kit shows what follows from it
   are listed.
 - **Imports.** The Subsurface import report lists every imported site with the site it
   matched (by Subsurface id, name, alias or distance, in metres) or created, and its origin.
+  A created site shows its region only and keeps the file's notes private, until the owner sets
+  its position to exact in the site editor.
 
 `@divelog/kit/testing` has sample records for these: `fakeSite`, `commonsSite`, `atlasSite`,
 `stalePinSite`, `forkSite`, `fakeMap`, `staleAnnotation`, `fakeRepoStatus`, `fakeCommonsHits`

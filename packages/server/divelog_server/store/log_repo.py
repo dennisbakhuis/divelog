@@ -195,7 +195,15 @@ class LogRepo:
         return None
 
     def save_profile(self, name: str, payload: dict[str, Any]) -> str:
-        """Write a profile file and return the repository-relative path."""
+        """Write a profile file and return the repository-relative path.
+
+        Raises
+        ------
+        ValueError
+            ``name`` is not a plain file name.
+        """
+        if Path(name).name != name:
+            raise ValueError(f"not a profile file name: {name!r}")
         relative = f"profiles/{name}"
         write_json(self.root / relative, payload)
         return relative

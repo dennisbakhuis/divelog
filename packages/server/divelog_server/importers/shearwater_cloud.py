@@ -6,6 +6,10 @@ are accepted. The database is opened in memory, only read, and each ``sw-pnf`` b
 parsed with ``shearwater_pnf``. Logs the computer split at a surface break (same serial and
 dive number) are merged into one dive. Each log's ``DiveId`` becomes one of the dive's
 ``source_ids``.
+
+The bounds keep a crafted database within a small host's memory and lie far above real exports:
+a log is some kilobytes, and a million samples (about 200 MB parsed) is some 2,700 hour-long
+dives at the computer's ten-second interval.
 """
 
 import io
@@ -18,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import IO
 
-from divelog_server.importers.shearwater import ShearwaterDive
+from divelog_server.importers.shearwater import SERIAL_TEXT, ShearwaterDive
 from divelog_server.importers.shearwater_pnf import merge_parts, parse_pnf, unwrap
 
 ZIP_MAGIC = b"PK\x03\x04"
@@ -26,14 +30,14 @@ SQLITE_MAGIC = b"SQLite format 3\x00"
 MAX_MEMBERS = 20
 MAX_MEMBER_BYTES = 100 * 1024 * 1024
 CHUNK_BYTES = 1024 * 1024
+MAX_VALUE_BYTES = 8 * 1024 * 1024
+MAX_LOGS = 20_000
+MAX_TOTAL_BLOB_BYTES = 64 * 1024 * 1024
+MAX_TOTAL_SAMPLES = 1_000_000
 TABLES = ("log_data", "dive_details")
 PNF_FORMAT = "sw-pnf"
-LOGS_QUERY = """
-    SELECT l.log_id, l.file_name, l.data_bytes_1, d.SerialNumber, d.DiveDate
-    FROM log_data AS l LEFT JOIN dive_details AS d ON d.DiveId = l.log_id
-    WHERE l.format = ?
-    ORDER BY l.log_id
-"""
+LOGS_QUERY = "SELECT log_id, file_name, data_bytes_1 FROM log_data WHERE format = ?"
+DETAILS_QUERY = "SELECT DiveId, SerialNumber, DiveDate FROM dive_details"
 FILE_NAME = re.compile(r"^(?P<model>[^\[]*)\[(?P<serial>[0-9A-Fa-f]+)\]#(?P<number>\d+)")
 
 
@@ -103,8 +107,12 @@ class CloudExport:
             that cannot be parsed makes its dive an error entry instead of failing the export.
         """
         groups: dict[tuple[str, int | str], _Group] = {}
+        samples = 0
         for index, log in enumerate(self.logs):
             dive, error = _parse(log)
+            samples += len(dive.t_s) if dive else 0
+            if samples > MAX_TOTAL_SAMPLES:
+                raise ValueError("too many samples in the export; export fewer dives at a time")
             named = FILE_NAME.match(log.file_name)
             if dive is not None:
                 key: tuple[str, int | str] = (dive.serial, dive.number)
@@ -235,9 +243,14 @@ def _too_large(size: int) -> str:
 
 
 def _read_logs(data: bytes) -> list[CloudLog] | None:
-    """The ``sw-pnf`` logs of a database image, or None when it lacks the Cloud tables."""
+    """The ``sw-pnf`` logs of a database image, or None when it lacks the Cloud tables.
+
+    Rows are read one at a time and counted, and each log gets the first ``dive_details`` row
+    with its id, so a repeated id never repeats a log.
+    """
     connection = sqlite3.connect(":memory:")
     try:
+        connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
         connection.deserialize(data)
         connection.execute("PRAGMA trusted_schema=OFF")
         connection.execute("PRAGMA query_only=ON")
@@ -247,21 +260,34 @@ def _read_logs(data: bytes) -> list[CloudLog] | None:
         }
         if not set(TABLES) <= tables:
             return None
-        rows = connection.execute(LOGS_QUERY, (PNF_FORMAT,)).fetchall()
+        rows: list[tuple[str, str, bytes | None]] = []
+        total = 0
+        for log_id, file_name, blob in connection.execute(LOGS_QUERY, (PNF_FORMAT,)):
+            body = bytes(blob) if isinstance(blob, bytes) else None
+            total += len(body or b"")
+            if len(rows) >= MAX_LOGS or total > MAX_TOTAL_BLOB_BYTES:
+                raise ValueError("too many dive logs in the database")
+            rows.append((str(log_id or "").strip(), str(file_name or "")[:255], body))
+        wanted = {log_id for log_id, _, _ in rows}
+        details: dict[str, tuple[str, datetime | None]] = {}
+        for dive_id, serial, logged_at in connection.execute(DETAILS_QUERY):
+            key = str(dive_id or "").strip()
+            if key in wanted and key not in details:
+                details[key] = (_serial(serial), _logged_at(logged_at))
     except sqlite3.Error as exc:
         raise ValueError(f"unreadable database: {exc}") from exc
     finally:
         connection.close()
     return [
-        CloudLog(
-            log_id=str(log_id or "").strip(),
-            file_name=str(file_name or ""),
-            blob=bytes(blob) if isinstance(blob, bytes | bytearray | memoryview) else None,
-            serial=str(serial or "").strip().upper(),
-            logged_at=_logged_at(logged_at),
-        )
-        for log_id, file_name, blob, serial, logged_at in rows
+        CloudLog(log_id, file_name, blob, *details.get(log_id, ("", None)))
+        for log_id, file_name, blob in sorted(rows, key=lambda row: row[0])
     ]
+
+
+def _serial(value: object) -> str:
+    """``dive_details.SerialNumber`` upper-cased; empty unless it is letters and digits only."""
+    serial = str(value or "").strip().upper()
+    return serial if SERIAL_TEXT.fullmatch(serial) else ""
 
 
 def _logged_at(value: object) -> datetime | None:
