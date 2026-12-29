@@ -22,7 +22,7 @@ instance layers under its own log.
 
 | Package | What | Where |
 | --- | --- | --- |
-| `packages/server` | `divelog_server`: API, store, importers, CLI (`divelog`), container image | Python 3.13, uv |
+| `packages/server` | `divelog_server`: API, store, importers, CLI (`divelog`), container image | Python 3.14, uv |
 | `packages/kit` | `@divelog/kit`: pages, components, server helpers, styles | Svelte 5, SvelteKit 3 |
 | `apps/reference` | Minimal SvelteKit app mounting the kit; dev playground and standalone image | |
 | `schema/v1` | JSON Schema of the data formats, exported from the server models | |

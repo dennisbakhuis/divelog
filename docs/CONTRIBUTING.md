@@ -7,7 +7,7 @@ Thanks for helping. This repository holds the module code: the Python server
 
 ## Setup
 
-- Python 3.13 and [uv](https://docs.astral.sh/uv/); Node 26 (`.nvmrc`; 26.9 or newer) and pnpm 10.
+- Python 3.14 (3.13 works too) and [uv](https://docs.astral.sh/uv/); Node 26 (`.nvmrc`; 26.9 or newer) and pnpm 12.
 - `uv sync` at the repository root installs the server and its dev tools into `.venv`.
 - `pnpm install` at the root installs the kit and the reference app.
 

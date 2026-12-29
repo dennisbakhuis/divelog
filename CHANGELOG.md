@@ -5,6 +5,8 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Server: the image runs on Python 3.14; 3.13 still works. Dependencies are upgraded, and `uv lock`
+  leaves out versions that are less than a day old, as pnpm 12 does.
 - Kit: photo fields ask for JPEG, PNG or WebP, so an iPhone sends a JPEG instead of a HEIC.
 - Server: a map seed from OpenStreetMap ends after 30 seconds at the latest and refuses a reply
   over 16 MB or 250,000 points with a request for a smaller radius. Turning the reply into a map
