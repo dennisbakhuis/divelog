@@ -1,0 +1,20 @@
+import { expect, it } from 'vitest';
+import { normalizeSiteMap } from '../dive/sitemap.js';
+import { openingBox } from './opening.js';
+
+const nodes = Array.from({ length: 50 }, (_, i) => ({ id: `n${i}`, x: i * 10, y: 0 }));
+const edges = nodes.slice(1).map((n, i) => ({ from: `n${i}`, to: n.id }));
+const cave = normalizeSiteMap({ nodes, edges });
+
+it('opens a long cave at the station, with its neighbours a finger apart', () => {
+  const box = openingBox(cave, 'n0', 360, 600)!;
+  expect(box.maxX - box.minX).toBeCloseTo(100);
+  expect(box.minX).toBeLessThan(0);
+  expect(box.maxX).toBeGreaterThan(60);
+});
+
+it('shows all of a map that fits, has no lines, or not that station', () => {
+  expect(openingBox(cave, 'n0', 5000, 5000)).toBeNull();
+  expect(openingBox({ ...cave, edges: [] }, 'n0', 360, 600)).toBeNull();
+  expect(openingBox(cave, null, 360, 600)).toBeNull();
+});

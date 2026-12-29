@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import MapGlyph from './MapGlyph.svelte';
   import { objectLabel } from '#lib/core/dive/objects.js';
+  import EditLayer from '#lib/components/map/frame/EditLayer.svelte';
+  import Loupe from '#lib/components/map/frame/Loupe.svelte';
+  import { createActing } from '#lib/components/map/frame/acting.svelte.js';
+  import type { Act, EmptyDrag, Extra, Hit, Layer } from '#lib/core/map/act.js';
+  import type { TextBox } from '#lib/core/map/hit.js';
   import {
     depthLabel,
     edgeEndpoints,
@@ -86,8 +91,8 @@
   let {
     map,
     title = 'Site map',
-    selection = null,
-    editable = false,
+    selection: given = null,
+    editable: drawn = false,
     draft = [],
     route = null,
     legs = [],
@@ -119,10 +124,17 @@
     onLongPress,
     fill = false,
     zoomControls = true,
+    onact,
+    extras = [],
+    empty = 'pan',
+    join = false,
+    layers,
+    label,
   }: {
     map: SiteMap;
     title?: string;
-    selection?: Selection;
+    /** With `onact` a list of what is selected; the old editors give one thing. */
+    selection?: Selection | Hit[];
     editable?: boolean;
     draft?: MapPoint[];
     /** Resolved image URL for `map.underlay.ref`; shown only while editing. */
@@ -174,7 +186,42 @@
     fill?: boolean;
     /** Show the zoom buttons; off when the page offers its own. */
     zoomControls?: boolean;
+    /**
+     * Everything the pointer does, in map metres, called from within the event, so a field that is
+     * focused then opens the keyboard. With it the drawing is one tab stop, moves by wheel and
+     * trackpad, never scrolls the page, and shows no buttons of its own; the `on…` callbacks,
+     * `draft` and `alignUnderlay` are for editors without it.
+     */
+    onact?: (act: Act) => boolean | void;
+    /** Things only the editor has. They are tapped and dragged; `layers` draws their lines. */
+    extras?: Extra[];
+    /** What a drag on nothing does. */
+    empty?: EmptyDrag;
+    /** A placing tool: only stations and lines close by take a tap, texts and areas let it pass. */
+    join?: boolean;
+    /** Drawn twice, under the stations and over them, in map metres. */
+    layers?: Snippet<[Layer]>;
+    /** A thing in words, for the tag beside the mouse and read aloud when it is selected. */
+    label?: (thing: Hit) => string;
   } = $props();
+
+  const editable = $derived(drawn || !!onact);
+  const picked = $derived(Array.isArray(given) ? given : []);
+  const selection = $derived(Array.isArray(given) ? onlyOne(given) : given);
+  /** Only the old editors make every mark a button; with `onact` the drawing is one stop. */
+  const stops = $derived(editable && !onact);
+
+  /** One selected thing, as the drawing marks it. Several are marked by the edit layer. */
+  function onlyOne(hits: Hit[]): Selection {
+    const [hit] = hits;
+    if (hits.length !== 1) return null;
+    if (hit.on === 'node') return { node: hit.id };
+    if (hit.on === 'pin') return { pin: hit.id };
+    if (hit.on === 'edge') return { edge: hit };
+    const shape = hit.on === 'point' || hit.on === 'mid' ? hit.of : hit.on;
+    if (!('id' in hit)) return null;
+    return shape === 'line' ? { line: hit.id } : shape === 'area' ? { area: hit.id } : null;
+  }
 
   // An empty set (a free-drawn track, or a dive without legs) dims nothing.
   const routed = $derived(!!route && route.size > 0);
@@ -428,10 +475,12 @@
     return { x: box.minX + width / 2, y: box.minY + height / 2 };
   }
 
-  export function zoomIn(factor = 1.5) {
+  export function zoomIn(by?: number) {
+    const factor = typeof by === 'number' ? by : 1.5;
     setView(zoomAt(view, centre(), factor, leastZoom));
   }
-  export function zoomOut(factor = 1.5) {
+  export function zoomOut(by?: number) {
+    const factor = typeof by === 'number' ? by : 1.5;
     setView(zoomAt(view, centre(), 1 / factor, leastZoom));
   }
   export function rotate(degrees: number) {
@@ -440,6 +489,30 @@
   export function resetView() {
     if (steady && clientWidth > 0 && clientHeight > 0) hold();
     user = IDENTITY;
+  }
+
+  /** The whole map. */
+  export function fit() {
+    resetView();
+  }
+  /** Turn the view, clockwise, around the selected station or the middle. */
+  export function turnBy(degrees: number) {
+    rotate(degrees);
+  }
+  /** Look `dx` pixels further to the right and `dy` further down: the drawing goes the other way. */
+  export function panBy(dx: number, dy: number) {
+    setView(pan(view, -dx * hk, -dy * hk));
+  }
+  /** The next station, object or mark that way on the screen, for the command `go`; brought in view. */
+  export function nextThing(dx: number, dy: number): Hit | null {
+    const hit = acting.next({ dx, dy });
+    const at = hit && acting.place(hit);
+    if (at) show(at);
+    return hit;
+  }
+  /** Let go of a drag, stroke or box that is going on, for Escape; false when there was none. */
+  export function cancelDrag(): boolean {
+    return acting.cancel();
   }
 
   /** Pan just far enough that a place of the map is clear of the edges. */
@@ -471,14 +544,14 @@
   /** Bring a place of the map to the middle, with `span` metres across. */
   export function focusOn(at: MapPoint, span: number) {
     const half = span / 2;
-    setView(
-      fitView(box, {
-        minX: at.x - half,
-        minY: at.y - half,
-        maxX: at.x + half,
-        maxY: at.y + half,
-      }),
-    );
+    const next = fitView(box, {
+      minX: at.x - half,
+      minY: at.y - half,
+      maxX: at.x + half,
+      maxY: at.y + half,
+    });
+    // The view stays turned as the diver turned it.
+    setView(onact ? rotateAt(next, applyView(next, at), rotation) : next);
   }
 
   $effect(() => {
@@ -704,7 +777,7 @@
   type GestureLike = Event & { scale: number; rotation: number; clientX: number; clientY: number };
   $effect(() => {
     const el = svg;
-    if (!el) return;
+    if (!el || onact) return;
     let last = { scale: 1, rotation: 0 };
     const start = (e: Event) => {
       e.preventDefault();
@@ -1442,7 +1515,7 @@
       const id = `n:${node.id}`;
       obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
       // What is being edited is always readable, however crowded the map is.
-      const chosen = editable && selection?.node === node.id;
+      const chosen = stops && selection?.node === node.id;
       const off = chosen ? -10 : routed && !nodeOnRoute(node.id) ? 0.5 : 0;
       const depth = depthLabel(node.depth);
       if (node.label) {
@@ -1631,6 +1704,115 @@
     const y = box.y + (box.h - size * LEADING) / 2 + size * 0.95;
     return { x: (x - at.x) * k, y: (y - at.y) * k, anchor };
   }
+
+  /** The texts as they stand on the screen, so a tap on one edits it. */
+  const texts = $derived.by((): TextBox[] => {
+    if (!onact) return [];
+    const back = invert({ ...view, e: 0, f: 0 });
+    const boxes: TextBox[] = [];
+    const add = (key: string, of: Hit, part: TextBox['part'], size = 0, text = '', turn = 0) => {
+      const { x, y, w, h } = layout.get(key)?.box ?? { x: 0, y: 0, w: 0, h: 0 };
+      if (!w) return;
+      const middle = applyView(back, { x: (x + w / 2) * hk, y: (y + h / 2) * hk });
+      const own = text ? { w: textWidth(text, size), h: size * LEADING } : { w, h };
+      boxes.push({ of, part, ...middle, ...own, angle: turn });
+    };
+    for (const { id, label: name } of map.nodes) {
+      add(`n:${id}`, { on: 'node', id }, name ? 'name' : 'depth');
+      add(`d:${id}`, { on: 'node', id }, 'depth');
+    }
+    for (const { id } of pins) add(`p:${id}`, { on: 'pin', id }, 'name');
+    for (const { id, label: name } of areas)
+      add(`a:${id}`, { on: 'area', id }, name ? 'name' : 'depth');
+    for (const line of lines) {
+      const angle = upright(lineLabelAt(line).angle) + rotation;
+      const size = line.label ? NAME - 1 : SOUNDING;
+      const part = line.label ? 'name' : 'depth';
+      add(`l:${line.id}`, { on: 'line', id: line.id }, part, size, lineText(line), angle);
+    }
+    for (const edge of map.edges) {
+      const key = `e:${edge.from}|${edge.to}`;
+      const mid = layout.has(key) ? midpoint(edge) : null;
+      if (!mid) continue;
+      const of: Hit = { on: 'edge', from: edge.from, to: edge.to, at: 0.5 };
+      add(key, of, 'length', SOUNDING, distanceText(edge), upright(mid.angle) + rotation);
+    }
+    return boxes;
+  });
+
+  const acting = createActing({
+    get map() {
+      return map;
+    },
+    get areas() {
+      return areas;
+    },
+    get pins() {
+      return pins;
+    },
+    get extras() {
+      return extras;
+    },
+    get texts() {
+      return texts;
+    },
+    get selection() {
+      return picked;
+    },
+    get empty() {
+      return empty;
+    },
+    get join() {
+      return join;
+    },
+    get coarse() {
+      return coarse;
+    },
+    get onact() {
+      return onact;
+    },
+    get label() {
+      return label;
+    },
+    get k() {
+      return k;
+    },
+    get turn() {
+      return rotation;
+    },
+    get view() {
+      return view;
+    },
+    get visible() {
+      return visible;
+    },
+    get box() {
+      return box;
+    },
+    get unit() {
+      return hk;
+    },
+    get band() {
+      return clientWidth > 0 && clientHeight > 0 ? letterbox : { x: 0, y: 0 };
+    },
+    get leastZoom() {
+      return leastZoom;
+    },
+    setView,
+  });
+  const acts = $derived(!!onact);
+  $effect(() => {
+    if (acts && svg) return untrack(() => acting.listen(svg!));
+  });
+  const layer = $derived({ at: (p: MapPoint) => p, k, turn: rotation });
+  /** A selected station whose own texts found no room still says what it is. */
+  const untold = $derived.by(() => {
+    const [hit] = picked;
+    if (picked.length !== 1 || hit.on !== 'node' || layout.has(`n:${hit.id}`)) return null;
+    const node = map.nodes.find((n) => n.id === hit.id);
+    const text = node && [node.label, depthLabel(node.depth)].filter(Boolean).join(' ');
+    return text ? { ...node, text } : null;
+  });
 </script>
 
 <!-- In the full-screen editors under the stations, so it does not cross out their names. -->
@@ -1685,21 +1867,22 @@
     bind:this={svg}
     bind:clientWidth
     bind:clientHeight
-    class={['sitemap', { editable, aligning: editable && alignUnderlay, active, routed }]}
+    class={['sitemap', { editable, acts, aligning: stops && alignUnderlay, active, routed }]}
+    style:cursor={acts ? acting.cursor : undefined}
     viewBox="{box.minX} {box.minY} {width} {height}"
     role={editable ? 'application' : 'img'}
-    aria-label={title}
+    aria-label={acts ? `${title}. Option and an arrow go from thing to thing` : title}
     tabindex="0"
-    onclick={canvasClick}
-    onclickcapture={clickWhereTouched}
-    ondblclick={viewDoubleClick}
-    onwheel={onWheel}
-    onpointerdowncapture={pressStart}
-    onpointerdown={viewDown}
-    onpointermove={viewMove}
-    onpointerup={viewUp}
-    onpointercancel={viewUp}
-    onkeydown={viewKey}
+    onclick={acts ? undefined : canvasClick}
+    onclickcapture={acts ? undefined : clickWhereTouched}
+    ondblclick={acts ? undefined : viewDoubleClick}
+    onwheel={acts ? undefined : onWheel}
+    onpointerdowncapture={acts ? undefined : pressStart}
+    onpointerdown={acts ? undefined : viewDown}
+    onpointermove={acts ? undefined : viewMove}
+    onpointerup={acts ? undefined : viewUp}
+    onpointercancel={acts ? undefined : viewUp}
+    onkeydown={acts ? undefined : viewKey}
     onblur={() => (active = false)}
     onfocus={() => (active = true)}
   >
@@ -1717,7 +1900,12 @@
         <path d="M0 0 L10 5 L0 10 Z" class="arrow" />
       </marker>
     </defs>
-    <g class="view" bind:this={content} transform={toSvgTransform(view)}>
+    <g
+      class="view"
+      bind:this={content}
+      transform={toSvgTransform(view)}
+      aria-hidden={acts ? 'true' : undefined}
+    >
       {#if locator && editable}
         <g class="underlay locator" opacity={locator.opacity}>
           <image
@@ -1765,8 +1953,8 @@
                   .filter(Boolean)
                   .join(', ')
               : undefined}
-            role={editable ? 'button' : undefined}
-            tabindex={editable ? 0 : undefined}
+            role={stops ? 'button' : undefined}
+            tabindex={stops ? 0 : undefined}
             onclick={(e) => {
               if (!editable || !onAreaClick) return;
               e.stopPropagation();
@@ -1820,8 +2008,8 @@
             aria-label={editable
               ? [line.label || line.kind, depthLabel(line.depth)].filter(Boolean).join(', ')
               : undefined}
-            role={editable ? 'button' : undefined}
-            tabindex={editable ? 0 : undefined}
+            role={stops ? 'button' : undefined}
+            tabindex={stops ? 0 : undefined}
             onclick={(e) => {
               if (!editable || !onLineClick) return;
               e.stopPropagation();
@@ -1872,7 +2060,7 @@
       </g>
 
       <!-- Beside the shape, not in it: a button cannot hold other buttons. -->
-      {#if editable && chosenShape}
+      {#if stops && chosenShape}
         {const { kind, shape } = $derived(chosenShape)}
         <g class="vertices">
           {#each shape.points as p, i (i)}
@@ -1910,8 +2098,8 @@
               aria-label={editable
                 ? `line from ${edge.from} to ${edge.to}, ${distanceText(edge)}`
                 : undefined}
-              role={editable ? 'button' : undefined}
-              tabindex={editable ? 0 : undefined}
+              role={stops ? 'button' : undefined}
+              tabindex={stops ? 0 : undefined}
               onclick={(e) => {
                 if (!editable || !onEdgeClick) return;
                 e.stopPropagation();
@@ -1970,6 +2158,7 @@
       </g>
 
       {#if steady}{@render ways()}{/if}
+      {#if acts}{@render layers?.({ place: 'under', ...layer })}{/if}
 
       <g class="nodes">
         {#each map.nodes as node (node.id)}
@@ -1987,8 +2176,8 @@
             data-hit="node"
             data-id={node.id}
             transform="translate({node.x} {node.y})"
-            role={editable ? 'button' : 'img'}
-            tabindex={editable ? 0 : undefined}
+            role={stops ? 'button' : 'img'}
+            tabindex={stops ? 0 : undefined}
             aria-roledescription={node.label ? (kindOf(node) ?? undefined) : undefined}
             aria-label={[node.label || (kindOf(node) ?? node.type), depthLabel(node.depth)]
               .filter(Boolean)
@@ -2008,7 +2197,7 @@
               class="hit"
               r={Math.max((coarse ? REACH : 14) * k, isObject(node) ? (node.size ?? 0) / 4 : 0)}
             />
-            {#if editable && selection?.node === node.id}
+            {#if stops && selection?.node === node.id}
               <circle class="chosen-ring" r={12 * k} />
             {/if}
             {#if turn === node.id}
@@ -2077,8 +2266,8 @@
           <g
             class={['pin', { selected: selection?.pin === pin.id }]}
             transform="translate({pin.x} {pin.y})"
-            role={editable ? 'button' : 'img'}
-            tabindex={editable ? 0 : undefined}
+            role={stops ? 'button' : 'img'}
+            tabindex={stops ? 0 : undefined}
             aria-label={pin.note ? `${i + 1} ${pin.note}` : `Note ${i + 1}`}
             data-id={pin.id}
             onpointerdown={(e) => pinDown(e, pin)}
@@ -2132,7 +2321,36 @@
         {/each}
       </g>
 
-      {#if alignUnderlay && underlay && underlaySize}
+      {#if acts}
+        {@render layers?.({ place: 'over', ...layer })}
+        <EditLayer
+          {map}
+          {pins}
+          {extras}
+          selection={picked}
+          {texts}
+          handles={acting.handles}
+          light={acting.light}
+          busy={acting.busy}
+          {k}
+          turn={rotation}
+          {coarse}
+        />
+        {#if untold}
+          <text
+            class="label"
+            x={untold.x + 19 * k}
+            y={untold.y}
+            font-size={NAME * k}
+            dominant-baseline="central"
+            transform="rotate({-rotation} {untold.x} {untold.y})"
+          >
+            {untold.text}
+          </text>
+        {/if}
+      {/if}
+
+      {#if alignUnderlay && !acts && underlay && underlaySize}
         {const c = $derived(underlayCentre(underlay, underlaySize))}
         {const top = $derived(underlayPoint(underlay, { x: underlaySize.w / 2, y: 0 }))}
         {const len = $derived(Math.hypot(top.x - c.x, top.y - c.y) || 1)}
@@ -2194,73 +2412,98 @@
       </text>
     {/if}
   </svg>
-  <div class="view-controls" role="group" aria-label="Map view" bind:this={controls}>
-    {#if zoomControls}
-      <button type="button" onclick={() => zoomIn()} title="Zoom in (+)" aria-label="Zoom in">
-        {@render icon('M8 3v10M3 8h10')}
-      </button>
-      <button type="button" onclick={() => zoomOut()} title="Zoom out (−)" aria-label="Zoom out">
-        {@render icon('M3 8h10')}
-      </button>
+  {#if acts}
+    <div class="spoken" aria-live="polite">{acting.spoken}</div>
+    {#if acting.tag}
+      <div
+        class="tag"
+        aria-hidden="true"
+        style:left="{acting.tag.x}px"
+        style:top="{acting.tag.y}px"
+        style:translate="{acting.tag.x > clientWidth / 2 ? 'calc(-100% - 12px)' : '14px'}
+        {acting.tag.y > clientHeight / 2 ? 'calc(-100% - 10px)' : '16px'}"
+      >
+        {acting.tag.text}
+      </div>
     {/if}
-    <button
-      type="button"
-      class="turn"
-      onclick={() => rotate(-15)}
-      title="Rotate left ([)"
-      aria-label="Rotate left"
-    >
-      {@render icon('M4.5 4.5A5 5 0 1 1 3 8M4.5 1.5v3h3')}
-    </button>
-    <button
-      type="button"
-      class="turn"
-      onclick={() => rotate(15)}
-      title="Rotate right (])"
-      aria-label="Rotate right"
-    >
-      {@render icon('M11.5 4.5A5 5 0 1 0 13 8M11.5 1.5v3h-3')}
-    </button>
-    {#if map.to_scale}
+    {#if acting.busy.type === 'drag' && acting.busy.pointer === 'touch'}
+      <Loupe
+        scene={acting.scene}
+        at={acting.busy.to}
+        {k}
+        turn={rotation}
+        side={acting.busy.finger.x > clientWidth / 2 ? 'left' : 'right'}
+      />
+    {/if}
+  {:else}
+    <div class="view-controls" role="group" aria-label="Map view" bind:this={controls}>
+      {#if zoomControls}
+        <button type="button" onclick={() => zoomIn()} title="Zoom in (+)" aria-label="Zoom in">
+          {@render icon('M8 3v10M3 8h10')}
+        </button>
+        <button type="button" onclick={() => zoomOut()} title="Zoom out (−)" aria-label="Zoom out">
+          {@render icon('M3 8h10')}
+        </button>
+      {/if}
       <button
         type="button"
-        class={['toggle', { off: !showDistances }]}
-        aria-pressed={showDistances}
-        onclick={() => (distanceChoice = !showDistances)}
-        title={showDistances ? 'Hide line lengths' : 'Show line lengths'}
-        aria-label="Line lengths"
+        class="turn"
+        onclick={() => rotate(-15)}
+        title="Rotate left ([)"
+        aria-label="Rotate left"
       >
-        {@render icon('M2 10h12M2 7v6M14 7v6M6 10v-2M10 10v-2')}
+        {@render icon('M4.5 4.5A5 5 0 1 1 3 8M4.5 1.5v3h3')}
       </button>
-    {/if}
-    {#if canFullscreen && !editable}
       <button
         type="button"
-        class={['fullscreen', { on: fullscreen }]}
-        aria-pressed={fullscreen}
-        onclick={toggleFullscreen}
-        title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
-        aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+        class="turn"
+        onclick={() => rotate(15)}
+        title="Rotate right (])"
+        aria-label="Rotate right"
       >
-        {@render icon(
-          fullscreen
-            ? 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4'
-            : 'M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4',
-        )}
+        {@render icon('M11.5 4.5A5 5 0 1 0 13 8M11.5 1.5v3h-3')}
       </button>
-    {/if}
-    {#if moved}
-      <button
-        type="button"
-        class="reset"
-        onclick={resetView}
-        title="Back to the opening view (0)"
-        aria-label="Reset view"
-      >
-        {@render icon('M2 5V2h3M14 5V2h-3M2 11v3h3M14 11v3h-3M5 6h6v4H5z')}
-      </button>
-    {/if}
-  </div>
+      {#if map.to_scale}
+        <button
+          type="button"
+          class={['toggle', { off: !showDistances }]}
+          aria-pressed={showDistances}
+          onclick={() => (distanceChoice = !showDistances)}
+          title={showDistances ? 'Hide line lengths' : 'Show line lengths'}
+          aria-label="Line lengths"
+        >
+          {@render icon('M2 10h12M2 7v6M14 7v6M6 10v-2M10 10v-2')}
+        </button>
+      {/if}
+      {#if canFullscreen && !editable}
+        <button
+          type="button"
+          class={['fullscreen', { on: fullscreen }]}
+          aria-pressed={fullscreen}
+          onclick={toggleFullscreen}
+          title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
+          aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+        >
+          {@render icon(
+            fullscreen
+              ? 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4'
+              : 'M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4',
+          )}
+        </button>
+      {/if}
+      {#if moved}
+        <button
+          type="button"
+          class="reset"
+          onclick={resetView}
+          title="Back to the opening view (0)"
+          aria-label="Reset view"
+        >
+          {@render icon('M2 5V2h3M14 5V2h-3M2 11v3h3M14 11v3h-3M5 6h6v4H5z')}
+        </button>
+      {/if}
+    </div>
+  {/if}
   {#if hint}
     <div class="hint" aria-live="polite">{hint}</div>
   {/if}
@@ -2332,6 +2575,33 @@
   .sitemap.editable {
     cursor: crosshair;
     touch-action: none;
+  }
+  /* What a pointer means is worked out from the map, not from what it touches on the page. */
+  .sitemap.acts .view :global(*) {
+    pointer-events: none;
+  }
+  .sitemap.acts:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tag {
+    position: absolute;
+    z-index: 1;
+    max-width: 280px;
+    padding: 4px 8px;
+    border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+    border-radius: var(--dl-radius-sm);
+    background: var(--dl-color-bg-elevated);
+    color: var(--dl-color-text);
+    font-size: var(--dl-text-small);
+    pointer-events: none;
   }
   .sitemap.aligning {
     cursor: move;

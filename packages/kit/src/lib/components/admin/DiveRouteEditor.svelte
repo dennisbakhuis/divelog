@@ -8,6 +8,7 @@
   } from '#lib/components/map/EditorFrame.svelte';
   import FindStation, { FIND_FROM, spanAround } from '#lib/components/map/FindStation.svelte';
   import { flushSync, tick, untrack } from 'svelte';
+  import { openingBox } from '#lib/core/map/opening.js';
   import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
   import { behindDialog, editorCommand } from '#lib/core/ui/editor-keys.js';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
@@ -18,8 +19,6 @@
     emptyAnnotation,
     extendRoute,
     extendRouteAlong,
-    edgeLength,
-    mapBounds,
     findNode,
     pathLength,
     movePin,
@@ -336,27 +335,8 @@
    * neighbouring stations are a finger apart.
    */
   const opening = $derived.by(() => {
-    if (!map || free || !map.edges.length || typeof window === 'undefined') return null;
-    const lengths = map.edges.map((e) => edgeLength(map, e)).sort((a, b) => a - b);
-    const metresPerPixel = lengths[Math.floor(lengths.length / 2)] / 36;
-    const whole = mapBounds(map);
-    const w = window.innerWidth * metresPerPixel;
-    const h = window.innerHeight * 0.6 * metresPerPixel;
-    if (whole.maxX - whole.minX <= w && whole.maxY - whole.minY <= h) return null;
-    const at = findNode(map, end ?? routeStart(map) ?? '');
-    if (!at) return null;
-    // The stations around it share the middle, so the way on is in view and not half the screen
-    // of nothing.
-    const near = map.nodes
-      .map((n) => ({ n, d: Math.hypot(n.x - at.x, n.y - at.y) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 8)
-      .filter(({ n }) => Math.abs(n.x - at.x) < w * 0.8 && Math.abs(n.y - at.y) < h * 0.8);
-    const xs = near.map(({ n }) => n.x);
-    const ys = near.map(({ n }) => n.y);
-    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const y = (Math.min(...ys) + Math.max(...ys)) / 2;
-    return { minX: x - w / 2, minY: y - h / 2, maxX: x + w / 2, maxY: y + h / 2 };
+    if (!map || free || typeof window === 'undefined') return null;
+    return openingBox(map, end ?? routeStart(map), window.innerWidth, window.innerHeight * 0.6);
   });
 
   const frameTools: FrameTool[] = [
