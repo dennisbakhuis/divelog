@@ -108,7 +108,40 @@ async def optional_owner(
 OptionalOwnerDep = Annotated[AdminSession | None, Depends(optional_owner)]
 
 
-async def require_owner(session: OptionalOwnerDep) -> AdminSession:
+def from_own_page(request: Request) -> bool:
+    """Whether a request that changes something was sent by a page of this site.
+
+    ``SameSite=Lax`` keeps the session cookie from other sites, but not from another hostname
+    of the same domain. The browser's ``Sec-Fetch-Site`` decides where it is sent. Without it
+    (an older browser, or plain http) ``Origin`` has to be ``SITE_URL`` or the host the request
+    was made to. A request with neither comes from a program, not from a page in a browser, and
+    passes: every browser names the origin of a write.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return True
+    headers = request.headers
+    site = headers.get("sec-fetch-site")
+    if site is not None:
+        return site in ("same-origin", "none")
+    origin = headers.get("origin")
+    if origin is None or origin == get_settings().SITE_URL.rstrip("/"):
+        return True
+    host = origin.partition("://")[2]
+    return bool(host) and host in (headers.get("host"), headers.get("x-forwarded-host"))
+
+
+async def require_own_page(request: Request) -> None:
+    """Refuse a write that another site's page made the browser send."""
+    if not from_own_page(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This request did not come from a page of this site",
+        )
+
+
+async def require_owner(
+    session: OptionalOwnerDep, _own_page: Annotated[None, Depends(require_own_page)]
+) -> AdminSession:
     if session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not signed in")
     return session

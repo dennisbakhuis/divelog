@@ -13,6 +13,31 @@ the reference app image from this repository or your own SvelteKit site that mou
 The reference app assumes it is reached over HTTPS. Served over plain HTTP, set `ORIGIN` (for
 example `http://dives.lan:3000`), or SvelteKit's cross-site check refuses writes from the editor.
 
+## Who is the visitor
+
+Sign-in requests and signatures are limited per visitor address, so each part has to know the
+proxy in front of it:
+
+- The reference app sends the server the address it sees itself, and ignores what a visitor puts
+  in `X-Forwarded-For`. Behind a TLS proxy set `ADDRESS_HEADER: X-Forwarded-For` and `XFF_DEPTH`
+  (the number of proxies in front, usually `1`) on the app. Without them all visitors share one
+  limit, and the app logs a warning. With them a request that does not come through the proxy
+  fails.
+- The server believes the proxies named in `FORWARDED_ALLOW_IPS` or `TRUSTED_PROXY_IPS`. When a
+  proxy on the local network is in neither, it logs a warning and counts by the last address that
+  proxy forwards, unchecked.
+
+An IPv6 visitor is a whole /64. All visitors together get at most ten sign-in mails at once and
+then one per two minutes; they all go to `OWNER_EMAIL`.
+
+## What the server refuses
+
+- A body over 256 KB (413). With the owner's session the admin API takes 4 MB, and the upload and
+  import routes `MAX_UPLOAD_BYTES` for the whole request plus 1 MB for its envelope.
+- An admin write or a sign-out sent by a page of another origin (403), also from another hostname
+  of the same domain. `Sec-Fetch-Site` decides, else `Origin` has to be `SITE_URL` or the host of
+  the request. A program that sends neither header, such as curl, passes with a valid session.
+
 ## Volumes
 
 | Path in the server container | What | Backed up by |
@@ -68,6 +93,9 @@ services:
       DIVELOG_SITE_NAME: Jane's dive log
       DIVELOG_OWNER_NAME: Jane
       DIVELOG_SITE_URL: https://dives.example.org
+      # The visitor's address, from the TLS proxy in front of this port.
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: "1"
     ports:
       - "3000:3000"
 
@@ -80,8 +108,8 @@ secrets:
 ```
 
 `FORWARDED_ALLOW_IPS: "*"` is safe only while port 8000 is not published, as above: the only
-client is the web container, whose `X-Forwarded-*` headers carry the visitor's host and scheme.
-Every server variable, with its default, is listed in
+client is the web container, whose `X-Forwarded-*` headers carry the visitor's address, host and
+scheme. Every server variable, with its default, is listed in
 [`packages/server/.env.example`](../packages/server/.env.example).
 
 ## First start
@@ -91,7 +119,7 @@ git clone git@example.org:jane/divelog-data.git
 git clone https://github.com/<owner>/divelog-sites.git      # optional
 docker compose run --rm divelog-server divelog validate /data/repo
 docker compose up -d
-curl -s localhost:3000/api/v1/version   # {"version": ..., "format": 1, "api": 1}
+curl -s https://dives.example.org/api/v1/version   # {"version": ..., "format": 1, "api": 1}
 ```
 
 An empty log repository needs only a `divelog.yaml` (see [FORMAT.md](FORMAT.md)); dives

@@ -308,7 +308,8 @@ export interface paths {
      * Magic Link
      * @description Mail a sign-in link to the owner and say how many minutes it works.
      *
-     *     The answer is the same for any address, so it does not reveal the owner's.
+     *     The answer is the same for any address and does not wait for the mail, so it does not reveal
+     *     the owner's. A mail that fails is in the server's log only.
      */
     post: operations['magic_link_api_v1_auth_magic_link_post'];
     delete?: never;

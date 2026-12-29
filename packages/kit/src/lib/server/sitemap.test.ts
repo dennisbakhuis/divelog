@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
+import { createDivelog } from './divelog.js';
 import { diveSitemapEntries } from './sitemap.js';
 import { fakeDivelog } from '../testing/fake.js';
 
@@ -13,6 +15,16 @@ describe('diveSitemapEntries', () => {
       { path: '/dive/3', priority: '0.5' },
       { path: '/dive/1', priority: '0.5' },
     ]);
+  });
+
+  it("asks without the visitor's cookie", async () => {
+    const divelog = createDivelog({ backendUrl: 'http://backend', config: DEFAULT_CONFIG });
+    const fetchFn = vi.fn<typeof fetch>(async (input) =>
+      Response.json(String(input).endsWith('/dives') ? { dives: [{ number: 3 }] } : []),
+    );
+    expect(await diveSitemapEntries(divelog, fetchFn)).toHaveLength(1);
+    const asked = fetchFn.mock.calls.filter(([input]) => String(input).includes('/dive/'));
+    expect(asked.map(([, init]) => init?.credentials)).toEqual(['omit', 'omit']);
   });
 
   it('is empty when the backend is down', async () => {

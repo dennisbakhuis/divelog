@@ -165,8 +165,7 @@ async def sign_dive(
 
     The owner is mailed after the answer went out.
     """
-    ip = request.client.host if request.client else "unknown"
-    if auth_service.is_rate_limited(ip, signing=True):
+    if auth_service.is_rate_limited(auth_service.client_address(request), signing=True):
         raise HTTPException(status_code=429, detail="Too many requests, try again later")
     try:
         number, note = await signing.sign(store, state, token, body)
