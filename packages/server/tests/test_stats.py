@@ -71,6 +71,13 @@ def test_summary() -> None:
     assert summary.last_dive_site == "a"
 
 
+def test_summary_counts_public_dives_only() -> None:
+    sites = {"a": _site("a", "NLD")}
+    hidden = [_dive(n, site="a", visibility=v) for n, v in ((2, "private"), (3, "draft"))]
+    summary = compute_summary([_dive(1, site="a"), *hidden], sites)
+    assert (summary.total_dives, summary.last_dive) == (1, date(2023, 1, 1))
+
+
 def test_person_stats() -> None:
     sites = {"a": _site("a", "NLD"), "b": _site("b", "FRA")}
     dives = [

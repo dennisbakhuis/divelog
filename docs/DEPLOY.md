@@ -191,8 +191,9 @@ usual file backup or set `STORAGE_BACKEND=s3` with the `S3_*` variables.
 ## Commons sites in public lists
 
 By default the public site list, the region pages and their maps show only the sites of your
-own log: your sites, forks, and commons sites you dived. Every other commons site keeps its own
-page at its URL but is listed nowhere, because the instance is a personal logbook.
+own log: your sites, forks, and commons sites with a public dive. Every other commons site,
+also one you dived only privately, keeps its own page at its URL but is listed
+nowhere, because the instance is a personal logbook.
 
 | Setting | Default | What |
 | --- | --- | --- |
@@ -233,7 +234,8 @@ divelog tiles --log ./divelog-data --media ./media --upload   # needs pmtiles on
 ```
 
 Run it again after you made a site `region_only`: until then visitors get no tiles for the area
-that site was in, because the edges of the area give its position away.
+that site was in, because the edges of the area give its position away. The same holds for a
+commons site that no longer has a public dive.
 
 `divelog --help` lists the other tools: `validate [--base <ref>] [--strict]`, `schema
 export|openapi`, `sites split|status|access`, `import shearwater-pnf`, `sitemap-osm`,

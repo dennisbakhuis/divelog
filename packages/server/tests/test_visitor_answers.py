@@ -66,6 +66,23 @@ def _dive(root: Path, number: int, **meta: object) -> None:
     write_markdown(root / "dives" / f"{number:05d}.md", payload, "")
 
 
+def invite_for(number: int, day: str, time_in: str, minutes: float, depth: float) -> SignInvite:
+    """A live sign invite of Kim for the dive with these facts."""
+    return SignInvite(
+        dive=number,
+        person="kim_de_boer",
+        email="kim@example.com",
+        created_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        mark=DiveMark(
+            day=date.fromisoformat(day),
+            time_in=time_in,
+            duration_min=minutes,
+            max_depth_m=depth,
+        ),
+    )
+
+
 @pytest.fixture(autouse=True)
 def hidden_things(fresh_data: None, tmp_path: Path, state: AuthState) -> None:
     """A ``region_only`` site with a drawn and a reference map, and a dive without a site."""
@@ -129,14 +146,7 @@ def hidden_things(fresh_data: None, tmp_path: Path, state: AuthState) -> None:
     _dive(root, 11, site="hidden-spring", gas_raw="RAWGAS")
     _dive(root, 12, site_name_raw="RAWPLACE", area_raw="RAWAREA")
     _dive(root, 13, date="2025-07-01", map_annotation={"map_id": "hidden-spring-1"})
-    state.sign_invites[hash_token(TOKEN)] = SignInvite(
-        dive=11,
-        person="kim_de_boer",
-        email="kim@example.com",
-        created_at=datetime.now(UTC),
-        expires_at=datetime.now(UTC) + timedelta(days=1),
-        mark=DiveMark(day=date(2025, 6, 1), time_in="11:00", duration_min=40, max_depth_m=20),
-    )
+    state.sign_invites[hash_token(TOKEN)] = invite_for(11, "2025-06-01", "11:00", 40, 20)
 
 
 def test_every_public_route_is_checked() -> None:

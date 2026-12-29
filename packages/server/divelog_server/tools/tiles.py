@@ -9,7 +9,7 @@ backs the globe on the dive overview. Fonts and sprites live next to them under
 ``tiles/assets/`` (from github.com/protomaps/basemaps-assets).
 
 The sites are those of the merged view of the log and its commons that have an exact,
-publishable position and either have dives or are personal (not commons-only)::
+publishable position and either have public dives or are personal (not commons-only)::
 
     divelog tiles --log ~/divelog-data --media /data/media [--dry-run] [--upload]
 
@@ -90,7 +90,7 @@ def register(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
 
 
 def placed_sites(store: Store) -> list[Site]:
-    """(site_id, lat, lon) of every exact, placed site that has dives or is personal."""
+    """(site_id, lat, lon) of every exact, placed site with public dives or of the log."""
     out = []
     for site_id in sorted(store.sites):
         site = store.sites[site_id]
@@ -99,7 +99,7 @@ def placed_sites(store: Store) -> list[Site]:
         if site.location_visibility != "exact" or site.lat is None or site.lon is None:
             continue
         personal = store.site_origin.get(site_id, "log") != "commons"
-        if not personal and not store.dives_by_site.get(site_id):
+        if not personal and not store.has_public_dive(site_id):
             continue
         out.append((site_id, float(site.lat), float(site.lon)))
     return out
