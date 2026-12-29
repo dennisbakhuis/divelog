@@ -80,7 +80,7 @@
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { announce } from '#lib/core/ui/announce.js';
-  import { reveal, watchFocus } from '#lib/core/ui/focus.js';
+  import { landOn, reveal, watchFocus } from '#lib/core/ui/focus.js';
   import type { ComboOption } from '#lib/core/ui/combobox.js';
   import Combobox from '#lib/components/ui/Combobox.svelte';
   import Dialog from '#lib/components/ui/Dialog.svelte';
@@ -409,13 +409,14 @@
       for (const { row, place } of typedAddresses) {
         if (!wanted(row.id) || (await saveAddress(row, place, true)) || !wanted(row.id)) continue;
         if (place === 'notes') notesOpen = true;
+        error = `Dive not saved: check the e-mail address for ${row.name}.`;
         await tick();
         const input = document.getElementById(addressId(place, row.id));
         input?.focus();
-        const field = input?.closest('.address');
-        // The save bar sticks to the bottom: a field in it is in sight, one in the panel may not be.
-        if (field && place === 'notes') reveal(field, formEl?.querySelector('.save-bar'));
-        error = `Dive not saved: check the e-mail address for ${row.name}.`;
+        const field = input?.closest('.dl-field');
+        // Only a field in the panel can lie behind the save bar; one in the bar moves along.
+        const cover = place === 'notes' ? formEl?.querySelector('.save-bar') : null;
+        if (field) reveal(field, cover);
         announce(`Dive not saved. ${row.name}: ${addresses[row.id]?.error ?? ''}`, {
           assertive: true,
         });
@@ -851,7 +852,10 @@
     if (section === 'buddy-notes') notesOpen = true;
     else if (section === 'map' || section === 'story') open[section] = true;
     else return;
-    void tick().then(() => document.getElementById(section)?.scrollIntoView?.({ block: 'start' }));
+    void tick().then(() => {
+      const el = document.getElementById(section);
+      if (el) landOn(el);
+    });
   });
 
   let previewing = $state(false);

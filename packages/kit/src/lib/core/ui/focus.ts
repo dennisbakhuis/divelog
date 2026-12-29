@@ -26,25 +26,29 @@ export function watchFocus(from: Element | null): () => boolean {
 
 const MARGIN = 8;
 
-/** The top of what the reader sees, in the coordinates of `getBoundingClientRect`. */
-function visibleTop(): number {
-  // Boxes count from the page's viewport, but with the keyboard open Safari counts them from
-  // the visible part. Something fixed at the top tells which.
+/**
+ * Where something fixed to the top of the page stands, in the coordinates of
+ * `getBoundingClientRect`. Those count from the page's viewport, but with the keyboard open
+ * Safari counts them from the visible part, which may lie lower.
+ */
+function pageTop(): number {
   const probe = document.createElement('span');
   probe.style.cssText = 'position:fixed;top:0;height:0';
   document.body.append(probe);
   const top = probe.getBoundingClientRect().top;
   probe.remove();
-  return top + (window.visualViewport?.offsetTop ?? 0);
+  return top;
 }
 
 function scrollIntoSight(el: Element, bar: Element | null | undefined) {
   if (!el.isConnected) return;
-  const start = visibleTop();
+  const fixed = pageTop();
+  const start = fixed + (window.visualViewport?.offsetTop ?? 0);
   const adminBar = parseFloat(
     document.documentElement.style.getPropertyValue('--dl-admin-bar-h') || '0',
   );
-  const top = start + adminBar + MARGIN;
+  // With the keyboard open the visible part can start below the admin bar.
+  const top = Math.max(start, fixed + adminBar) + MARGIN;
   const end = start + (window.visualViewport?.height ?? window.innerHeight);
   const bottom = Math.min(end, bar?.getBoundingClientRect().top ?? end) - MARGIN;
   const box = el.getBoundingClientRect();
@@ -52,6 +56,20 @@ function scrollIntoSight(el: Element, bar: Element | null | undefined) {
   // Too tall for the room there is: its top matters most.
   const by = box.top < top ? box.top - top : Math.min(box.bottom - bottom, box.top - top);
   window.scrollBy({ top: by });
+}
+
+const TAKES_OVER = ['touchstart', 'wheel', 'keydown', 'pointerdown'] as const;
+
+/** Call `stop` after `ms`, or as soon as the owner scrolls or types: then the page is theirs. */
+function untilOwnerActs(ms: number, stop: (acted: boolean) => void) {
+  const end = (acted: boolean) => {
+    clearTimeout(timer);
+    for (const type of TAKES_OVER) window.removeEventListener(type, act, true);
+    stop(acted);
+  };
+  const act = () => end(true);
+  const timer = setTimeout(() => end(false), ms);
+  for (const type of TAKES_OVER) window.addEventListener(type, act, true);
 }
 
 /** How long a phone's keyboard may take to open after a focus. */
@@ -67,5 +85,26 @@ export function reveal(el: Element, bar?: Element | null): void {
   if (!viewport) return;
   const again = () => scrollIntoSight(el, bar);
   viewport.addEventListener('resize', again);
-  setTimeout(() => viewport.removeEventListener('resize', again), KEYBOARD_MS);
+  untilOwnerActs(KEYBOARD_MS, (acted) => {
+    viewport.removeEventListener('resize', again);
+    // Safari scrolls by itself while the keyboard opens, now and then to the wrong place.
+    if (!acted) again();
+  });
+}
+
+/** How long a page that just opened may still move: fonts, the admin bar, what loads above. */
+const SETTLE_MS = 3000;
+
+/** Scroll to `el` as the page's starting place, and hold it there while the page settles. */
+export function landOn(el: Element): void {
+  const land = () => el.scrollIntoView?.({ block: 'start' });
+  land();
+  const bar = new MutationObserver(land);
+  bar.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+  const page = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(land);
+  page?.observe(document.body);
+  untilOwnerActs(SETTLE_MS, () => {
+    bar.disconnect();
+    page?.disconnect();
+  });
 }

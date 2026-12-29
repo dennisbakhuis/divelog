@@ -46,6 +46,7 @@
     SignRequestsIn,
     SignRequestsOut,
   } from '#lib/core/dive/types.js';
+  import { announce } from '#lib/core/ui/announce.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { reveal, watchFocus } from '#lib/core/ui/focus.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
@@ -336,9 +337,10 @@
     } else if (free()) selectLink(row);
   }
 
+  /** The text under the link says it was copied; a toast would lie over the fields here. */
   function copied(row: BuddyRow) {
     if (links[row.slug]) links[row.slug].copied = true;
-    toast.show({ kind: 'success', message: `Link for ${row.name} copied; no mail was sent` });
+    announce(`Link for ${row.name} copied; no mail was sent`);
   }
 
   const linkId = (row: BuddyRow) => `dl-dive-sign-link-${row.id}`;
