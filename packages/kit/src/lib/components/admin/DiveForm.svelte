@@ -488,6 +488,7 @@
     });
   });
 
+  let routeEditor = $state<ReturnType<typeof DiveRouteEditor>>();
   let open = $state<Record<DiveSection, boolean>>({
     essentials: true,
     gas: true,
@@ -1491,6 +1492,14 @@
                 View {site.name}<span class="dl-visually-hidden">(new tab)</span>
                 <Icon name="external" />
               </a>
+              <!-- Unseen but in its place while "On the map" is open and shows the same button. -->
+              <button
+                type="button"
+                class={['dl-btn dl-btn-ghost dl-btn-sm draw', { away: open.map }]}
+                onclick={() => routeEditor?.draw()}
+              >
+                Draw on the map
+              </button>
             {/if}
           </div>
         {/snippet}
@@ -1999,6 +2008,7 @@
       {#if site}
         <AnnotationStale help={dive?.overlay ?? null} />
         <DiveRouteEditor
+          bind:this={routeEditor}
           maps={siteMaps}
           value={form.map_annotation}
           onChange={(a) => (form.map_annotation = a)}
@@ -2706,6 +2716,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--dl-space-2);
+  }
+  .draw.away {
+    visibility: hidden;
   }
   .save-bar {
     display: flex;

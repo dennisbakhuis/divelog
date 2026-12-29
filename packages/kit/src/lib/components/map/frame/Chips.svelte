@@ -84,12 +84,13 @@
     display: flex;
     /* A width, not a flex basis: WebKit sizes the row by it. */
     flex: none;
-    width: 44px;
+    width: max-content;
+    min-width: 44px;
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
     height: 52px;
-    padding: 4px 0 3px;
+    padding: 4px 1px 3px;
     overflow: hidden;
     border: 2px solid transparent;
     border-radius: var(--dl-radius);
@@ -112,7 +113,7 @@
     color: var(--dl-color-text);
   }
   :global(.map-frame.wide) .sign {
-    width: 60px;
+    min-width: 60px;
   }
   :global(.map-frame.wide) .chips {
     flex: 0 1 auto;

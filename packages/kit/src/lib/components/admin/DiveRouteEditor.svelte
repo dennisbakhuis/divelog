@@ -49,6 +49,11 @@
 
   let open = $state(false);
 
+  /** Open the drawing from elsewhere in the form. */
+  export function draw() {
+    open = true;
+  }
+
   const map = $derived.by(() => {
     if (!value) return maps.length === 1 ? maps[0] : null;
     return maps.find((m) => m.id === value.map_id) ?? overlaySheet(value, siteId ?? '');

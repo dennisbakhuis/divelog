@@ -170,7 +170,6 @@
 
 <div class="overlay-strip">
   {#if pin}
-    {@render noteFields(pin)}
     {#if pin.kind === 'seen'}
       {#each animals as animal (animal.kind)}
         {@render button(
@@ -193,6 +192,7 @@
         </button>
       {/each}
     {/if}
+    {@render noteFields(pin)}
   {:else if desk.tool === 'mark'}
     <Chips
       label="Kind of mark"

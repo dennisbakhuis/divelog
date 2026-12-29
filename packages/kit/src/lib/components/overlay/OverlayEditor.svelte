@@ -416,6 +416,8 @@
       );
   }
 
+  const others = $derived(maps.filter((m) => m.id !== desk.map?.id));
+
   function placeAnew() {
     const map = desk.map!;
     const old = openOverlay(oldMap!, value!);
@@ -802,6 +804,16 @@
   {hint.text}
 {/snippet}
 
+{#snippet corner()}
+  <button
+    type="button"
+    class="dl-chip other"
+    onclick={() => (others.length === 1 ? chooseMap(others[0]) : (panelOf = 'more'))}
+  >
+    Other map
+  </button>
+{/snippet}
+
 {#snippet strip()}
   {#if desk.draw}
     <OverlayStrip
@@ -854,6 +866,7 @@
     onmenuclose={() => (menu = null)}
     hint={hintLine}
     {strip}
+    corner={desk.draw && maps.length > 1 ? corner : undefined}
     {message}
     {panel}
     view={desk.draw ? menuView : undefined}
@@ -908,6 +921,9 @@
   }
   .overlay-editor {
     display: contents;
+  }
+  .other {
+    background: var(--dl-color-bg-elevated);
   }
   .stage {
     height: 100%;

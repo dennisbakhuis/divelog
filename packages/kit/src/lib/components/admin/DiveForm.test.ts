@@ -577,6 +577,27 @@ describe('DiveForm on a new dive', () => {
 });
 
 describe('DiveForm map', () => {
+  it('draws on the map from beside the site while "On the map" is closed', () => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    fakeFetch();
+    const map = fakeMap({ id: 'm1', title: 'Main line' });
+    const site = fakeSite({ id: 'mex-tortuga', maps: [drawnRef(map)] });
+    const { target, app } = render({
+      dive: fakeDiveAdmin({ site_id: 'mex-tortuga' }),
+      sites: [site],
+    });
+    const beside = target.querySelector<HTMLButtonElement>('.picker .draw')!;
+    expect(beside.textContent!.trim()).toBe('Draw on the map');
+    beside.click();
+    flushSync();
+    expect(target.querySelector('dialog.map-frame svg.sitemap')).not.toBeNull();
+    unmount(app);
+  });
+
   it('picks the only drawn map of the site', () => {
     globalThis.ResizeObserver ??= class {
       observe() {}

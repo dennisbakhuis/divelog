@@ -281,6 +281,26 @@ describe('OverlayEditor on a site map', () => {
     ed.destroy();
   });
 
+  it('goes to the other map of two and back with one tap each, and to the pictures of three', () => {
+    const other = { ...drawn({ s: [0, 0] }, [], 'sitemap'), id: 'other', title: 'Other' };
+    const ed = editor([lake, other]);
+    ed.press('Lake');
+    ed.at(10, 10);
+    ed.press('Other map');
+    expect(ed.dialog().querySelector('svg.sitemap')!.getAttribute('aria-label')).toMatch(/^Other/);
+    ed.press('Other map');
+    expect(places(ed.current())).toEqual([[10, 10]]);
+    ed.destroy();
+    const three = editor([lake, other, { ...other, id: 'third', title: 'Third' }]);
+    three.press('Lake');
+    three.press('Other map');
+    expect(three.button('Third')).toBeTruthy();
+    three.destroy();
+    const one = editor([lake]);
+    expect(one.button('Other map')).toBeUndefined();
+    one.destroy();
+  });
+
   it('lets go of the selection with a tap on nothing and adds nothing', () => {
     const ed = editor([lake]);
     ed.press('Mark');
