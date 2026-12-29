@@ -175,7 +175,7 @@ async def test_a_used_link_stops_at_its_expiry_too(
 ) -> None:
     token = await invited(owner_client, store, mails)
     assert (await client.post(f"{SIGN}/{token}", json={"comment": "Hi"})).status_code == 200
-    clock.append(clock[0] + timedelta(days=7))
+    clock.append(clock[0] + timedelta(days=30))
     assert (await client.get(f"{SIGN}/{token}")).status_code == 410
     assert (await client.post(f"{SIGN}/{token}", json={"comment": "Again"})).status_code == 410
 

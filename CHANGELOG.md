@@ -5,6 +5,11 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- A buddy's sign link works for 30 days (`SIGN_INVITE_DAYS`, was 7), still for one signature. The
+  sign box says which name visitors see. Visitors never get a last name: the choice "full name" of a
+  person is gone, and shows the alias or first name in files that have it.
+- A buddy's page shows visitors the name and the dives; the bio, numbers, map, places, trips and
+  years are for the signed-in owner.
 - Server: the image runs on Python 3.14; 3.13 still works. Dependencies are upgraded, and `uv lock`
   leaves out versions that are less than a day old, as pnpm 12 does.
 - Server: private and draft dives no longer count in anything a visitor sees: the statistics,

@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     SESSION_DAYS: int = Field(default=90, ge=1, le=3650)
     SESSION_MAX_DAYS: int = Field(default=365, ge=1, le=3650)
     MAGIC_LINK_MINUTES: int = 2
-    SIGN_INVITE_DAYS: int = 7
+    SIGN_INVITE_DAYS: int = 30
     SIGN_MAIL_SUBJECT: str = "{owner_name} logged a dive with you"
     COOKIE_SECURE: bool = False
 

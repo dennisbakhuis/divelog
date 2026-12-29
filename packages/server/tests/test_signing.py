@@ -97,11 +97,11 @@ async def test_each_buddy_with_an_email_gets_one_mail_with_a_link(
     assert "Have a look and sign it:" in text
     assert f"http://localhost:5173/dive/1?sign={token_of(mails[1])}" in text
     assert "Draw your signature or a doodle with your finger or the mouse" in text
-    assert "The link works for 7 days and signs once." in text
+    assert "The link works for 30 days and signs once." in text
 
     alex = result["sign_requests"][1]
     sent_at = datetime.fromisoformat(alex["sent_at"])
-    assert datetime.fromisoformat(alex["expires_at"]) - sent_at == timedelta(days=7)
+    assert datetime.fromisoformat(alex["expires_at"]) - sent_at == timedelta(days=30)
     editor = (await owner_client.get(f"{ADMIN}/dives/1")).json()
     assert editor["sign_requests"] == result["sign_requests"]
 
@@ -131,7 +131,7 @@ async def test_a_second_call_mails_nobody_who_was_asked(
 
     signed = await client.post(f"{SIGN}/{token_of(mails[1])}", json={"comment": "Nice"})
     assert signed.status_code == 200
-    clock.append(clock[0] + timedelta(days=8))
+    clock.append(clock[0] + timedelta(days=31))
     await add_buddies(store, 1, "kim_de_boer", "alex", "robin", "ghost")
     ghost = store.people["ghost"].model_copy(update={"email": "ghost@example.com"})
     await store.save_person(ghost, "Ghost's address")
@@ -202,7 +202,7 @@ async def test_looking_does_not_spend_and_shows_a_private_dive(
         assert page.headers["cache-control"] == "no-store"
     body = page.json()
     assert body["state"] == "open"
-    assert body["signer"] == {"slug": "alex", "first_name": "Alex"}
+    assert body["signer"] == {"slug": "alex", "first_name": "Alex", "public_name": "Alex"}
     assert body["note"] is None
     assert body["dive"]["number"] == 3
     assert body["dive"]["private"] is None
@@ -323,7 +323,7 @@ async def test_a_note_outside_the_limits_is_refused(
     assert (await client.get(f"{SIGN}/{token}")).json()["state"] == "open"
 
 
-async def test_a_link_expires_after_seven_days(
+async def test_a_link_expires_after_thirty_days(
     owner_client: AsyncClient,
     client: AsyncClient,
     store: Store,
@@ -333,9 +333,9 @@ async def test_a_link_expires_after_seven_days(
     await add_buddies(store, 1, "alex")
     await ask(owner_client, 1)
     token = token_of(mails[0])
-    clock.append(clock[0] + timedelta(days=7) - timedelta(seconds=1))
+    clock.append(clock[0] + timedelta(days=30) - timedelta(seconds=1))
     assert (await client.get(f"{SIGN}/{token}")).status_code == 200
-    clock.append(clock[0] + timedelta(days=7, seconds=1))
+    clock.append(clock[0] + timedelta(days=30, seconds=1))
     gone = await client.get(f"{SIGN}/{token}")
     assert gone.status_code == 410
     assert gone.headers["cache-control"] == "no-store"

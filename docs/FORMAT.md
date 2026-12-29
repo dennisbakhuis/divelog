@@ -116,8 +116,8 @@ optionally, `temp_c`, `ndl_min`, `tts_min`, `stop_depth_m`, plus metadata such a
 ## People, trips, gear, regions
 
 - `people/<id>.md`: `id`, `slug` (URL), `first_name`, optional `last_name`, `alias`,
-  `aliases` (spellings that match on import), `display` (`alias-or-first`, `full`, `hidden`),
-  `avatar`, `media`, `notes` (private), `email` (private; where a request to sign a dive
+  `aliases` (spellings that match on import), `display` (`alias-or-first` or
+  `hidden`; visitors never see a last name), `avatar`, `media`, `notes` (private), `email` (private; where a request to sign a dive
   goes). The body is the person's bio.
 - `trips/<slug>.md`: trips are derived from runs of dives abroad (see `HOME_COUNTRIES`). A
   file with `start_date` and `end_date` claims every dive in its window; one without renames,

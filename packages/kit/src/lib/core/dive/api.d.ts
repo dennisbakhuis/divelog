@@ -268,7 +268,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get Person */
+    /**
+     * Get Person
+     * @description A buddy's page. A visitor gets the name and the dives; the rest is for the owner.
+     */
     get: operations['get_person_api_v1_dive_people__slug__get'];
     put?: never;
     post?: never;
@@ -4355,12 +4358,17 @@ export interface components {
     SignedOut: {
       note: components['schemas']['BuddyNoteOut'];
     };
-    /** Signer */
+    /**
+     * Signer
+     * @description The buddy a sign link is for; ``public_name`` is what visitors see, None when hidden.
+     */
     Signer: {
       /** Slug */
       slug: string;
       /** First Name */
       first_name: string;
+      /** Public Name */
+      public_name: string | null;
     };
     /**
      * SiteDetail

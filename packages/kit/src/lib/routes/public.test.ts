@@ -144,7 +144,7 @@ describe('public loaders', () => {
     };
     const signPage = {
       state: 'open',
-      signer: { slug: 'alex', first_name: 'Alex' },
+      signer: { slug: 'alex', first_name: 'Alex', public_name: 'Alex' },
       expires_at: '2026-11-01T10:00:00Z',
       note: null,
       dive: privateDive,
@@ -164,7 +164,7 @@ describe('public loaders', () => {
         state: 'open',
         number: 9,
         token: 't0k',
-        signer: { slug: 'alex', first_name: 'Alex' },
+        signer: { slug: 'alex', first_name: 'Alex', public_name: 'Alex' },
         expires_at: '2026-11-01T10:00:00Z',
         note: null,
       });
@@ -449,7 +449,7 @@ describe('public loaders', () => {
     const kim = await personRoute.load(divelog, ['kim'], fakeEvent());
     expect(kim.editHref).toBe('/admin/people/kim%20one');
     expect(kim.map.dots).toHaveLength(1);
-    expect(kim.meta?.description).toBe('1 dives together, 2 countries.');
+    expect(kim.meta?.description).toBe('1 dive with Kim.');
     const anon = await personRoute.load(divelog, ['anon'], fakeEvent());
     expect(anon.editHref).toBe('/admin/people');
   });

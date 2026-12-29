@@ -21,7 +21,7 @@ import type {
   TripDetail,
   TripSummary,
 } from '#lib/core/dive/types.js';
-import { formatDateRange } from '#lib/core/dive/format.js';
+import { formatDateRange, pluralize } from '#lib/core/dive/format.js';
 import { apiPath, titleSuffix } from '#lib/core/dive/config.js';
 import {
   landPath,
@@ -387,7 +387,7 @@ export const personRoute = defineRoute({
   },
   meta: ({ person, dives }, divelog) => ({
     title: `Diving with ${person.name} — ${titleSuffix(divelog.config)}`,
-    description: `${dives.length} dives together, ${person.stats.countries} countries.`,
+    description: `${pluralize(dives.length, 'dive')} with ${person.name}.`,
   }),
 });
 

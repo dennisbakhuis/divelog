@@ -102,7 +102,7 @@ const open: DiveSigning = {
   state: 'open',
   number: 9,
   token: 't0k',
-  signer: { slug: 'alex', first_name: 'Alex' },
+  signer: { slug: 'alex', first_name: 'Alex', public_name: 'Alex' },
   expires_at: '2026-11-01T10:00:00Z',
   note: null,
 };
@@ -406,10 +406,22 @@ describe('the sign page under hostile input', () => {
     expect(target.querySelector('[onerror]')).toBeNull();
   };
 
+  it('says which name visitors see, and that a last name never shows', () => {
+    const said = (public_name: string | null) => {
+      const text = box(mountPage({ ...open, signer: { ...open.signer, public_name } }))!;
+      const about = text.querySelector('#dl-sign-about')!.textContent.replace(/\s+/g, ' ').trim();
+      destroy?.();
+      return about;
+    };
+    expect(said('Lexie')).toMatch(/^Visitors only see “Lexie”, never your last name\./);
+    expect(said('Lexie')).toContain('links to your dives');
+    expect(said(null)).toMatch(/^Visitors do not see your name, nor your note\./);
+  });
+
   it('writes the signer name, the comment and the buddy name as text', () => {
     const hostileNote: BuddyNote = { ...note, comment: HOSTILE };
     const target = mountPage(
-      { ...open, signer: { slug: 'alex', first_name: HOSTILE } },
+      { ...open, signer: { slug: 'alex', first_name: HOSTILE, public_name: HOSTILE } },
       publicDive({
         buddies: [{ ...publicDive().buddies[0], name: HOSTILE }],
         buddy_notes: [hostileNote],

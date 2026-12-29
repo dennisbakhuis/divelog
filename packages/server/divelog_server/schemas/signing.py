@@ -64,8 +64,11 @@ class SignLinkOut(ApiModel):
 
 
 class Signer(ApiModel):
+    """The buddy a sign link is for; ``public_name`` is what visitors see, None when hidden."""
+
     slug: str
     first_name: str
+    public_name: str | None
 
 
 class SignPageOut(ApiModel):

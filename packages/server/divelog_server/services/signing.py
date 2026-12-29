@@ -505,7 +505,11 @@ def sign_page(store: Store, state: AuthState, token: str) -> SignPageOut:
         dive.attachments = [_with_pass(a, key) for a in dive.attachments]
     return SignPageOut(
         state="used" if used else "open",
-        signer=Signer(slug=link.person.slug, first_name=link.person.first_name),
+        signer=Signer(
+            slug=link.person.slug,
+            first_name=link.person.first_name,
+            public_name=link.person.public_name,
+        ),
         expires_at=link.invite.expires_at,
         note=notes_service.note_out(store, note) if note else None,
         dive=dive,

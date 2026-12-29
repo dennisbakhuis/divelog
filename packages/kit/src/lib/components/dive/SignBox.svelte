@@ -147,9 +147,22 @@
         disabled={busy}
       />
       <label class="check">
-        <input type="checkbox" bind:checked={shown} disabled={busy} />
+        <input
+          type="checkbox"
+          bind:checked={shown}
+          disabled={busy}
+          aria-describedby="dl-sign-about"
+        />
         Show my note on the dive page
       </label>
+      <p class="line about" id="dl-sign-about">
+        {#if signer.public_name}
+          Visitors only see “{signer.public_name}”, never your last name. That name has a page with
+          links to your dives with {owner}. Want to change or hide something later? Ask {owner}.
+        {:else}
+          Visitors do not see your name, nor your note. Want to change that? Ask {owner}.
+        {/if}
+      </p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <button type="submit" class="dl-btn dl-btn-solid sign" disabled={busy}>
         {busy ? 'Signing…' : 'Sign the dive'}

@@ -21,7 +21,8 @@
       alias: p.alias ?? '',
       aliases: p.aliases.join(', '),
       email: p.email ?? '',
-      display: p.display,
+      // Older files can say `full`, which shows the same as the default.
+      display: p.display === 'hidden' ? 'hidden' : 'alias-or-first',
       notes: p.notes ?? '',
     };
   }
@@ -115,7 +116,6 @@
       {#snippet children(c)}
         <select {...c} bind:value={form.display}>
           <option value="alias-or-first">alias, else first name</option>
-          <option value="full">full name</option>
           <option value="hidden">hidden everywhere</option>
         </select>
       {/snippet}

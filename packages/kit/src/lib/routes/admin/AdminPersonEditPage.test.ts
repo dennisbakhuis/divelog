@@ -41,6 +41,8 @@ it('saves the fields it shows and leaves out the bio, which it does not know', a
   destroy = view.destroy;
   view.target.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
   await settle();
+  // `full` is a choice of older files: visitors never see a last name.
+  expect(view.target.querySelector('option[value="full"]')).toBeNull();
   expect(fetch).toHaveBeenCalledOnce();
   const [url, init] = fetch.mock.calls[0];
   expect(`${init.method} ${url}`).toBe('PUT /api/v1/admin/people/kim_de_boer');
@@ -50,7 +52,7 @@ it('saves the fields it shows and leaves out the bio, which it does not know', a
     alias: null,
     aliases: ['K. de Boer'],
     email: 'kim@example.com',
-    display: 'full',
+    display: 'alias-or-first',
     notes: 'Dry gloves',
   });
 });

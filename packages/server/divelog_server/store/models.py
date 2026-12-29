@@ -441,11 +441,12 @@ class PersonRecord(Record):
 
     @property
     def public_name(self) -> str | None:
-        """What visitors see: the alias if set, else the first name; hidden people nothing."""
+        """What visitors see: the alias if set, else the first name; hidden people nothing.
+
+        Never the last name: ``full``, a choice in older files, counts as ``alias-or-first``.
+        """
         if self.display == "hidden":
             return None
-        if self.display == "full":
-            return self.full_name
         return self.alias or self.first_name
 
     @property

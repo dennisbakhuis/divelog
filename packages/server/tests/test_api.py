@@ -124,10 +124,10 @@ async def test_regions(client: AsyncClient) -> None:
     assert regions[0]["stats"] is None and regions[0]["map_sites"] == []
 
 
-async def test_people_countries(client: AsyncClient) -> None:
+async def test_people_countries(client: AsyncClient, owner_client: AsyncClient) -> None:
     people = (await client.get("/api/v1/dive/people")).json()
     assert people[0]["countries"] == ["NL"]
-    kim = (await client.get("/api/v1/dive/people/kim")).json()
+    kim = (await owner_client.get("/api/v1/dive/people/kim")).json()
     assert [c["country_code"] for c in kim["countries"]] == ["NL"]
     assert kim["countries"][0]["dives"] == 1
 

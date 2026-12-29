@@ -327,19 +327,25 @@ async def list_people(
 async def get_person(
     slug: str, store: StoreDep, owner: OptionalOwnerDep, response: Response
 ) -> PersonDetail:
+    """A buddy's page. A visitor gets the name and the dives; the rest is for the owner."""
     is_owner = owner is not None
     person_id = store.person_by_slug.get(slug)
     person = store.people.get(person_id) if person_id else None
-    out = _person_out(store, person, is_owner, with_bio=True) if person else None
+    out = _person_out(store, person, is_owner, with_bio=is_owner) if person else None
     if person is None or out is None:
         raise HTTPException(status_code=404, detail="Person not found")
     _cache(response, is_owner)
     dives = _by_date(dive_service.person_dives(store, person, is_owner))
+    listed = [dive_service.list_item(store, d, is_owner) for d in dives]
+    if not is_owner:
+        return PersonDetail(
+            person=out, countries=[], dives=listed, map_sites=[], years=[], trips=[]
+        )
     stats = stats_service.compute_stats(dives, store.sites)
     return PersonDetail(
         person=out,
         countries=stats_service.countries_of(dives, store.sites),
-        dives=[dive_service.list_item(store, d, is_owner) for d in dives],
+        dives=listed,
         map_sites=stats.map_sites,
         years=stats.years,
         trips=trip_service.person_trips(store, person, is_owner),
