@@ -1,6 +1,8 @@
 """The fixed files of a new site commons: licence, readme, contribution guide, redirects, CI."""
 
-SERVER_PACKAGE = "divelog-server"
+from importlib.metadata import version
+
+SERVER_REPOSITORY = "https://github.com/dennisbakhuis/divelog"
 
 LICENSE = """\
 # Licence
@@ -50,7 +52,7 @@ regions, drawn site and cave maps, sketches and freely licensed photos. Instance
 
 Every site and map carries a `revision` and a newest-first `changelog`.
 
-Validate locally with `uvx --from {package} divelog validate --kind sites .`.
+Validate locally with `uvx --from "{source}" divelog validate --kind sites .`.
 See `CONTRIBUTING.md` for how to propose changes and `LICENSE.md` for the licence layers.
 
 Initial content imported from the personal log `{log_name}`.
@@ -103,23 +105,38 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+env:
+  DIVELOG: "{source}"
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - name: Validate the commons
-        run: uvx --from {package} divelog validate --kind sites .
+        run: uvx --from "$DIVELOG" divelog validate --kind sites .
 """
+
+
+def server_source() -> str:
+    """Where the commons installs the validator: the release tag of this server's version."""
+    tag = f"v{version('divelog-server')}"
+    return f"git+{SERVER_REPOSITORY}@{tag}#subdirectory=packages/server"
 
 
 def files(log_name: str) -> dict[str, str]:
     """The fixed files of a new commons by path, for an import from ``log_name``."""
+    source = server_source()
     return {
         "LICENSE.md": LICENSE,
-        "README.md": README.format(package=SERVER_PACKAGE, log_name=log_name),
+        "README.md": README.format(source=source, log_name=log_name),
         "CONTRIBUTING.md": CONTRIBUTING,
         "redirects.yaml": REDIRECTS,
-        ".github/workflows/validate.yml": WORKFLOW.format(package=SERVER_PACKAGE),
+        ".github/workflows/validate.yml": WORKFLOW.format(source=source),
     }

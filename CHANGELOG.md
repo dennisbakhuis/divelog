@@ -5,6 +5,18 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- A new commons installs the validator from this repository at the release tag of the server,
+  never by a package name alone. Its CI may only read, keeps no token and names each action by
+  commit. A commons made earlier needs the same change by hand.
+- The install lines in the README and in `docs/KIT.md` name this repository at a release tag.
+- The image is published by a job of its own that runs on `server-v*` tags only, and every
+  workflow action is named by commit.
+- `divelog maps changed` lists only regular files whose name is a map id, `maps render` reads
+  nothing outside the checkout and names the place of an error without the file's content.
+- The command line prints text of a commons with control characters as visible escapes.
+- The capture time of a photo is for the owner; visitors get `taken_at: null`. The order of the
+  photos is as before.
+
 - Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
   underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
   maps, also as `default_map`, the gas note and the site and area names as logged are the owner's

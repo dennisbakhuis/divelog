@@ -6,8 +6,13 @@ reference app that doubles as the standalone deployment.
 
 **Status:** 0.8.0 (`divelog-server` and `@divelog/kit`; commons search, near me and the
 optional atlas, see [CHANGELOG.md](CHANGELOG.md)), not yet published to PyPI, npm or a
-public registry; consumers build the server image from `packages/server` and vendor the kit as a
-packed tarball (`pnpm --filter @divelog/kit build && pnpm pack`). API major 1, data format 1.
+public registry; consumers build the server image from `packages/server` and install the kit and
+the CLI from this repository at a release tag. API major 1, data format 1:
+
+```sh
+pnpm add "github:dennisbakhuis/divelog#v0.8.0&path:packages/kit"
+uvx --from "git+https://github.com/dennisbakhuis/divelog@v0.8.0#subdirectory=packages/server" divelog --help
+```
 
 Logs are personal. Dive sites are shared through the public `divelog-sites` commons, which an
 instance layers under its own log.

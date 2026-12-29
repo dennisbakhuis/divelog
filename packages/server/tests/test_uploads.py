@@ -214,3 +214,26 @@ async def test_photos_are_processed_off_the_event_loop(
     )
     assert upload.status_code == 201
     assert threads and threads[0] is not threading.main_thread()
+
+
+async def test_the_capture_time_of_a_photo_is_for_the_owner(
+    client: AsyncClient, owner_client: AsyncClient, store: Store
+) -> None:
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0x9003] = "2026:10:24 10:15:30"
+    site_id = store.dives[1].site
+    for path, sent in (("dives/1", "dive.jpg"), (f"sites/{site_id}", "site.jpg")):
+        upload = await owner_client.post(
+            f"{ADMIN}/{path}/attachments",
+            files={"file": (sent, jpeg(exif=exif), "image/jpeg")},
+            data={"public": "true"},
+        )
+        assert upload.status_code == 201, upload.text
+        assert upload.json()["taken_at"] == "2026-10-24T10:15:30"
+
+    for path in ("dives/1", f"sites/{site_id}"):
+        for who, expected in ((client, None), (owner_client, "2026-10-24T10:15:30")):
+            answer = (await who.get(f"/api/v1/dive/{path}")).json()
+            media = answer.get("site", answer)["attachments"]
+            taken = [a["taken_at"] for a in media if a["original_name"] in ("dive.jpg", "site.jpg")]
+            assert taken and set(taken) == {expected}, (path, taken)

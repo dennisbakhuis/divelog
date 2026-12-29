@@ -183,7 +183,8 @@
       </label>
     {/if}
     <span class="muted">
-      or drop them here. Photos get resized variants and stripped EXIF; scans keep full size.
+      or drop them here. Photos get resized variants and lose their EXIF data; the capture time is
+      kept and only you see it. Scans keep full size.
       {#if kind === 'map'}
         A map to trace over stays private unless you tick “public”.
       {/if}

@@ -4,12 +4,15 @@
 filled, lines, edges between nodes, node dots with labels, a north arrow and, for maps drawn to
 scale, a scale bar. The output is 1600 px wide on white and byte-for-byte the same on every run,
 so commons CI can attach it to a pull request. ``divelog maps changed --base <ref>`` prints the
-ids of the drawn maps that differ from a git ref.
+ids of the drawn maps that differ from a git ref. Both read only regular files inside the
+checkout, and only names of lowercase letters, digits and hyphens count as map ids.
 """
 
 import argparse
 import json
 import math
+import re
+import sys
 import unicodedata
 from collections.abc import Iterable
 from functools import cache
@@ -19,6 +22,7 @@ from typing import TextIO
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import ValidationError
 
+from divelog_server.core.text import printable
 from divelog_server.store.files import read_json
 from divelog_server.store.gitfiles import GitFilesError, GitTree
 from divelog_server.store.models import SiteMapRecord
@@ -29,6 +33,7 @@ HEADER = 70
 MIN_HEIGHT = 500
 MAX_HEIGHT = 2400
 DRAWN = Path("maps") / "drawn"
+MAP_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 Point = tuple[float, float]
 Colour = tuple[int, int, int]
@@ -254,8 +259,19 @@ def resolve_map(spec: str, root: Path) -> Path:
     return root / DRAWN / f"{spec}.json"
 
 
+def leaves_root(path: Path, root: Path) -> bool:
+    """Whether ``path`` is a link, or lies under ``root`` by name and elsewhere in fact."""
+    if path.is_symlink():
+        return True
+    under_root = path.absolute().is_relative_to(root.absolute())
+    return under_root and not path.resolve().is_relative_to(root.resolve())
+
+
 def changed_maps(root: Path, base: str) -> list[str]:
     """Ids of the drawn maps under ``root`` that are new or differ from git ``base``.
+
+    A file that is not a regular file of the checkout, or whose name is not a map id, is left
+    out with a warning on stderr.
 
     Raises
     ------
@@ -267,6 +283,9 @@ def changed_maps(root: Path, base: str) -> list[str]:
     before = tree.read(p for p in tree.paths() if p.startswith(prefix) and p.endswith(".json"))
     changed = []
     for path in sorted((root / DRAWN).glob("*.json")):
+        if not MAP_ID.fullmatch(path.stem) or leaves_root(path, root):
+            print(f"{printable(path.name)}: skipped, not a map file", file=sys.stderr)
+            continue
         relative = f"{prefix}{path.name}"
         old = before.get(relative)
         try:
@@ -281,13 +300,21 @@ def changed_maps(root: Path, base: str) -> list[str]:
 def cmd_render(args: argparse.Namespace, out: TextIO) -> int:
     """``divelog maps render``: one map JSON to a PNG."""
     path = resolve_map(args.map, args.root)
+    if leaves_root(path, args.root):
+        print(printable(f"{path}: not a regular file of the checkout"), file=out)
+        return 1
     if not path.is_file():
-        print(f"{path}: no such map", file=out)
+        print(printable(f"{path}: no such map"), file=out)
         return 1
     try:
         record = SiteMapRecord.model_validate(read_json(path))
-    except (ValueError, ValidationError) as exc:
-        print(f"{path}: {exc}", file=out)
+    except ValidationError as exc:
+        for error in exc.errors():
+            where = ".".join(str(p) for p in error["loc"])
+            print(printable(f"{path}: {where}: {error['msg']}"), file=out)
+        return 1
+    except ValueError as exc:
+        print(printable(f"{path}: {exc}"), file=out)
         return 1
     render_png(record, args.out)
     print(args.out, file=out)

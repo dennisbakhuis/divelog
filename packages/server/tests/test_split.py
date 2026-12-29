@@ -1,5 +1,7 @@
+import re
 import subprocess
 from datetime import date
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -318,7 +320,15 @@ def test_commons_manifest_and_fixed_files(result: SplitResult, to: Path) -> None
     )
     assert yaml.safe_load((to / "redirects.yaml").read_text()) == {}
     workflow = (to / ".github" / "workflows" / "validate.yml").read_text()
-    assert "uvx --from divelog-server divelog validate --kind sites ." in workflow
+    source = f"git+https://github.com/dennisbakhuis/divelog@v{version('divelog-server')}"
+    source += "#subdirectory=packages/server"
+    assert f'DIVELOG: "{source}"' in workflow
+    assert 'uvx --from "$DIVELOG" divelog validate --kind sites .' in workflow
+    assert f'uvx --from "{source}" divelog validate' in (to / "README.md").read_text()
+    assert yaml.safe_load(workflow)["permissions"] == {"contents": "read"}
+    assert "persist-credentials: false" in workflow
+    actions = re.findall(r"uses: (\S+)", workflow)
+    assert actions and all(re.search(r"@[0-9a-f]{40}$", a) for a in actions)
 
 
 def test_commons_is_one_git_commit(result: SplitResult, to: Path) -> None:
