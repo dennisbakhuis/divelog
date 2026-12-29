@@ -58,15 +58,16 @@ function split(state: EditorState, hit: Extract<Act['hit'], { on: 'edge' }>) {
   const ringed = end(state);
   const { map, id } = splitEdge(state.map, hit, hit.at, state.newId('n'));
   if (!id) return;
-  state.commit(map);
+  // The ringed station at an end of this very line is joined to it already.
+  const from = ringed === hit.from || ringed === hit.to ? null : ringed;
+  // One tap is one step for Undo.
+  state.commit(from ? toggleEdge(map, from, id) : map);
   if (state.legs.includes(legKey(hit.from, hit.to))) {
     state.drew(hit.from, id);
     state.drew(id, hit.to);
   }
-  // The ringed station at an end of this very line is joined to it already.
-  const from = ringed === hit.from || ringed === hit.to ? null : ringed;
   if (from) {
-    join(state, from, id);
+    state.drew(from, id);
     joined(state, id);
   } else {
     state.run = [id];

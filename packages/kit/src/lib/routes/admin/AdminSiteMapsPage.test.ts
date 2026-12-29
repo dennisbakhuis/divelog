@@ -323,6 +323,27 @@ describe('AdminSiteMapsPage list', () => {
   });
 });
 
+it('says in the bar that there is no connection when the server cannot be reached', async () => {
+  fakeFetch({});
+  const answer = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') throw new TypeError('Load failed');
+    return answer(url, init);
+  });
+  const shore = fakeMap({ id: 'm1', title: 'Shore' });
+  const { target, button, destroy } = mountPage(fakeSite({ maps: [drawnRef(shore)] }));
+  button('Edit Shore')!.click();
+  await settle();
+  const title = target.querySelector<HTMLInputElement>('.editor [data-field="title"] input')!;
+  title.value = 'Shore and pier';
+  title.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  button('Save')!.click();
+  await settle();
+  expect(target.querySelector('.bar [role="status"]')!.textContent).toContain('No connection');
+  destroy();
+});
+
 describe('AdminSiteMapsPage unsaved work', () => {
   const KEY = 'dl-map-draft:nld-example';
   const stored = fakeMap({ id: 'nld-example-1', site_id: 'nld-example', title: 'Shore' });

@@ -923,6 +923,12 @@
   .only-field .strip > :global(:focus-within) {
     flex: 1 1 auto;
   }
+  .only-field .strip > :global(.overlay-strip) {
+    align-items: stretch;
+  }
+  .only-field .strip > :global(.overlay-strip > :not(:focus-within)) {
+    display: none;
+  }
   /* No room for a list: the best match stands beside the field. */
   .only-field :global(.panel) {
     display: none;

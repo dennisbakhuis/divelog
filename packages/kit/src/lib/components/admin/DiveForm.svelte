@@ -899,6 +899,7 @@
   function markSaved(snapshot = formSnapshot(form, computerText)) {
     saved = snapshot;
     startedFrom = snapshot;
+    storedOverlay = JSON.parse(snapshot).map_annotation;
     clearBackup(storageKey);
     restoredAt = null;
   }

@@ -360,6 +360,24 @@ describe('select', () => {
     expect(e.state.map.lines[0].points.map((p) => p.y)).toEqual([0, 10, 0]);
   });
 
+  it('takes a station in a line that was joined to the ringed one back in one step', () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [20, 0],
+        [10, 20],
+      ]),
+    );
+    const before = e.state.map;
+    e.state.setTool('station');
+    e.tapNode('n3');
+    e.tap(5, 0, { on: 'edge', from: 'n1', to: 'n2', at: 0.25 });
+    expect(e.state.map.nodes).toHaveLength(4);
+    expect(e.state.map.edges.some((l) => l.from === 'n3' && l.to === 'n4')).toBe(true);
+    e.state.undo();
+    expect(e.state.map).toEqual(before);
+  });
+
   it('gives the whole map its size from one typed length', () => {
     const e = editor(
       cave([

@@ -967,6 +967,49 @@ describe('DiveForm save flow', () => {
     localStorage.clear();
   });
 
+  it('draws again after the drawing was removed with the form, without a false conflict', async () => {
+    const map = fakeMap({ id: 'm1', revision: 2 });
+    const site = fakeSite({ id: 'mex-tortuga', maps: [drawnRef(map)] });
+    const drawn = {
+      map_id: 'm1',
+      revision: 2,
+      route: [],
+      turn: null,
+      pins: [{ id: 'p1', x: 0, y: 0, note: 'Old' }],
+      path: [],
+      turn_at: null,
+      note: '',
+    };
+    const without = fakeDiveAdmin({ site_id: 'mex-tortuga', map_annotation: null });
+    const calls = fakeFetch({
+      'GET /api/v1/admin/dives/7': json(without),
+      'PUT /api/v1/admin/dives/7': json(without),
+      'PUT /api/v1/admin/dives/7/map-annotation': json(without),
+    });
+    const { target, app } = render({
+      dive: fakeDiveAdmin({ site_id: 'mex-tortuga', map_annotation: drawn }),
+      sites: [site],
+    });
+    button(target, 'Remove route').click();
+    flushSync();
+    saveButton(target).click();
+    await settle();
+    button(target, 'Draw on the map').click();
+    flushSync();
+    const frame = () => target.querySelector('dialog.map-frame') as HTMLElement;
+    button(frame(), 'More').click();
+    flushSync();
+    type(frame().querySelector<HTMLInputElement>('.more input')!, 'Cold');
+    button(frame(), 'Save').click();
+    await settle();
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual([
+      '/api/v1/admin/dives/7',
+      '/api/v1/admin/dives/7/map-annotation',
+    ]);
+    unmount(app);
+    localStorage.clear();
+  });
+
   it('does not ask on a shallow navigation', () => {
     fakeFetch();
     vi.mocked(beforeNavigate).mockClear();

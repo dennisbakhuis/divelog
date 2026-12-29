@@ -106,6 +106,7 @@
   let expanded = $state(false);
   let failure = $state('');
   let signedOut = $state(false);
+  let offline = $state(false);
   /** Unsaved work of an earlier visit that was put back. */
   let restored = $state<{ at: number; newer: boolean } | null>(null);
   /** What a save or a brought back version says: the coming `message` of the editor. */
@@ -251,6 +252,7 @@
     lastSaved = null;
     failure = '';
     signedOut = false;
+    offline = false;
     restored = null;
     startedFrom = map && 'revision' in map ? Number(map.revision) : 0;
     sentMap = null;
@@ -382,6 +384,7 @@
   async function addPicture(file: File): Promise<UnderlayOption | null> {
     failure = '';
     signedOut = false;
+    offline = false;
     try {
       const attachment = await adminUpload<Attachment>(
         adminApi('sites', site.id, 'attachments'),
@@ -430,6 +433,7 @@
     saving = true;
     failure = '';
     signedOut = false;
+    offline = false;
     said = null;
     try {
       const outcome = await saveMap(adminJson, {
@@ -496,6 +500,7 @@
       sentMap = outcome.sent;
       keep();
       signedOut = outcome.kind === 'signed-out';
+      offline = outcome.kind === 'offline';
       failure = failureText(outcome, !unkept);
       if (!expanded) toast.show({ kind: 'error', message: failure });
     } finally {
@@ -815,6 +820,7 @@
                 : 'Saved'}
           message={failure}
           signIn={signedOut ? urls.admin.login() : ''}
+          {offline}
           canSave={unsaved}
           {saving}
           notice={said
