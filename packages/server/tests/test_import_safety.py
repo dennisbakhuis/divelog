@@ -210,7 +210,7 @@ async def test_import_never_overwrites_a_person(
         assert store.dives[number].people == ["kim_de_boer"]
 
 
-async def test_imported_site_notes_and_position_are_not_public(
+async def test_imported_site_is_public_and_its_notes_are_not(
     client: AsyncClient, owner_client: AsyncClient, store: Store
 ) -> None:
     site = (
@@ -221,7 +221,8 @@ async def test_imported_site_notes_and_position_are_not_public(
     site_id = response.json()["sites"][0]["site_id"]
     public = await client.get(f"/api/v1/dive/sites/{site_id}")
     assert public.status_code == 200, public.text
-    assert "4711" not in public.text and "12.3456" not in public.text
+    assert "4711" not in public.text
+    assert public.json()["site"]["lat"] == 12.3456
     mine = (await owner_client.get(f"{ADMIN}/sites/{site_id}")).json()
     assert mine["private"]["notes"] == "Gate code 4711, park behind the barn."
     assert mine["lat"] == 12.3456

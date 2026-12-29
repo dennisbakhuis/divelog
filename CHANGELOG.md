@@ -7,8 +7,7 @@ unless a section says otherwise.
 
 - Server imports: an import writes over no profile file and no person that is there, and an
   attached profile is added to the dive as it is at that moment. A new dive site from a
-  Subsurface file starts with its position hidden (region only) and the file's notes as
-  owner-only notes; set it to exact in the site editor. Computer serials must be letters and
+  Subsurface file keeps the file's notes as owner-only notes. Computer serials must be letters and
   digits, impossible numbers are left out, and very large or unusual files are refused (XML with
   a document type declaration, more than a million samples, a log over 4 MB).
 - Server: a stored file that no record points at, such as the raw file of an import, is served to

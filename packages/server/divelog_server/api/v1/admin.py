@@ -1513,7 +1513,6 @@ async def admin_import_subsurface(
                 lon=draft_site.lon,
                 subsurface_uuid=uuid or None,
                 notes=draft_site.description or None,
-                location_visibility="region_only",
             )
             if not dry_run:
                 resolved = await store.save_site(resolved, f"Import site {site_id}")
