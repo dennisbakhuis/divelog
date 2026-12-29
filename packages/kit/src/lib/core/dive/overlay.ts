@@ -52,6 +52,7 @@ export type OldMap = {
   known?: boolean;
   /** How many stations, objects, lines and areas the whole old map had. */
   size?: number;
+  /** The stations that got another id since, in place of `renamed_nodes` of the map of now. */
   renamed?: Record<string, string>;
   nodes: readonly Placeable[];
   edges: readonly { from: string; to: string }[];
@@ -62,7 +63,7 @@ export type OldMap = {
 /** The map an overlay is placed on. */
 export type PlaceMap = {
   revision?: number;
-  renamed_nodes?: Record<string, string>;
+  renamed_nodes?: Record<string, string> | null;
   nodes: readonly (Placeable & { type?: string })[];
   edges: readonly { from: string; to: string }[];
   lines: readonly Shape[];
@@ -99,7 +100,7 @@ export type PlacedTurn = MapPoint & {
 export type OverlayState = 'as-drawn' | 'follows' | 'look';
 
 /** Why an overlay needs a look. */
-export type LookReason = 'anew' | 'gone' | 'differs' | 'unknown';
+export type LookReason = 'anew' | 'gone' | 'differs' | 'moved' | 'unknown';
 
 /** A move, turn and scale: `x' = a*x - b*y + dx`, `y' = b*x + a*y + dy`. */
 export type Similarity = { a: number; b: number; dx: number; dy: number };
@@ -120,6 +121,8 @@ export const LOOK_REASON: Record<LookReason, string> = {
   anew: 'The map was drawn anew. The dive is shown as it was drawn on the old one.',
   gone: 'A part of the line of this dive is not on the map any more. That part is shown as it was drawn.',
   differs: 'The line runs differently now. That part is shown as it was drawn.',
+  moved:
+    'Things on the map moved, and not all the same way. Check where this dive goes through open water.',
   unknown:
     'A part of this dive was drawn on an older version of the map, and that version is not there any more.',
 };
@@ -134,8 +137,16 @@ const BLIND_SHARE = 0.05;
 const BLIND_METRES = 1;
 const STILL = 0.05;
 const SAME = 0.01;
+/** The share of the shared stations that has to have moved as one for a move of the whole map. */
+const WHOLE_SHARE = 0.85;
+/** Things that moved the same way, within these metres, moved together. */
+const TOGETHER = 0.5;
+const NEAREST = 3;
+const SHAPE_PICKS = 60;
 const SAMPLES = 16;
 const FIT_PICKS = 12;
+/** On a wide map 2 % would hide that a part of it moved and the rest did not. */
+const FIT_METRES = 2;
 const MAX_STEPS = 5000;
 const OBJECTS = ['object', 'platform', 'wreck'];
 const NOTHING = { nodes: [], edges: [], lines: [], areas: [] };
@@ -149,6 +160,9 @@ export function moveBy(move: Similarity, p: MapPoint): MapPoint {
 
 const gap = (p: MapPoint, q: MapPoint) => Math.hypot(p.x - q.x, p.y - q.y);
 const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+const minus = (p: MapPoint, q: MapPoint): MapPoint => ({ x: p.x - q.x, y: p.y - q.y });
+const plus = (p: MapPoint, q: MapPoint): MapPoint => ({ x: p.x + q.x, y: p.y + q.y });
+const square = (p: MapPoint, q: MapPoint) => (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
 const between = (p: MapPoint, q: MapPoint, f: number): MapPoint => ({
   x: p.x + (q.x - p.x) * f,
   y: p.y + (q.y - p.y) * f,
@@ -180,8 +194,8 @@ export function distanceToLine(points: readonly MapPoint[], p: MapPoint): number
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
-    const square = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-    const f = square ? ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / square : 0;
+    const size = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const f = size ? ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / size : 0;
     best = Math.min(best, gap(between(a, b, Math.min(1, Math.max(0, f))), p));
   }
   return best;
@@ -200,16 +214,16 @@ function similarityOf(pairs: readonly MovedPair[]): Similarity | null {
     tx += to.x / n;
     ty += to.y / n;
   }
-  let [square, real, imaginary] = [0, 0, 0];
+  let [size, real, imaginary] = [0, 0, 0];
   for (const { from, to } of pairs) {
     const [x, y, u, v] = [from.x - sx, from.y - sy, to.x - tx, to.y - ty];
-    square += x * x + y * y;
+    size += x * x + y * y;
     real += x * u + y * v;
     imaginary += x * v - y * u;
   }
-  if (square < 1e-9) return null;
-  const a = real / square;
-  const b = imaginary / square;
+  if (size < 1e-9) return null;
+  const a = real / size;
+  const b = imaginary / size;
   return { a, b, dx: tx - a * sx + b * sy, dy: ty - b * sx - a * sy };
 }
 
@@ -225,21 +239,26 @@ function spread(points: readonly MapPoint[]): number {
   return Math.hypot(maxX - minX, maxY - minY);
 }
 
-/**
- * How the whole map moved, from the same stations then and now, or null when no single move
- * explains more than half of them. A few stations that were corrected do not pull it along.
- */
-export function fitMove(pairs: readonly MovedPair[]): Similarity | null {
+/** The move most stations made, whether it is one of the whole map, and if it holds for half. */
+type Fit = { move: Similarity | null; whole: boolean; half: boolean };
+
+function bestMove(pairs: readonly MovedPair[]): Fit {
   const n = pairs.length;
+  const none: Fit = { move: null, whole: false, half: false };
+  // A few single corrections, or one on a small map, do not make it another move.
+  const whole = (count: number) =>
+    n - count <= Math.max(n > 2 ? 1 : 0, Math.floor((1 - WHOLE_SHARE) * n + 1e-9));
   const still = pairs.filter((p) => gap(p.from, p.to) <= STILL).length;
-  if (still * 2 >= n) return STAY;
-  if (n === 1) return null;
+  if (whole(still)) return { move: STAY, whole: true, half: true };
+  if (still * 2 >= n) return { move: STAY, whole: false, half: true };
+  if (n === 1) return none;
   if (n === 2) {
     const before = gap(pairs[0].from, pairs[1].from);
     const after = gap(pairs[0].to, pairs[1].to);
-    return Math.abs(after - before) <= 0.01 * before ? similarityOf(pairs) : null;
+    const move = Math.abs(after - before) <= 0.01 * before ? similarityOf(pairs) : null;
+    return { move, whole: move !== null, half: move !== null };
   }
-  const near = Math.max(0.5, 0.02 * spread(pairs.map((p) => p.to)));
+  const near = Math.min(FIT_METRES, Math.max(0.5, 0.02 * spread(pairs.map((p) => p.to))));
   const agree = (move: Similarity) => pairs.filter((p) => gap(moveBy(move, p.from), p.to) <= near);
   const picks = Math.min(n, FIT_PICKS);
   const pick = (i: number) => pairs[Math.floor((i * n) / picks)];
@@ -251,14 +270,39 @@ export function fitMove(pairs: readonly MovedPair[]): Similarity | null {
       if (found.length > best.length) best = found;
     }
   }
-  if (best.length < 3 || best.length * 2 <= n) return null;
+  if (best.length < 3 || best.length * 2 <= n) return none;
   let move = similarityOf(best);
   for (let round = 0; round < 2 && move; round++) {
     const again = agree(move);
     if (again.length < 3) break;
     move = similarityOf(again);
   }
-  return move && Math.hypot(move.a, move.b) > 0.01 ? move : null;
+  if (!move || Math.hypot(move.a, move.b) <= 0.01) return none;
+  return { move, whole: whole(agree(move).length), half: true };
+}
+
+/**
+ * How the whole map moved, from the same stations then and now, or null when no single move
+ * explains at least 85 % of them (or all but one). A few stations that were corrected do not pull
+ * it along.
+ */
+export function fitMove(pairs: readonly MovedPair[]): Similarity | null {
+  const { move, whole } = bestMove(pairs);
+  return whole ? move : null;
+}
+
+/** The points of a line or area then and now; with another number of points the nearest ones. */
+function shapePairs(then: readonly MapPoint[], now: readonly MapPoint[]): MovedPair[] {
+  if (!now.length) return [];
+  if (then.length === now.length) return then.map((from, i) => ({ from, to: now[i] }));
+  const step = Math.ceil(then.length / SHAPE_PICKS);
+  return then
+    .filter((_, i) => i % step === 0)
+    .map((from) => {
+      let to = now[0];
+      for (const q of now) if (square(q, from) < square(to, from)) to = q;
+      return { from, to };
+    });
 }
 
 // ── an old overlay as parts ─────────────────────────────────────────────────
@@ -339,17 +383,29 @@ export function placeOverlay(
   const old: OldMap = was ?? (unchanged ? map : { known: false, ...NOTHING });
   const known = old.known !== false;
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const renamed: Record<string, string> = { ...map.renamed_nodes, ...old.renamed };
+  const renamed: Record<string, string> = old.renamed ?? map.renamed_nodes ?? {};
+  /** Stations whose id another station has now. */
+  const strangers = new Set<string>();
 
+  /**
+   * The id a station has now. A new name goes before a station that has the old one now; without
+   * the renamed one that is the same station only when it is still in its place.
+   */
   function now(id: string): string | null {
-    const seen = new Set<string>();
-    let at = id;
-    while (!nodes.has(at)) {
-      if (seen.has(at) || !Object.hasOwn(renamed, at)) return null;
-      seen.add(at);
+    if (strangers.has(id)) return null;
+    const here = nodes.has(id) ? id : null;
+    if (here && unchanged) return here;
+    const seen = new Set([id]);
+    let last: string | null = null;
+    for (let at = id; Object.hasOwn(renamed, at) && !seen.has(renamed[at]);) {
       at = renamed[at];
+      seen.add(at);
+      if (nodes.has(at)) last = at;
     }
-    return at;
+    if (last) return here && !known ? null : last;
+    if (!here || seen.size === 1) return here;
+    const then = oldAt.get(id);
+    return then && gap(then, nodes.get(here)!) <= TOGETHER ? here : null;
   }
   const station = (id: string): PlacedPoint => {
     const { x, y } = nodes.get(id)!;
@@ -408,32 +464,34 @@ export function placeOverlay(
   }
 
   // Did the whole map move, or is it another drawing altogether?
+  const same: MovedPair[] = [];
   const { move, anew } = unchanged ? { move: STAY, anew: false } : compare();
   const whole = anew || !move ? STAY : move;
 
   function compare(): { move: Similarity | null; anew: boolean } {
-    const pairs: MovedPair[] = [];
+    const found: (MovedPair & { id: string })[] = [];
     for (const [id, from] of oldAt) {
       const at = now(id);
-      if (at) pairs.push({ from, to: nodes.get(at)! });
+      if (at) found.push({ id, from, to: nodes.get(at)! });
     }
-    const stations = pairs.length;
-    let shared = stations;
+    const stations = found.length;
+    findStrangers(found);
+    same.push(...found.filter((p) => !strangers.has(p.id)));
+    let shared = same.length;
     for (const [then, list] of [
       [old.lines, map.lines],
       [old.areas, map.areas],
     ]) {
       const byId = new Map(list.map((s) => [s.id, s]));
       for (const shape of then) {
-        const same = byId.get(shape.id);
-        if (!same) continue;
+        const shown = byId.get(shape.id);
+        if (!shown) continue;
         shared++;
-        if (stations < 3 && same.points.length === shape.points.length)
-          shape.points.forEach((from, i) => pairs.push({ from, to: same.points[i] }));
+        if (stations < 3) same.push(...shapePairs(shape.points, shown.points));
       }
     }
-    const found = fitMove(pairs);
-    const frame = pairs.length >= 3 && found !== null;
+    const fit = bestMove(same);
+    const frame = same.length >= 3 && fit.half;
     const used = new Set<string>();
     for (const part of source) {
       for (const p of part.points) {
@@ -445,7 +503,31 @@ export function placeOverlay(
     const mostLost = used.size > 0 && lost * 2 > used.size;
     const size = old.size ?? old.nodes.length + old.lines.length + old.areas.length;
     const few = known ? size > 0 && shared * 2 < size && (mostLost || !used.size) : mostLost;
-    return { move: found, anew: !frame && (few || (pairs.length >= 3 && scrambled(pairs))) };
+    return {
+      move: fit.whole ? fit.move : null,
+      anew: !frame && (few || (same.length >= 3 && scrambled(same))),
+    };
+  }
+
+  /**
+   * A map that was numbered again: a station is somewhere else, and where it was there is now
+   * another one that was not there before. Its id is no longer about the same place.
+   */
+  function findStrangers(pairs: readonly (MovedPair & { id: string })[]) {
+    const base = fitMove(pairs) ?? STAY;
+    const moved = pairs.map((p) => ({ ...p, place: moveBy(base, p.from) }));
+    const placeOf = new Map(moved.map((p) => [now(p.id)!, p.place]));
+    for (const { id, place, to } of moved) {
+      const far = gap(place, to);
+      if (far <= TOGETHER) continue;
+      const near = Math.min(TOGETHER, 0.1 * far);
+      const taken = map.nodes.some((n) => {
+        if (gap(n, place) > near || n === to) return false;
+        const before = placeOf.get(n.id);
+        return !before || gap(before, n) > near;
+      });
+      if (taken) strangers.add(id);
+    }
   }
 
   /** Same ids, other places: ids that a new drawing happened to use again. */
@@ -545,38 +627,108 @@ export function placeOverlay(
 
   const shapesNow = new Map([...map.lines, ...map.areas].map((s) => [s.id, s]));
   const shapesThen = new Map([...old.lines, ...old.areas].map((s) => [s.id, s]));
+  const oldAreas = new Set(old.areas.map((a) => a.id));
 
-  /** How far the thing a loose point was tapped on moved, on top of the whole map. */
-  function carried(point: MapPoint, on: readonly string[]): MapPoint {
+  const astray = same.map((p) => minus(p.to, moveBy(whole, p.from)));
+  const wandered = (off: MapPoint) => Math.hypot(off.x, off.y) > TOGETHER;
+  const strays = astray.filter(wandered).length;
+  const alike = (offs: MapPoint[]) =>
+    offs.every((p) => offs.every((q) => Math.hypot(p.x - q.x, p.y - q.y) <= TOGETHER));
+
+  /** The places in `same` of the things that were nearest to a point, nearest first. */
+  function nearest(point: MapPoint, count: number): number[] {
+    const close: number[] = [];
+    same.forEach((p, i) => {
+      const far = square(p.from, point);
+      const place = close.findIndex((other) => far < square(same[other].from, point));
+      if (place < 0) close.push(i);
+      else close.splice(place, 0, i);
+      close.length = Math.min(close.length, count);
+    });
+    return close;
+  }
+
+  const companies = new Map<number, boolean>();
+  /** Whether a thing moved together with one beside it, so that it is no single correction. */
+  function inCompany(i: number): boolean {
+    let found = companies.get(i);
+    if (found === undefined) {
+      const beside = nearest(same[i].from, NEAREST + 1).filter((other) => other !== i);
+      found = beside.some((other) => alike([astray[i], astray[other]]));
+      companies.set(i, found);
+    }
+    return found;
+  }
+
+  /** Where a loose point goes, and whether that is beyond doubt. */
+  type Loose = { spot: PlacedPoint; sure: boolean };
+
+  /** Along with the whole map, or with the things around it when those moved together. */
+  function withTheMap(point: MapPoint): Loose {
+    const spot = moveBy(whole, point);
+    if (move && strays < 2) return { spot, sure: true };
+    const close = nearest(point, NEAREST);
+    const offs = close.map((i) => astray[i]);
+    const moved = close.filter((i) => wandered(astray[i]));
+    if (move && !moved.some(inCompany)) return { spot, sure: true };
+    // Right beside something that stayed, and far from what did not.
+    const far = (i: number) => square(same[i].from, point);
+    if (
+      close.length &&
+      moved.every((i) => far(i) >= 9 * far(close[0])) &&
+      !moved.includes(close[0])
+    )
+      return { spot, sure: true };
+    if (offs.length > 1 && alike(offs)) return { spot: plus(spot, offs[0]), sure: true };
+    return { spot, sure: false };
+  }
+
+  const shapeMoves = new Map<string, { pairs: MovedPair[]; move: Similarity | null }>();
+  function shapeMove(id: string, then: Shape, now: Shape) {
+    let found = shapeMoves.get(id);
+    if (!found) {
+      const pairs = shapePairs(then.points, now.points);
+      found = { pairs, move: pairs.length ? fitMove(pairs) : null };
+      shapeMoves.set(id, found);
+    }
+    return found;
+  }
+
+  /** Along with a thing it was tapped on; null when none of them says where to. */
+  function withThings(point: MapPoint, on: readonly string[]): Loose | null {
+    const spot = moveBy(whole, point);
     for (const id of on) {
       const at = now(id);
       const then = oldAt.get(id);
-      if (at && then) {
-        const from = moveBy(whole, then);
-        return { x: nodes.get(at)!.x - from.x, y: nodes.get(at)!.y - from.y };
+      if (at && then)
+        return { spot: plus(spot, minus(nodes.get(at)!, moveBy(whole, then))), sure: true };
+      const [shape, shown] = [shapesThen.get(id), shapesNow.get(id)];
+      if (!shape?.points.length || !shown) continue;
+      const { pairs, move: own } = shapeMove(id, shape, shown);
+      const outline = [...shape.points, shape.points[0]];
+      const edge = Math.max(0.5, 0.02 * spread(shape.points));
+      if (oldAreas.has(id) && distanceToLine(outline, point) > edge) {
+        // Inside an area: only an area that moved as a whole takes it along.
+        const along = own && moveBy(own, point);
+        if (along && gap(along, spot) > STILL) return { spot: along, sure: true };
+        continue;
       }
-      const [shape, same] = [shapesThen.get(id), shapesNow.get(id)];
-      if (!shape || !same || same.points.length !== shape.points.length) continue;
-      let best = Infinity;
-      let shift = { x: 0, y: 0 };
-      shape.points.forEach((p, i) => {
-        if (gap(p, point) >= best) return;
-        best = gap(p, point);
-        const from = moveBy(whole, p);
-        shift = { x: same.points[i].x - from.x, y: same.points[i].y - from.y };
-      });
-      return shift;
+      if (shape.points.length === shown.points.length) {
+        let near = pairs[0];
+        for (const p of pairs) if (square(p.from, point) < square(near.from, point)) near = p;
+        if (!own || gap(moveBy(own, near.from), near.to) > TOGETHER)
+          return { spot: plus(spot, minus(near.to, moveBy(whole, near.from))), sure: true };
+      }
+      return own ? { spot: moveBy(own, point), sure: true } : { spot, sure: false };
     }
-    return { x: 0, y: 0 };
+    return null;
   }
 
-  function loose(p: Drawn): PlacedPoint | null {
+  function loose(p: Drawn): Loose | null {
     if (p.x === null || p.y === null) return null;
     const drawn = { x: p.x, y: p.y };
-    if (anew || unchanged) return drawn;
-    const at = moveBy(whole, drawn);
-    const shift = carried(drawn, p.on ?? []);
-    return { x: at.x + shift.x, y: at.y + shift.y };
+    if (anew || unchanged) return { spot: drawn, sure: true };
+    return withThings(drawn, p.on ?? []) ?? withTheMap(drawn);
   }
 
   function anchored(p: Drawn): PlacedPoint | null {
@@ -610,12 +762,18 @@ export function placeOverlay(
         ways.push({ way: way && cut(way, on.start, on.end), code, free: false });
       }
     }
+    const unsure = new Set<number>();
     // A removed station lies where the line that was found has it, else where it was drawn.
     points.forEach((p, i) => {
       if (spots[i]) return;
       const before = ways[i - 1]?.way;
-      const found = before?.[before.length - 1] ?? ways[i]?.way?.[0] ?? loose(p);
-      spots[i] = found && { ...found };
+      const found = before?.[before.length - 1] ?? ways[i]?.way?.[0];
+      const free = found ? null : loose(p);
+      const missing = unchanged && !!(p.node || p.edge);
+      if (missing) codes.add('gone');
+      if (free && !free.sure) codes.add('moved');
+      if (missing || (free && !free.sure)) unsure.add(i);
+      spots[i] = found ? { ...found } : free && { ...free.spot };
     });
 
     const note = (i: number) => {
@@ -641,10 +799,12 @@ export function placeOverlay(
         piece = open(to);
         continue;
       }
-      const leg: PlacedLeg = { how: way || (free && !anew) ? 'follows' : 'drawn', source: i };
+      const water = free && !anew;
+      const doubt = water && (unsure.has(i) || unsure.has(to));
+      const leg: PlacedLeg = { how: way || (water && !doubt) ? 'follows' : 'drawn', source: i };
       const kind = kinds.get(i);
       if (kind) leg.kind = kind;
-      if (leg.how === 'drawn') codes.add(anew ? 'anew' : known ? code : 'unknown');
+      if (leg.how === 'drawn' && !doubt) codes.add(anew ? 'anew' : known ? code : 'unknown');
       for (const spot of way?.slice(1, -1) ?? []) {
         piece.points.push({ ...spot });
         piece.legs.push({ ...leg });
@@ -662,7 +822,14 @@ export function placeOverlay(
   }
 
   const pins = (annotation.pins ?? []).map((pin) => {
-    const spot = anchored(pin) ?? loose(pin)!;
+    const on = anchored(pin);
+    const free = on ? null : loose(pin)!;
+    const spot = on ?? free!.spot;
+    // A note is about the thing it hangs on.
+    const things = pin.on ?? [];
+    const lost = things.length > 0 && !things.some((id) => now(id) || shapesNow.has(id));
+    if (!on && !anew && (pin.node || pin.edge || lost)) codes.add(known ? 'gone' : 'unknown');
+    if (free && !free.sure) codes.add('moved');
     if (gap(spot, pin) > SAME) changed = true;
     return { ...pin, x: spot.x, y: spot.y };
   });
@@ -670,7 +837,9 @@ export function placeOverlay(
   let turned: PlacedTurn | null = null;
   if (turn && 'node' in turn) {
     const at = oldAt.get(turn.node);
-    const spot = anchored({ node: turn.node, x: null, y: null }) ?? (at && moveBy(whole, at));
+    const on = anchored({ node: turn.node, x: null, y: null });
+    if (!on && !anew) codes.add(known ? 'gone' : 'unknown');
+    const spot = on ?? (at && moveBy(whole, at));
     if (spot) turned = { ...spot, part: null, point: null };
   } else if (turn) {
     const at = placedAt.get(`${turn.part}|${turn.point}`);
@@ -681,7 +850,8 @@ export function placeOverlay(
   }
 
   if (anew) codes.add('anew');
-  const code = (['anew', 'gone', 'differs', 'unknown'] as const).find((c) => codes.has(c)) ?? null;
+  const code =
+    (['anew', 'gone', 'differs', 'moved', 'unknown'] as const).find((c) => codes.has(c)) ?? null;
   return {
     state: code ? 'look' : changed ? 'follows' : 'as-drawn',
     code,

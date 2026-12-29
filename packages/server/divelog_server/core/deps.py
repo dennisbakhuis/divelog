@@ -5,7 +5,7 @@ from fastapi import Depends, HTTPException, Request, Response, status
 
 from divelog_server.core.config import get_settings
 from divelog_server.services import auth as auth_service
-from divelog_server.services import signing
+from divelog_server.services import overlays, signing
 from divelog_server.store.git import GitRepo
 from divelog_server.store.manifest import locate_commons, read_manifest
 from divelog_server.store.models import DiveRecord
@@ -98,7 +98,13 @@ def reset_store() -> None:
     _state = None
 
 
-StoreDep = Annotated[Store, Depends(get_store)]
+async def ready_store(store: Annotated[Store, Depends(get_store)]) -> Store:
+    """The store for a request, with how the overlays stand worked out off the event loop."""
+    await overlays.prepare(store)
+    return store
+
+
+StoreDep = Annotated[Store, Depends(ready_store)]
 StateDep = Annotated[AuthState, Depends(get_state)]
 
 

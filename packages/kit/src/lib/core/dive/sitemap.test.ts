@@ -88,6 +88,21 @@ describe('site map editing', () => {
     expect(without.edges).toEqual([]);
   });
 
+  it('never gives a new station the id of one that was there before', () => {
+    const a = addNode(emptySiteMap(), 0, 0);
+    const b = addNode(a.map, 10, 0, a.id);
+    const again = addNode(removeNode(b.map, b.id), 0, 50, a.id);
+    expect(again.id).not.toBe(b.id);
+
+    const stored = normalizeSiteMap({
+      ...a.map,
+      retired_nodes: ['n2', 'n3'],
+      renamed_nodes: { n4: 'n5' },
+    });
+    expect(addNode(stored, 5, 5).id).toBe('n6');
+    expect(normalizeSiteMap(a.map)).not.toHaveProperty('retired_nodes');
+  });
+
   it('toggles a connection in either direction', () => {
     const a = addNode(emptySiteMap(), 0, 0);
     const b = addNode(a.map, 10, 0);

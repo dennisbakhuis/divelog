@@ -7,6 +7,7 @@ nothing.
 import json
 import logging
 import subprocess
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -49,9 +50,14 @@ class MapHistory:
         self.root = root
         self._versions: dict[str, tuple[SiteMapRecord, list[MapVersion]]] = {}
         self._records: dict[tuple[str, str], SiteMapRecord | None] = {}
+        self._reading = threading.RLock()
 
     def versions(self, current: SiteMapRecord) -> list[MapVersion]:
         """Every revision of a map that git has, newest first."""
+        with self._reading:
+            return self._all_versions(current)
+
+    def _all_versions(self, current: SiteMapRecord) -> list[MapVersion]:
         kept = self._versions.get(current.id)
         if kept is not None and kept[0] is current:
             return kept[1]
@@ -62,6 +68,10 @@ class MapHistory:
 
     def record(self, current: SiteMapRecord, revision: int) -> SiteMapRecord | None:
         """The map as it was at ``revision``, or None when git does not have it."""
+        with self._reading:
+            return self._record(current, revision)
+
+    def _record(self, current: SiteMapRecord, revision: int) -> SiteMapRecord | None:
         version = next((v for v in self.versions(current) if v.revision == revision), None)
         if version is None:
             return None

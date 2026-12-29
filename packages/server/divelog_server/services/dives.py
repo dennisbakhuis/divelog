@@ -8,6 +8,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
+from divelog_server.schemas.base import ApiModel
 from divelog_server.schemas.dive import (
     AdminDiveListItem,
     AttachmentOut,
@@ -35,7 +36,18 @@ from divelog_server.schemas.dive import (
     TripOut,
     TripRef,
 )
-from divelog_server.schemas.sitemap import LOCATOR, DiveMapAnnotation
+from divelog_server.schemas.sitemap import (
+    LOCATOR,
+    DiveMapAnnotation,
+    DiveMapPin,
+    MapArea,
+    MapLine,
+    MapNode,
+    MapOrigin,
+    OverlayLeg,
+    OverlayPart,
+    OverlayPoint,
+)
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import overlays
 from divelog_server.services import stats as stats_service
@@ -203,6 +215,8 @@ def site_map_out(store: Store, record: SiteMapRecord) -> SiteMapOut:
         {
             **record.model_dump(by_alias=True),
             "from_commons": store.map_origin.get(record.id) == "commons",
+            "retired_nodes": record.retired_nodes or None,
+            "renamed_nodes": record.renamed_nodes or None,
         }
     )
 
@@ -210,16 +224,51 @@ def site_map_out(store: Store, record: SiteMapRecord) -> SiteMapOut:
 def shown_map(store: Store, record: SiteMapRecord, owner: bool) -> SiteMapOut:
     """A drawn map as the viewer gets it.
 
-    Visitors get no tracing underlay, and no origin for a ``region_only`` site.
+    Visitors get no tracing underlay, and no origin for a ``region_only`` site. Of an earlier
+    version of a map they get the shapes, kinds and depths, and only the texts that the map of
+    now still has.
     """
     out = site_map_out(store, record)
     if owner:
         return out
-    hidden: dict[str, None] = {"underlay": None}
+    hidden: dict[str, None] = {"underlay": None, "retired_nodes": None, "renamed_nodes": None}
     site = store.sites.get(record.site_id)
     if site is None or site.location_visibility == "region_only":
         hidden["origin"] = None
+    current = store.maps.get(record.id)
+    if current is not record:
+        out = _with_texts_of(out, current)
     return out.model_copy(update=hidden)
+
+
+def _with_texts_of(old: SiteMapOut, current: SiteMapRecord | None) -> SiteMapOut:
+    """An earlier version of a map with only the texts, origin and changes ``current`` has."""
+    texts = {""}
+    if current is not None:
+        texts |= {current.title, current.notes}
+        texts |= {node.label for node in current.nodes}
+        texts |= {area.label for area in current.areas} | {line.label for line in current.lines}
+        texts |= {edge.note for edge in current.edges}
+    changes = current.changelog if current else []
+
+    def kept(text: str) -> str:
+        return text if text in texts else ""
+
+    def labelled[T: (MapNode, MapArea, MapLine)](things: list[T]) -> list[T]:
+        return [thing.model_copy(update={"label": kept(thing.label)}) for thing in things]
+
+    return old.model_copy(
+        update={
+            "title": kept(old.title),
+            "notes": kept(old.notes),
+            "nodes": labelled(old.nodes),
+            "areas": labelled(old.areas),
+            "lines": labelled(old.lines),
+            "edges": [e.model_copy(update={"note": kept(e.note)}) for e in old.edges],
+            "origin": old.origin if current and old.origin == current.origin else None,
+            "changelog": [entry for entry in old.changelog if entry in changes],
+        }
+    )
 
 
 def map_ref(store: Store, site: SiteRecord, ref: str, owner: bool) -> MapRef | None:
@@ -864,36 +913,87 @@ def clean_annotation(
     annotation: DiveMapAnnotation | None,
     site_id: str | None,
     stored: dict[str, Any] | None = None,
+    stored_site: str | None = None,
 ) -> dict[str, Any] | None:
     """The overlay to store for a dive at ``site_id``, checked against its map.
 
     One that is the same as ``stored`` stays as it is, whatever its map did since: it follows
     the map when it is shown. One with ``parts`` keeps those as sent, at the revision they were
-    drawn on. For an old one: follow renamed nodes, then drop route legs, turn and turn point
-    the map does not have.
+    drawn on.
 
-    Legs stay in swim order and may repeat: an out-and-back swims a leg twice. The annotation
-    moves to the map's revision only when every leg and the turn survived; otherwise it keeps
-    the revision it was drawn against, so the dive still shows as needing a look.
+    An old one keeps its route, turn, path and revision while those are not changed. After a
+    change it moves to the map's revision, with renamed nodes followed, when the map has every leg
+    and the turn; on an older revision it otherwise stays as sent, also with legs that are not on
+    the map any more. Legs stay in swim order and may repeat: an out-and-back swims a leg twice.
+
+    Fields of ``stored`` that this version does not know are kept.
+
+    Parameters
+    ----------
+    stored, stored_site
+        The overlay and the site of the dive before this change.
 
     Raises
     ------
     AnnotationError
-        The map does not exist, or it is not a map of ``site_id``.
+        The map does not exist, it is not a map of ``site_id``, or the overlay lies on the
+        locator map of another site.
     """
     if annotation is None:
         return None
+    before = _read_overlay(stored)
+    if before == annotation and stored_site == site_id:
+        return stored
     if annotation.map_id == LOCATOR:
-        if annotation.locator is None:
-            raise AnnotationError("An overlay on the locator map needs its position")
-        return annotation.model_dump(by_alias=True, mode="json")
+        site = store.sites.get(site_id) if site_id else None
+        moved = before is not None and stored_site != site_id
+        cleaned = _on_locator(annotation, site, before.locator if before else None, moved)
+        return _with_unknown(cleaned, stored)
     record = store.maps.get(annotation.map_id)
     if record is None:
         raise AnnotationError("Map not found")
     if record.site_id != site_id:
         raise AnnotationError(f"Map {record.id} is not a map of the dive's site")
-    if stored is not None and _same_overlay(annotation, stored):
+    if before == annotation:
         return stored
+    if annotation.parts is not None:
+        revision = min(annotation.revision, record.revision)
+        cleaned = annotation.model_copy(update={"revision": revision})
+    elif before is not None and _same_route(annotation, before):
+        cleaned = annotation.model_copy(update={"revision": before.revision})
+    else:
+        cleaned = _old_overlay(annotation, record)
+    if cleaned.turn_at is not None and cleaned.turn_at >= len(cleaned.path):
+        cleaned = cleaned.model_copy(update={"turn_at": None})
+    return _with_unknown(cleaned, stored)
+
+
+def _on_locator(
+    annotation: DiveMapAnnotation, site: SiteRecord | None, kept: MapOrigin | None, moved: bool
+) -> DiveMapAnnotation:
+    """An overlay on the locator map of ``site``.
+
+    ``kept`` is the origin it was drawn with, ``moved`` says that this was at another site.
+    """
+    origin = annotation.locator or kept
+    if origin is not None and origin == kept and not moved:
+        return annotation.model_copy(update={"locator": origin})
+    if origin is None:
+        raise AnnotationError("An overlay on the locator map needs its position")
+    if site is None or not overlays.at_site(origin, site):
+        raise AnnotationError(
+            "This dive is drawn on the map of another site. Remove the drawing or keep the site"
+        )
+    return annotation
+
+
+def _same_route(annotation: DiveMapAnnotation, before: DiveMapAnnotation) -> bool:
+    fields = {"map_id", "route", "turn", "path", "turn_at", "parts", "turned"}
+    return annotation.model_dump(include=fields) == before.model_dump(include=fields)
+
+
+def _old_overlay(annotation: DiveMapAnnotation, record: SiteMapRecord) -> DiveMapAnnotation:
+    """An overlay without parts, on the revision of the map where all of it is there."""
     current = renamed(record)
     node_ids = {n.id for n in record.nodes}
     edge_keys = {frozenset((e.from_, e.to)) for e in record.edges}
@@ -904,27 +1004,49 @@ def clean_annotation(
     route = [leg for leg in legs if frozenset((leg.from_, leg.to)) in edge_keys]
     turn = current(annotation.turn) if annotation.turn is not None else None
     kept_turn = turn if turn in node_ids else None
-    intact = len(route) == len(legs) and kept_turn == turn and annotation.parts is None
-    cleaned = annotation.model_copy(
-        update={
-            "revision": record.revision if intact else min(annotation.revision, record.revision),
-            "route": route,
-            "turn": kept_turn,
-            "turn_at": (
-                annotation.turn_at
-                if annotation.turn_at is not None and annotation.turn_at < len(annotation.path)
-                else None
-            ),
-        }
+    whole = len(route) == len(legs) and kept_turn == turn
+    if annotation.revision < record.revision and (not whole or annotation.path or annotation.pins):
+        return annotation
+    return annotation.model_copy(
+        update={"revision": record.revision, "route": route, "turn": kept_turn}
     )
-    return cleaned.model_dump(by_alias=True, mode="json")
 
 
-def _same_overlay(annotation: DiveMapAnnotation, stored: dict[str, Any]) -> bool:
+def _read_overlay(stored: dict[str, Any] | None) -> DiveMapAnnotation | None:
     try:
-        return DiveMapAnnotation.model_validate(stored) == annotation
+        return DiveMapAnnotation.model_validate(stored) if stored else None
     except ValueError:
-        return False
+        return None
+
+
+def _with_unknown(cleaned: DiveMapAnnotation, stored: dict[str, Any] | None) -> dict[str, Any]:
+    """The overlay as stored, with what a later version wrote into the one before it."""
+    data = cleaned.model_dump(by_alias=True, mode="json")
+    if not stored or stored.get("map_id") != cleaned.map_id:
+        return data
+    _keep_unknown(data, stored, DiveMapAnnotation)
+    for field, model in (("parts", OverlayPart), ("pins", DiveMapPin)):
+        before = {old.get("id"): old for old in _dicts(stored.get(field))}
+        for new in data.get(field) or ():
+            if (old := before.get(new["id"])) is None:
+                continue
+            _keep_unknown(new, old, model)
+            spots = {(p.get("x"), p.get("y")): p for p in _dicts(old.get("points"))}
+            for point in new.get("points") or ():
+                _keep_unknown(point, spots.get((point["x"], point["y"])) or {}, OverlayPoint)
+            legs = {(leg.get("at"), leg.get("kind")): leg for leg in _dicts(old.get("legs"))}
+            for leg in new.get("legs") or ():
+                _keep_unknown(leg, legs.get((leg["at"], leg["kind"])) or {}, OverlayLeg)
+    return data
+
+
+def _dicts(value: Any) -> list[dict[str, Any]]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _keep_unknown(new: dict[str, Any], old: dict[str, Any], model: type[ApiModel]) -> None:
+    known = {field.alias or name for name, field in model.model_fields.items()}
+    new.update({key: value for key, value in old.items() if key not in known})
 
 
 def tank_out(tank: TankRecord) -> TankOut:
@@ -1023,7 +1145,11 @@ def apply_dive_in(store: Store, dive: DiveRecord | None, data: DiveIn) -> DiveRe
     site = store.sites.get(data.site_id) if data.site_id else None
     payload["country"] = site.country if site else payload.get("country")
     payload["map_annotation"] = clean_annotation(
-        store, data.map_annotation, data.site_id, dive.map_annotation if dive else None
+        store,
+        data.map_annotation,
+        data.site_id,
+        dive.map_annotation if dive else None,
+        dive.site if dive else None,
     )
     payload["media"] = dive.media if dive else []
     payload["profiles"] = list(dive.profiles) if dive else []

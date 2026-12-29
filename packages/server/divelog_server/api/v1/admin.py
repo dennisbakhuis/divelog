@@ -311,7 +311,7 @@ async def admin_save_overlay(
     def change(dive: DiveRecord) -> dict[str, Any] | None:
         try:
             return dive_service.clean_annotation(
-                store, body.map_annotation, dive.site, dive.map_annotation
+                store, body.map_annotation, dive.site, dive.map_annotation, dive.site
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1113,11 +1113,17 @@ async def admin_seed_map(
 
 @router.put("/maps/{map_id}", response_model=SiteMapOut)
 async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> SiteMapOut:
-    """Overwrite the drawing; an unchanged one is not saved again."""
-    incoming = body.data.model_dump(by_alias=True)
+    """Overwrite the drawing; an unchanged one is not saved again.
+
+    A station that is taken off the map leaves its id in ``retired_nodes``. Another station that
+    comes with such an id gets a new one; the answer has it.
+    """
+    stored = _map_or_404(store, map_id)
+    earlier = await asyncio.to_thread(overlays.earlier_stations, store, stored, body.data)
 
     def change(record: SiteMapRecord) -> SiteMapRecord | None:
-        renamed = {**record.renamed_nodes, **body.renamed_nodes}
+        settled = overlays.settle_ids(record, body.data, body.renamed_nodes, earlier)
+        incoming, renamed = settled.data.model_dump(by_alias=True), settled.renamed
         same = record.model_dump(by_alias=True, include=set(incoming)) == incoming
         if same and renamed == record.renamed_nodes:
             return None
@@ -1131,6 +1137,7 @@ async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Sit
                 "revision": revision,
                 "changelog": changelog,
                 "renamed_nodes": renamed,
+                "retired_nodes": settled.retired,
             }
         )
 
@@ -1149,7 +1156,9 @@ async def admin_preview_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Ma
     Each dive comes with its overlay on the map as it is now and on the drawing sent.
     """
     record = _map_or_404(store, map_id)
-    return overlays.change_of_map(store, record, body.data, body.renamed_nodes)
+    return await asyncio.to_thread(
+        overlays.change_of_map, store, record, body.data, body.renamed_nodes
+    )
 
 
 @router.get("/maps/{map_id}/dives", response_model=list[MapDiveOut])

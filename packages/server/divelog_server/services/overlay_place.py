@@ -10,6 +10,7 @@ The rule under all rules: a line that is not surely the one that was dived keeps
 drawn. A wrong route is worse than an old one.
 """
 
+import heapq
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -35,6 +36,10 @@ LOOK_REASON: dict[LookReason, str] = {
         "That part is shown as it was drawn."
     ),
     "differs": "The line runs differently now. That part is shown as it was drawn.",
+    "moved": (
+        "Things on the map moved, and not all the same way. "
+        "Check where this dive goes through open water."
+    ),
     "unknown": (
         "A part of this dive was drawn on an older version of the map, and that version is "
         "not there any more."
@@ -51,7 +56,15 @@ STILL = 0.05
 SAME = 0.01
 SAMPLES = 16
 FIT_PICKS = 12
+FIT_METRES = 2.0
+"""On a wide map 2 % would hide that a part of it moved and the rest did not."""
 MAX_STEPS = 5000
+WHOLE_SHARE = 0.85
+"""The share of the shared stations that has to have moved as one for a move of the whole map."""
+TOGETHER = 0.5
+"""Things that moved the same way, within these metres, moved together."""
+NEAREST = 3
+SHAPE_PICKS = 60
 OBJECTS = frozenset({"object", "platform", "wreck"})
 
 
@@ -60,7 +73,8 @@ class Drawing:
     """The geometry of a map, or of as much of an old one as placing needs.
 
     ``known`` is False for an old map that could not be found; ``size`` counts what the whole
-    map had when this is only a part of it.
+    map had when this is only a part of it. ``renamed`` of an old map holds the stations that got
+    another id since, in place of what the map of now says.
     """
 
     nodes: Mapping[str, Spot] = field(default_factory=dict)
@@ -68,7 +82,7 @@ class Drawing:
     lines: Mapping[str, Sequence[Spot]] = field(default_factory=dict)
     areas: Mapping[str, Sequence[Spot]] = field(default_factory=dict)
     objects: frozenset[str] = frozenset()
-    renamed: Mapping[str, str] = field(default_factory=dict)
+    renamed: Mapping[str, str] | None = None
     revision: int = 1
     known: bool = True
     size: int | None = None
@@ -84,7 +98,7 @@ class Drawing:
             lines={s.id: [(p.x, p.y) for p in s.points] for s in drawn.lines},
             areas={s.id: [(p.x, p.y) for p in s.points] for s in drawn.areas},
             objects=frozenset(n.id for n in drawn.nodes if n.type in OBJECTS),
-            renamed=renamed or {},
+            renamed=renamed,
             revision=revision,
         )
 
@@ -175,6 +189,10 @@ def _move(move: Similarity, p: Spot) -> Spot:
 Pair = tuple[Spot, Spot]
 
 
+def _square(p: Spot, q: Spot) -> float:
+    return (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1])
+
+
 def _similarity(pairs: Sequence[Pair]) -> Similarity | None:
     n = len(pairs)
     sx = sum(s[0] for s, _ in pairs) / n
@@ -200,21 +218,30 @@ def _spread(points: Sequence[Spot]) -> float:
     return math.hypot(max(xs) - min(xs), max(ys) - min(ys))
 
 
-def fit_move(pairs: Sequence[Pair]) -> Similarity | None:
-    """How the whole map moved, from the same stations then and now.
+@dataclass(frozen=True)
+class _Fit:
+    """The move most stations made, whether it is one of the whole map, and if it holds for half."""
 
-    None when no single move, turn and scale explains more than half of them. A few stations
-    that were corrected do not pull it along.
-    """
+    move: Similarity | None = None
+    whole: bool = False
+    half: bool = False
+
+
+def _best_move(pairs: Sequence[Pair]) -> _Fit:
     n = len(pairs)
-    if sum(_gap(s, t) <= STILL for s, t in pairs) * 2 >= n:
-        return Similarity()
+    single = max(1 if n > 2 else 0, math.floor((1 - WHOLE_SHARE) * n + 1e-9))
+    still = sum(_gap(s, t) <= STILL for s, t in pairs)
+    if n - still <= single:
+        return _Fit(Similarity(), whole=True, half=True)
+    if still * 2 >= n:
+        return _Fit(Similarity(), half=True)
     if n == 1:
-        return None
+        return _Fit()
     if n == 2:
         before, after = _gap(pairs[0][0], pairs[1][0]), _gap(pairs[0][1], pairs[1][1])
-        return _similarity(pairs) if abs(after - before) <= 0.01 * before else None
-    near = max(0.5, 0.02 * _spread([t for _, t in pairs]))
+        both = _similarity(pairs) if abs(after - before) <= 0.01 * before else None
+        return _Fit(both, whole=both is not None, half=both is not None)
+    near = min(FIT_METRES, max(0.5, 0.02 * _spread([t for _, t in pairs])))
 
     def agree(move: Similarity) -> list[Pair]:
         return [(s, t) for s, t in pairs if _gap(_move(move, s), t) <= near]
@@ -229,7 +256,7 @@ def fit_move(pairs: Sequence[Pair]) -> Similarity | None:
             if len(found) > len(best):
                 best = found
     if len(best) < 3 or len(best) * 2 <= n:
-        return None
+        return _Fit()
     move = _similarity(best)
     for _ in range(2):
         if move is None:
@@ -238,7 +265,38 @@ def fit_move(pairs: Sequence[Pair]) -> Similarity | None:
         if len(again) < 3:
             break
         move = _similarity(again)
-    return move if move and math.hypot(move.a, move.b) > 0.01 else None
+    if move is None or math.hypot(move.a, move.b) <= 0.01:
+        return _Fit()
+    return _Fit(move, whole=n - len(agree(move)) <= single, half=True)
+
+
+def fit_move(pairs: Sequence[Pair]) -> Similarity | None:
+    """How the whole map moved, from the same stations then and now.
+
+    None when no single move, turn and scale explains at least 85 % of them (or all but one). A
+    few stations that were corrected do not pull it along.
+    """
+    fit = _best_move(pairs)
+    return fit.move if fit.whole else None
+
+
+def _shape_pairs(then: Sequence[Spot], now: Sequence[Spot]) -> list[Pair]:
+    """The points of a line or area then and now; with another number of them the nearest ones."""
+    if not now:
+        return []
+    if len(then) == len(now):
+        return list(zip(then, now, strict=True))
+    step = max(1, math.ceil(len(then) / SHAPE_PICKS))
+    return [(p, min(now, key=lambda q: _square(q, p))) for p in then[::step]]
+
+
+def _astray(p: Spot) -> bool:
+    return math.hypot(p[0], p[1]) > TOGETHER
+
+
+def _alike(moves: Sequence[Spot]) -> bool:
+    """Whether things moved together."""
+    return all(_gap(p, q) <= TOGETHER for p in moves for q in moves)
 
 
 def _anchored_point(point: OverlayAnchor, at: Spot) -> _Point:
@@ -302,6 +360,15 @@ def place_overlay(
     return _Placer(now, annotation, was).place()
 
 
+def lost_stations(now: Drawing, annotation: DiveMapAnnotation, was: Drawing) -> set[str]:
+    """The stations of the old map, or of the overlay, that the map of now does not have.
+
+    Also those whose id is about another station now.
+    """
+    placer = _Placer(now, annotation, was)
+    return {node for node in placer.old_at if placer.now(node) is None}
+
+
 class _Placer:
     """One overlay on one map: the lookups the rules share."""
 
@@ -311,7 +378,10 @@ class _Placer:
         self.unchanged = was is None and annotation.revision >= now.revision
         self.old = was if was is not None else now if self.unchanged else UNKNOWN
         self.known = self.old.known
-        self.renamed = {**now.renamed, **self.old.renamed}
+        names = self.old.renamed if self.old.renamed is not None else now.renamed
+        self.renamed = names or {}
+        self.strangers: set[str] = set()
+        self.same: list[Pair] = []
         self.next: dict[str, list[str]] = {}
         self.edges: set[Key] = set()
         for a, b in now.edges:
@@ -325,7 +395,12 @@ class _Placer:
         self._recall()
         self.searched: dict[tuple[str, ...], tuple[_Way, dict[str, float]]] = {}
         move, self.anew = (Similarity(), False) if self.unchanged else self._compare()
+        self.settled = move is not None
         self.whole = move if move and not self.anew else Similarity()
+        self.astray = [_minus(t, _move(self.whole, s)) for s, t in self.same]
+        self.strays = sum(map(_astray, self.astray))
+        self.companies: dict[int, bool] = {}
+        self.shape_moves: dict[str, tuple[list[Pair], Similarity | None]] = {}
         self.shapes_now = {**self.map.lines, **self.map.areas}
         self.shapes_then = {**self.old.lines, **self.old.areas}
         self.codes: set[LookReason] = set()
@@ -336,14 +411,29 @@ class _Placer:
     # ── the two maps ───────────────────────────────────────────────────────
 
     def now(self, node: str) -> str | None:
-        """The id a station has now, or None when it is gone."""
-        seen: set[str] = set()
-        while node not in self.map.nodes:
-            if node in seen or node not in self.renamed:
-                return None
-            seen.add(node)
+        """The id a station has now, or None when it is gone.
+
+        A new name goes before a station that has the old one now; without the renamed one that is
+        the same station only when it is still in its place.
+        """
+        if node in self.strangers:
+            return None
+        here = node if node in self.map.nodes else None
+        if here is not None and self.unchanged:
+            return here
+        then = self.old_at.get(node)
+        seen = {node}
+        last: str | None = None
+        while node in self.renamed and self.renamed[node] not in seen:
             node = self.renamed[node]
-        return node
+            seen.add(node)
+            if node in self.map.nodes:
+                last = node
+        if last is not None:
+            return last if here is None or self.known else None
+        if here is None or len(seen) == 1:
+            return here
+        return here if then and _gap(then, self.map.nodes[here]) <= TOGETHER else None
 
     def _station(self, node: str) -> PlacedPoint:
         x, y = self.map.nodes[node]
@@ -384,25 +474,28 @@ class _Placer:
 
     def _compare(self) -> tuple[Similarity | None, bool]:
         """How the whole map moved, and whether it is another drawing altogether."""
-        pairs: list[Pair] = []
+        found: list[tuple[str, Spot, Spot]] = []
         for node, at in self.old_at.items():
             current = self.now(node)
             if current is not None:
-                pairs.append((at, self.map.nodes[current]))
-        stations = shared = len(pairs)
+                found.append((node, at, self.map.nodes[current]))
+        stations = len(found)
+        self._find_strangers(found)
+        self.same = [(s, t) for node, s, t in found if node not in self.strangers]
+        shared = len(self.same)
         for then, shapes in (
             (self.old.lines, self.map.lines),
             (self.old.areas, self.map.areas),
         ):
             for shape_id, points in then.items():
-                same = shapes.get(shape_id)
-                if same is None:
+                shown = shapes.get(shape_id)
+                if shown is None:
                     continue
                 shared += 1
-                if stations < 3 and len(same) == len(points):
-                    pairs.extend(zip(points, same, strict=True))
-        found = fit_move(pairs)
-        frame = len(pairs) >= 3 and found is not None
+                if stations < 3:
+                    self.same.extend(_shape_pairs(points, shown))
+        fit = _best_move(self.same)
+        frame = len(self.same) >= 3 and fit.half
         used = {p.node for part in self.parts for p in part.points if p.node is not None}
         used |= {end for part in self.parts for p in part.points if p.edge for end in p.edge[:2]}
         lost = sum(self.now(node) is None for node in used)
@@ -410,7 +503,32 @@ class _Placer:
         few = most_lost
         if self.known:
             few = shared * 2 < self.old.count and (most_lost or not used)
-        return found, not frame and (few or (len(pairs) >= 3 and self._scrambled(pairs)))
+        anew = few or (len(self.same) >= 3 and self._scrambled(self.same))
+        return fit.move if fit.whole else None, not frame and anew
+
+    def _find_strangers(self, found: Sequence[tuple[str, Spot, Spot]]) -> None:
+        """Stations whose id another station has now, on a map that was numbered again.
+
+        Such a station is somewhere else, and where it was there is now another one that was not
+        there before.
+        """
+        base = fit_move([(s, t) for _, s, t in found]) or Similarity()
+        moved = [(node, self.now(node), _move(base, s), t) for node, s, t in found]
+        place_of = {current: place for _, current, place, _ in moved}
+        strangers = set()
+        for node, current, place, to in moved:
+            far = _gap(place, to)
+            if far <= TOGETHER:
+                continue
+            near = min(TOGETHER, 0.1 * far)
+            for other, at in self.map.nodes.items():
+                if other == current or _gap(at, place) > near:
+                    continue
+                before = place_of.get(other)
+                if before is None or _gap(before, at) > near:
+                    strangers.add(node)
+                    break
+        self.strangers = strangers
 
     def _scrambled(self, pairs: Sequence[Pair]) -> bool:
         """Same ids, other places: ids that a new drawing happened to use again."""
@@ -516,27 +634,80 @@ class _Placer:
 
     # ── points ─────────────────────────────────────────────────────────────
 
-    def _carried(self, point: Spot, on: Iterable[str]) -> Spot:
-        """How far the thing a loose point was tapped on moved, on top of the whole map."""
+    def _nearest(self, point: Spot, count: int) -> list[int]:
+        """The places in ``same`` of the things that were nearest to a point, nearest first."""
+        return heapq.nsmallest(
+            count, range(len(self.same)), key=lambda i: _square(self.same[i][0], point)
+        )
+
+    def _in_company(self, i: int) -> bool:
+        """Whether a thing moved together with one beside it, so that it is no single correction."""
+        if i not in self.companies:
+            beside = self._nearest(self.same[i][0], NEAREST + 1)
+            self.companies[i] = any(
+                _alike([self.astray[i], self.astray[other]]) for other in beside if other != i
+            )
+        return self.companies[i]
+
+    def _with_the_map(self, point: Spot) -> tuple[Spot, bool]:
+        """Along with the whole map, or with the things around it when those moved together.
+
+        Also says whether that is beyond doubt.
+        """
+        spot = _move(self.whole, point)
+        if self.settled and self.strays < 2:
+            return spot, True
+        close = self._nearest(point, NEAREST)
+        moved = [i for i in close if _astray(self.astray[i])]
+        if self.settled and not any(self._in_company(i) for i in moved):
+            return spot, True
+        far = {i: _square(self.same[i][0], point) for i in close}
+        if close and close[0] not in moved and all(far[i] >= 9 * far[close[0]] for i in moved):
+            return spot, True
+        moves = [self.astray[i] for i in close]
+        if len(moves) > 1 and _alike(moves):
+            return _plus(spot, moves[0]), True
+        return spot, False
+
+    def _shape_move(self, thing: str) -> tuple[list[Pair], Similarity | None]:
+        if thing not in self.shape_moves:
+            pairs = _shape_pairs(self.shapes_then[thing], self.shapes_now[thing])
+            self.shape_moves[thing] = pairs, fit_move(pairs) if pairs else None
+        return self.shape_moves[thing]
+
+    def _with_things(self, point: Spot, on: Iterable[str]) -> tuple[Spot, bool] | None:
+        """Along with a thing it was tapped on; None when none of them says where to."""
+        spot = _move(self.whole, point)
         for thing in on:
             current, then = self.now(thing), self.old_at.get(thing)
             if current is not None and then is not None:
-                return _minus(self.map.nodes[current], _move(self.whole, then))
-            shape, same = self.shapes_then.get(thing), self.shapes_now.get(thing)
-            if not shape or same is None or len(same) != len(shape):
+                here = self.map.nodes[current]
+                return _plus(spot, _minus(here, _move(self.whole, then))), True
+            shape, shown = self.shapes_then.get(thing), self.shapes_now.get(thing)
+            if not shape or shown is None:
                 continue
-            nearest = min(range(len(shape)), key=lambda i: _gap(shape[i], point))
-            return _minus(same[nearest], _move(self.whole, shape[nearest]))
-        return (0.0, 0.0)
+            pairs, own = self._shape_move(thing)
+            edge = max(0.5, 0.02 * _spread(shape))
+            if thing in self.old.areas and _distance_to([*shape, shape[0]], point) > edge:
+                along = _move(own, point) if own else spot
+                if _gap(along, spot) > STILL:
+                    return along, True
+                continue
+            if len(shape) == len(shown):
+                s, t = min(pairs, key=lambda pair: _square(pair[0], point))
+                if own is None or _gap(_move(own, s), t) > TOGETHER:
+                    return _plus(spot, _minus(t, _move(self.whole, s))), True
+            return (_move(own, point), True) if own else (spot, False)
+        return None
 
-    def _loose(self, p: _Point) -> PlacedPoint | None:
+    def _loose(self, p: _Point) -> tuple[PlacedPoint, bool] | None:
+        """Where a loose point goes, and whether that is beyond doubt."""
         if p.at is None:
             return None
         if self.anew or self.unchanged:
-            return PlacedPoint(x=p.at[0], y=p.at[1])
-        x, y = _move(self.whole, p.at)
-        dx, dy = self._carried(p.at, p.on)
-        return PlacedPoint(x=x + dx, y=y + dy)
+            return PlacedPoint(x=p.at[0], y=p.at[1]), True
+        (x, y), sure = self._with_things(p.at, p.on) or self._with_the_map(p.at)
+        return PlacedPoint(x=x, y=y), sure
 
     def _anchored(self, p: _Point) -> PlacedPoint | None:
         if self.anew:
@@ -560,15 +731,21 @@ class _Placer:
         pins = []
         for pin in self.annotation.pins:
             drawn = _anchored_point(pin, (pin.x, pin.y))
-            spot = self._anchored(drawn) or self._loose(drawn)
+            spot = self._anchored(drawn)
             if spot is None:
-                continue
+                self._check_pin(drawn)
+                loose = self._loose(drawn)
+                if loose is None:
+                    continue
+                spot, sure = loose
+                if not sure:
+                    self.codes.add("moved")
             self._note_change(drawn, spot)
             pins.append(pin.model_copy(update={"x": spot.x, "y": spot.y}))
         turn = self._place_turn()
         if self.anew:
             self.codes.add("anew")
-        order: tuple[LookReason, ...] = ("anew", "gone", "differs", "unknown")
+        order: tuple[LookReason, ...] = ("anew", "gone", "differs", "moved", "unknown")
         code = next((c for c in order if c in self.codes), None)
         return PlacedOverlay(
             state="look" if code else "follows" if self.changed else "as-drawn",
@@ -580,11 +757,23 @@ class _Placer:
             moved=self.whole,
         )
 
+    def _lose(self) -> None:
+        if not self.anew:
+            self.codes.add("gone" if self.known else "unknown")
+
+    def _check_pin(self, p: _Point) -> None:
+        """A note is about the thing it hangs on: without that it needs a look."""
+        things = any(self.now(t) is not None or t in self.shapes_now for t in p.on)
+        if p.node is not None or p.edge is not None or (p.on and not things):
+            self._lose()
+
     def _place_turn(self) -> PlacedTurn | None:
         if self.turn is None:
             return None
         if isinstance(self.turn, str):
             spot = self._anchored(_Point(at=None, node=self.turn))
+            if spot is None:
+                self._lose()
             at = self.old_at.get(self.turn)
             if spot is None and at is not None:
                 x, y = _move(self.whole, at)
@@ -619,12 +808,22 @@ class _Placer:
         points = part.points
         spots = [self._anchored(p) for p in points]
         ways = self._ways(part, spots)
+        unsure: set[int] = set()
         for i, p in enumerate(points):
             if spots[i] is not None:
                 continue
+            if self.unchanged and (p.node is not None or p.edge is not None):
+                self.codes.add("gone")
+                unsure.add(i)
             before = ways[i - 1].spots if 0 < i <= len(ways) else None
             after = ways[i].spots if i < len(ways) else None
-            spots[i] = before[-1] if before else after[0] if after else self._loose(p)
+            spots[i] = before[-1] if before else after[0] if after else None
+            loose = self._loose(p) if spots[i] is None else None
+            if loose is not None:
+                spots[i], sure = loose
+                if not sure:
+                    self.codes.add("moved")
+                    unsure.add(i)
         piece = self._open(part, 0, spots) if points else None
         for i, way in enumerate(ways):
             to = (i + 1) % len(points)
@@ -636,9 +835,11 @@ class _Placer:
                 self.codes.add("anew" if self.anew else "gone" if never else "unknown")
                 piece = self._open(part, to, spots)
                 continue
-            follows = way.spots is not None or (way.free and not self.anew)
+            water = way.free and not self.anew
+            doubt = water and (i in unsure or to in unsure)
+            follows = way.spots is not None or (water and not doubt)
             leg = PlacedLeg(how="follows" if follows else "drawn", source=i, kind=part.kinds.get(i))
-            if not follows:
+            if not follows and not doubt:
                 self.codes.add("anew" if self.anew else way.code if self.known else "unknown")
             for spot in way.spots[1:-1] if way.spots else ():
                 piece.points.append(PlacedPoint(x=spot.x, y=spot.y, node=spot.node))
@@ -681,6 +882,10 @@ def _link(of: dict[str, list[str]], edges: set[Key], a: str, b: str) -> None:
 
 def _minus(p: Spot, q: Spot) -> Spot:
     return (p[0] - q[0], p[1] - q[1])
+
+
+def _plus(p: Spot, q: Spot) -> Spot:
+    return (p[0] + q[0], p[1] + q[1])
 
 
 def _bend(points: Sequence[Spot], start: Spot, end: Spot) -> list[Spot]:

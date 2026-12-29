@@ -280,10 +280,15 @@ describe('the dive page opened from a mailed sign link', () => {
         a.textContent?.trim(),
         !!target.querySelector(a.getAttribute('href')!),
       ]);
-    expect(links(mountPage(open, mapped))).toEqual([
+    const prints = (target: HTMLElement) => target.textContent!.includes('Save as picture');
+    const signer = mountPage(open, mapped);
+    expect(links(signer)).toEqual([
       ['See the map of the dive', true],
       ['Back to signing the dive', true],
     ]);
+    expect(prints(signer), 'no buttons to print between the map and the way back').toBe(false);
+    destroy?.();
+    expect(prints(mountPage(null, mapped))).toBe(true);
     destroy?.();
     expect(links(mountPage({ ...open, state: 'used', note }, mapped))).toEqual([]);
     destroy?.();

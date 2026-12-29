@@ -39,7 +39,7 @@ async def test_renamed_nodes_are_followed_and_the_annotation_moves_to_the_map_re
     assert public["annotation_dropped_legs"] == 0
 
 
-async def test_a_dropped_leg_keeps_the_revision_so_the_dive_stays_stale(
+async def test_a_leg_that_is_not_on_the_map_any_more_stays_in_the_dive(
     commons_owner_client: AsyncClient,
 ) -> None:
     body = await dive_body(
@@ -51,13 +51,17 @@ async def test_a_dropped_leg_keeps_the_revision_so_the_dive_stays_stale(
     saved = await commons_owner_client.put(f"{ADMIN}/dives/1", json=body)
     assert saved.status_code == 200, saved.text
     out = saved.json()
-    assert out["map_annotation"]["route"] == [{"from": "b", "to": "c"}]
+    assert out["map_annotation"]["route"] == [
+        {"from": "old-b", "to": "c"},
+        {"from": "c", "to": "gone"},
+    ]
     assert out["map_annotation"]["revision"] == 1
+    assert out["overlay"]["state"] == "look"
     public = (await commons_owner_client.get("/api/v1/dive/dives/1")).json()
     assert public["annotation_stale"] is True
 
 
-async def test_a_lost_turn_keeps_the_revision(commons_owner_client: AsyncClient) -> None:
+async def test_a_lost_turn_stays_in_the_dive(commons_owner_client: AsyncClient) -> None:
     body = await dive_body(
         commons_owner_client,
         1,
@@ -65,7 +69,7 @@ async def test_a_lost_turn_keeps_the_revision(commons_owner_client: AsyncClient)
         map_annotation=annotation([("a", "b")], revision=1, turn="nowhere"),
     )
     out = (await commons_owner_client.put(f"{ADMIN}/dives/1", json=body)).json()
-    assert out["map_annotation"]["turn"] is None
+    assert out["map_annotation"]["turn"] == "nowhere"
     assert out["map_annotation"]["revision"] == 1
 
 

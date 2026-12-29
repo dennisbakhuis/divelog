@@ -1024,6 +1024,9 @@ export interface paths {
     /**
      * Admin Update Map
      * @description Overwrite the drawing; an unchanged one is not saved again.
+     *
+     *     A station that is taken off the map leaves its id in ``retired_nodes``. Another station that
+     *     comes with such an id gets a new one; the answer has it.
      */
     put: operations['admin_update_map_api_v1_admin_maps__map_id__put'];
     post?: never;
@@ -4604,7 +4607,7 @@ export interface components {
        */
       state: 'as-drawn' | 'follows' | 'look';
       /** Code */
-      code: ('anew' | 'gone' | 'differs' | 'unknown') | null;
+      code: ('anew' | 'gone' | 'differs' | 'moved' | 'unknown') | null;
       /** Reason */
       reason: string;
       /** Parts */
@@ -5358,7 +5361,8 @@ export interface components {
      * @description A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first.
      *
      *     ``from_commons`` marks a shared map: it cannot be changed here, only copied. Visitors get
-     *     no ``underlay``, and no ``origin`` when the site is ``region_only``.
+     *     no ``underlay``, and no ``origin`` when the site is ``region_only``. ``retired_nodes`` and
+     *     ``renamed_nodes`` name the ids a new station may not get; the owner's alone, for the editor.
      */
     SiteMapOut: {
       /**
@@ -5419,6 +5423,12 @@ export interface components {
        * @default false
        */
       from_commons: boolean;
+      /** Retired Nodes */
+      retired_nodes?: string[] | null;
+      /** Renamed Nodes */
+      renamed_nodes?: {
+        [key: string]: string;
+      } | null;
     };
     /**
      * SiteMapSeedIn

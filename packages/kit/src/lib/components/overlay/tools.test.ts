@@ -25,6 +25,12 @@ const said = () => {
 describe('Route on a cave map', () => {
   beforeEach(() => void on(CAVE));
 
+  it('stops saying that a tap was beside the line after a tap on it', () => {
+    route.act(tap(50, 60), desk);
+    route.act(tapNode(CAVE, 'c'), desk);
+    expect(words()).toMatch(/^200 m in/);
+  });
+
   it('draws the way from the entrance on the first tap', () => {
     expect(words()).toBe('Tap how far you went. The way there is drawn for you.');
     route.act(tapNode(CAVE, 'c'), desk);
@@ -51,6 +57,7 @@ describe('Route on a cave map', () => {
   it('takes no tap beside the line, and loose points on a free line until a station', () => {
     route.act(tap(50, 60), desk);
     expect(desk.parts).toEqual([]);
+    expect(words()).toBe('That is beside the line. Tap on the line, or press Free line.');
     route.command({ type: 'letter', letter: 'f' }, desk);
     route.act(tap(50, 60), desk);
     route.act(tap(70, 60), desk);

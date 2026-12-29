@@ -10,6 +10,7 @@ export type HintState =
   | { at: 'route-none'; cave: boolean }
   | { at: 'route-first'; metres: number; deepest: number | null }
   | { at: 'route-on'; cave: boolean; metres: number }
+  | { at: 'route-missed' }
   | { at: 'route-free' }
   | { at: 'route-followed'; what: string }
   | { at: 'route-closed'; metres: number }
@@ -64,6 +65,8 @@ export function hintFor(state: HintState, touch: boolean): Hint {
         : {
             text: `${metresOf(state.metres)}. ${Tap} on. ${Tap} the start to close the round.`,
           };
+    case 'route-missed':
+      return { text: `That is beside the line. ${Tap} on the line, or press Free line.` };
     case 'route-free':
       return { text: `${Tap} along the way. ${Tap} a station to go on along the line.` };
     case 'route-followed':

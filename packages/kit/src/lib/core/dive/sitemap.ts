@@ -149,6 +149,10 @@ export type SiteMap = {
   notes: string;
   origin: MapOrigin | null;
   underlay: MapUnderlay | null;
+  /** Ids of stations and objects that were taken off the map: no other one may get them. */
+  retired_nodes?: string[] | null;
+  /** Old ids of stations that got another one. */
+  renamed_nodes?: Record<string, string> | null;
 };
 
 /** A stored map as the API returns it; `revision` counts saves, git holds the history. */
@@ -521,6 +525,12 @@ export function normalizeSiteMap(input: unknown): SiteMap {
   const lat = numberOrNull(origin?.lat);
   const lon = numberOrNull(origin?.lon);
   const under = raw.underlay as Record<string, unknown> | null | undefined;
+  const retired = (Array.isArray(raw.retired_nodes) ? raw.retired_nodes : []).filter(
+    (id): id is string => typeof id === 'string',
+  );
+  const renamed = Object.entries(raw.renamed_nodes ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
   return {
     version: 3,
     kind,
@@ -544,6 +554,8 @@ export function normalizeSiteMap(input: unknown): SiteMap {
             opacity: Math.min(1, Math.max(0, numberOrNull(under.opacity) ?? 0.5)),
           }
         : null,
+    ...(retired.length ? { retired_nodes: retired } : {}),
+    ...(renamed.length ? { renamed_nodes: Object.fromEntries(renamed) } : {}),
   };
 }
 
@@ -557,6 +569,24 @@ export function nextId(existing: { id: string }[], prefix: string): string {
   return `${prefix}${n}`;
 }
 
+/**
+ * An id for a new station or object. One that another had before is never given again, or a dive
+ * drawn there would be shown at the new one.
+ */
+export function nextNodeId(
+  map: Pick<SiteMap, 'nodes' | 'retired_nodes' | 'renamed_nodes'>,
+  prefix = 'n',
+): string {
+  const used = new Set([
+    ...map.nodes.map((n) => n.id),
+    ...(map.retired_nodes ?? []),
+    ...Object.entries(map.renamed_nodes ?? {}).flat(),
+  ]);
+  let n = map.nodes.length + 1;
+  while (used.has(`${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
+}
+
 export function findNode(map: SiteMap, id: string): MapNode | undefined {
   return map.nodes.find((n) => n.id === id);
 }
@@ -567,7 +597,7 @@ export function addNode(
   y: number,
   connectTo: string | null = null,
 ): { map: SiteMap; id: string } {
-  const id = nextId(map.nodes, 'n');
+  const id = nextNodeId(map);
   const first: NodeType = map.kind === 'sitemap' ? 'entry' : 'entrance';
   // Objects (from OpenStreetMap, say) are not part of the way in.
   const type: NodeType = map.nodes.every(isObjectNode) ? first : 'station';
@@ -599,8 +629,10 @@ export function addNode(
 }
 
 export function removeNode(map: SiteMap, id: string): SiteMap {
+  if (!findNode(map, id)) return map;
   return {
     ...map,
+    retired_nodes: [...(map.retired_nodes ?? []).filter((other) => other !== id), id],
     nodes: map.nodes.filter((n) => n.id !== id),
     edges: map.edges.filter((e) => e.from !== id && e.to !== id),
     lines: map.lines.map((l) => untied(l, (on) => on === id)),

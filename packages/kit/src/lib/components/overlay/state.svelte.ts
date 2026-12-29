@@ -43,6 +43,8 @@ export type Flags = {
   lifted: boolean;
   /** Only one tap made this dive, and it can still start there. */
   begun: { part: string; point: number } | null;
+  /** The last tap was beside every line of a cave, where a route cannot go. */
+  missed: boolean;
   /** The last leg followed a drawn line; the way back to a straight one. */
   followed: { before: DiveMapAnnotation; spot: OverlayPoint; what: string } | null;
   /** Going on from this end of a part. */
@@ -57,6 +59,7 @@ const NO_FLAGS: Flags = {
   byHand: false,
   lifted: false,
   begun: null,
+  missed: false,
   followed: null,
   resume: null,
   wentOn: false,
@@ -167,7 +170,7 @@ export class OverlayState {
     if (same(overlay, draw.overlay) && !rest.map) return;
     this.steps = record(this.steps, draw, tag);
     this.draw = { ...draw, ...rest, overlay };
-    this.set({ followed: null, wentOn: false, said: null });
+    this.set({ missed: false, followed: null, wentOn: false, said: null });
   }
 
   preview(overlay: DiveMapAnnotation | null): void {
@@ -245,7 +248,7 @@ export class OverlayState {
   use(tool: ToolName): void {
     this.tool = tool;
     this.chosen = null;
-    this.set({ said: null, resume: null, byHand: false, wentOn: false });
+    this.set({ said: null, resume: null, byHand: false, wentOn: false, missed: false });
   }
 
   /** The kind the next mark gets: after one that was left comes the one that was picked up. */

@@ -9,7 +9,7 @@ from divelog_server.schemas.base import ApiModel
 from divelog_server.schemas.sitemap import DiveMapPin, MapEdgeRef, Metres, Sparse
 
 OverlayState = Literal["as-drawn", "follows", "look"]
-LookReason = Literal["anew", "gone", "differs", "unknown"]
+LookReason = Literal["anew", "gone", "differs", "moved", "unknown"]
 
 
 class OldPoint(ApiModel):

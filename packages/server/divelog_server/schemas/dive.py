@@ -46,12 +46,15 @@ class TankOut(TankIn):
 AttachmentKind = Literal["photo", "scan", "map", "avatar", "video", "export"]
 
 
-class SiteMapOut(SiteMap):
+class SiteMapOut(Sparse, SiteMap):
     """A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first.
 
     ``from_commons`` marks a shared map: it cannot be changed here, only copied. Visitors get
-    no ``underlay``, and no ``origin`` when the site is ``region_only``.
+    no ``underlay``, and no ``origin`` when the site is ``region_only``. ``retired_nodes`` and
+    ``renamed_nodes`` name the ids a new station may not get; the owner's alone, for the editor.
     """
+
+    LEFT_OUT = frozenset({"retired_nodes", "renamed_nodes"})
 
     id: str
     site_id: str
@@ -60,6 +63,8 @@ class SiteMapOut(SiteMap):
     changelog: list[ChangeEntry] = Field(default_factory=list)
     updated_at: datetime | None
     from_commons: bool = False
+    retired_nodes: list[str] | None = None
+    renamed_nodes: dict[str, str] | None = None
 
 
 class SiteMapIn(ApiModel):

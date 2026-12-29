@@ -26,7 +26,7 @@ def drawing(raw: dict[str, Any], revision: int = 1) -> Drawing:
         lines={k: [(x, y) for x, y in points] for k, points in raw.get("lines", {}).items()},
         areas={k: [(x, y) for x, y in points] for k, points in raw.get("areas", {}).items()},
         objects=frozenset(raw.get("objects", ())),
-        renamed=raw.get("renamed", {}),
+        renamed=raw.get("renamed"),
         revision=revision,
     )
 

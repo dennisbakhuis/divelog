@@ -10,6 +10,11 @@ unless a section says otherwise.
   follows it where it surely can and keeps its own shape elsewhere; no dive is rewritten.
 - Server: earlier versions of a drawn map from the log's git history, what saving a map does to its
   dives, the dives on a map, and saving only the overlay of a dive.
+- A station that is taken off a map leaves its id in `retired_nodes`, and no other station gets it.
+  The answer of the admin routes has `retired_nodes` and `renamed_nodes`. Saving a note on an older
+  overlay leaves its route alone, and a leg that is not on the map any more stays in the dive.
+- An overlay on the locator map belongs to its site: saving the dive at another site with it is
+  refused. Of an earlier version of a map, visitors get the texts that the map still has.
 
 - A buddy's sign link works for 30 days (`SIGN_INVITE_DAYS`, was 7), still for one signature. The
   sign box says which name visitors see. Visitors never get a last name: the choice "full name" of a

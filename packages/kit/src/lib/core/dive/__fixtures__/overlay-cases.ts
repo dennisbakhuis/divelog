@@ -47,7 +47,7 @@ export function caseMap(raw: RawMap, revision = 1): PlaceMap & OldMap {
   return {
     known: raw.known,
     revision,
-    renamed: raw.renamed ?? {},
+    ...(raw.renamed ? { renamed: raw.renamed } : {}),
     renamed_nodes: raw.renamed ?? {},
     nodes: Object.entries(raw.nodes ?? {}).map(([id, [x, y]]) => ({
       id,

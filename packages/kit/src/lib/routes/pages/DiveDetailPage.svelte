@@ -523,7 +523,7 @@
         pins={routeAnnotation?.pins ?? []}
       />
       <MapLegend map={diveMap} />
-      <MapSheet source={sheet} />
+      {#if !canSign}<MapSheet source={sheet} />{/if}
       {#if dive.site && mapFromCommons({ ref: diveMap.id, collection: 'drawn' }, dive.site.origin)}
         <SiteAttribution
           origin={dive.site.origin}

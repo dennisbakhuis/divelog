@@ -12,7 +12,7 @@ import {
   findNode,
   isObjectNode,
   lineLength,
-  nextId,
+  nextNodeId,
   removeNode,
   toLatLon,
   updateArea,
@@ -181,7 +181,7 @@ export function duplicateObject(
   const taken = (x: number) => map.nodes.some((n) => apart(n, { x, y: node.y }) < step * 0.6);
   let x = node.x + step;
   while (taken(x) && x < LIMIT) x += step;
-  const copy = nextId(map.nodes, 'n');
+  const copy = nextNodeId(map);
   const twin = { ...node, id: copy, x: cm(x) };
   return { map: { ...map, nodes: [...map.nodes, twin] }, id: copy };
 }
@@ -413,7 +413,7 @@ export function splitEdge(
   const b = old && findNode(map, old.to);
   if (!a || !b || !(share > 0 && share < 1)) return { map, id: '', depth: null };
   const part = old.from === edge.from ? share : 1 - share;
-  const id = nextId(map.nodes, 'n');
+  const id = nextNodeId(map);
   const station: MapNode = {
     id,
     ...at(between(a, b, part)),

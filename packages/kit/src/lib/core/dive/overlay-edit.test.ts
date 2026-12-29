@@ -498,3 +498,28 @@ describe('accepting', () => {
     expect(acceptPlaced(CAVE, dive, placeOverlay(CAVE, dive, CAVE)).pins).toEqual([pin]);
   });
 });
+
+describe('what the server refuses', () => {
+  const mark = (i: number) => ({ id: `n${i}`, x: i / 100, y: 0, type: 'object' as const });
+  const lake = draw({}, []);
+  const map = {
+    ...lake,
+    nodes: Array.from({ length: 12 }, (_, i) => ({ ...CAVE.nodes[0], ...mark(i + 1) })),
+  };
+
+  it('is a loose point on more than 8 things, so only the nearest 8 are kept', () => {
+    expect(spotAt(map, { x: 0, y: 0 }, 1, true).on).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `n${i}`),
+    );
+  });
+
+  it('is a station with the id of one that was taken off', () => {
+    const points = [
+      { x: 0, y: 50 },
+      { x: 9, y: 50 },
+    ];
+    const known = { ...lake, retired_nodes: ['n1'], renamed_nodes: { n2: 'n3' } };
+    const overlay = { ...EMPTY, parts: [{ id: '1', points }] };
+    expect(partToMap(known, overlay, '1').stations).toEqual(['n4', 'n5']);
+  });
+});

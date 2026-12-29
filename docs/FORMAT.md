@@ -124,12 +124,12 @@ it always did.
 | Field | What it holds |
 | --- | --- |
 | `parts` | pieces `{id, points, legs, closed}`, in the order they were dived; `id` is unique in the overlay |
-| `points` | `{x, y}` with at most one of `node: id` (on a station), `edge: {from, to, at}` (on a line, `at` from 0 to 1) and `on: [ids]` (loose, tapped on these lines, areas or objects) |
+| `points` | `{x, y}` with at most one of `node: id` (on a station), `edge: {from, to, at}` (on a line, `at` from 0 to 1) and `on: [ids]` (loose, tapped on these lines, areas or objects, 8 at most) |
 | `legs` | only the ones that were not plain swimming: `{at, kind}`, `at` is the index of the point the leg starts at, `kind` is `scooter` or `surface` |
 | `closed` | `true` for a round; the last point is not a repeat of the first |
 | `turned` | `{part, point}`: the part, and the index of the point in it, where the dive turned |
 | `pins` | `{id, x, y, note}` with the same anchors, and `kind`, `depth` (m), `minute` (of the dive), `ref` (a tank, photo or animal). Without `kind` it is a note; a kind a reader does not know is kept and shown as a note |
-| `locator` | `{lat, lon}` of (0, 0), only with `map_id: locator`: drawn on the locator map of a site without a drawn map |
+| `locator` | `{lat, lon}` of (0, 0), only with `map_id: locator`: drawn on the locator map of a site without a drawn map. It is the position of the dive's own site |
 
 When `parts` is there, it is the truth. `route`, `turn`, `path` and `turn_at` are still written
 with the nearest an older version can show: the whole lines that were dived, and the longest
@@ -153,6 +153,12 @@ map_annotation:
   pins:
   - {id: p1, x: 40, y: 0, note: Dropped the stage, node: t1, kind: stage, minute: 14}
 ```
+
+A loose point follows the things it is `on`, a move of the whole map (at least 85 % of the
+stations, or all but one), or the stations nearest to it when those moved together. A point inside
+an area follows only when the whole area moved. When that is not clear the point stays where it
+was drawn, and the dive is marked for a look. Fields a reader does not know are kept when the
+overlay is saved.
 
 `schema/v1/dive-overlay.json` is the JSON schema of `map_annotation`.
 `schema/cases/overlay-placement.json` holds what an overlay looks like after a change of the
@@ -261,7 +267,8 @@ depth, points [{x, y}]`, lines also `closed`), `notes` (where the drawing comes 
 `origin {lat, lon}` (where (0, 0) sits), `underlay` (tracing aid, never rendered), and the
 record fields `id, site_id, sort, revision, changelog, updated_at`. Node ids are stable
 because dives annotate routes by them: a removed id goes into `retired_nodes`, a rename into
-`renamed_nodes {old: new}`, with a revision bump. A copy names the map it started from in
+`renamed_nodes {old: new}`, with a revision bump. The map editor and the server do this on every
+save; an id leaves `retired_nodes` only when the station it belonged to comes back. A copy names the map it started from in
 `copied_from: "<id>@<revision>"`: a commons map proposed from a personal one
 (`"fra-ressel-p1@3"`, written by `divelog sites propose`) starts at revision 1 with one
 changelog entry, and `divelog sites adopt` uses the field to find the personal maps the commons

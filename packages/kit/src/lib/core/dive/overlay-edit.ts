@@ -26,7 +26,7 @@ import {
 import {
   edgeKey,
   isObjectNode,
-  nextId,
+  nextNodeId,
   type DiveMapAnnotation,
   type MapEdge,
   type MapEdgeRef,
@@ -39,6 +39,8 @@ type Overlay = DiveMapAnnotation;
 type End = 'start' | 'end';
 
 const SAME = 0.01;
+/** The most things a point can be on, for the server too. */
+const MOST_ON = 8;
 /** Going on is preferred to turning back until it is this many times as long. */
 const ONWARD = 2;
 
@@ -163,7 +165,7 @@ export function spotAt(
     ...map.lines.filter((l) => l.points.length && distanceToLine(l.points, p) <= reach),
     ...map.areas.filter((a) => inside(a.points, p)),
   ].map((thing) => (typeof thing === 'string' ? thing : thing.id));
-  return { x: p.x, y: p.y, ...(on.length ? { on: on.slice(0, 20) } : {}) };
+  return { x: p.x, y: p.y, ...(on.length ? { on: on.slice(0, MOST_ON) } : {}) };
 }
 
 /** The line a leg runs along, from the first to the second station of it; null off the line. */
@@ -1010,7 +1012,7 @@ export function partToMap(
     const near = nodes.find((n) => gap(n, p) <= SAME && !isObjectNode(n));
     if (near) return near.id;
     const node: MapNode = {
-      id: nextId(nodes, type === 't' ? 't' : 'n'),
+      id: nextNodeId({ ...map, nodes }, type === 't' ? 't' : 'n'),
       x: p.x,
       y: p.y,
       type,

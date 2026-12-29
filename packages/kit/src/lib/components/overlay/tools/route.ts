@@ -161,10 +161,11 @@ function deepest(state: OverlayState): number | null {
 }
 
 function hint(state: OverlayState): HintState {
-  const { free, followed, wentOn, begun } = state.flags;
+  const { free, followed, missed, wentOn, begun } = state.flags;
   const last = state.parts.at(-1);
   if (wentOn) return { at: 'going-on' };
   if (free) return { at: 'route-free' };
+  if (missed) return { at: 'route-missed' };
   if (!last) {
     if (state.overlay.map_id === 'locator') return { at: 'locator' };
     return { at: 'route-none', cave: state.cave };
@@ -191,6 +192,7 @@ export const route: Tool = {
     if (act.type !== 'tap') return;
     if (closing(state, act)) return;
     const spot = spotFor(state, act, state.flags.free);
+    state.set({ missed: !spot });
     if (spot) place(state, spot);
   },
   command(command, state) {

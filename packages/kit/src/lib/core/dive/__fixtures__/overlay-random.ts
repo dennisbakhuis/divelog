@@ -17,7 +17,8 @@ export function dice(seed: number): () => number {
   };
 }
 
-type Node = MapPoint & { type: string };
+/** `first` is the station of the first map that this one is; a new one has none. */
+type Node = MapPoint & { type: string; first?: string };
 /** `made` holds the lines of the first map this one was made from; none for a new passage. */
 type Edge = { from: string; to: string; made: Set<string> };
 type Shape = { id: string; points: MapPoint[] };
@@ -35,7 +36,7 @@ export const edgeOf = (a: string, b: string) => [a, b].sort().join('|');
 
 export function traced(map: PlaceMap): Traced {
   const nodes = new Map(
-    map.nodes.map((n) => [n.id, { x: n.x, y: n.y, type: n.type ?? 'station' }]),
+    map.nodes.map((n) => [n.id, { x: n.x, y: n.y, type: n.type ?? 'station', first: n.id }]),
   );
   const seen = new Set<string>();
   const edges = map.edges.flatMap(({ from, to }) => {
@@ -56,7 +57,7 @@ export function traced(map: PlaceMap): Traced {
 export function asMap(map: Traced, revision: number): PlaceMap & OldMap {
   return {
     revision,
-    nodes: [...map.nodes].map(([id, n]) => ({ id, ...n })),
+    nodes: [...map.nodes].map(([id, { x, y, type }]) => ({ id, x, y, type })),
     edges: map.edges.map(({ from, to }) => ({ from, to })),
     lines: map.lines,
     areas: map.areas,
@@ -134,6 +135,7 @@ export function edit(before: Traced, roll: () => number): Traced {
     if (close.length && roll() < 0.7) add(last, any(close), new Set());
   } else if (change < 0.95) {
     const other = `new${++fresh}`;
+    const again = roll();
     map.nodes.delete(id);
     map.nodes.set(other, node);
     map.edges = map.edges.map((e) => ({
@@ -141,7 +143,12 @@ export function edit(before: Traced, roll: () => number): Traced {
       to: e.to === id ? other : e.to,
       made: e.made,
     }));
-    if (roll() < 0.7) map.renamed[id] = other;
+    if (again < 0.3 && node.first === id) {
+      // The old id goes to a new station at the end of a passage nearby.
+      map.renamed[id] = other;
+      map.nodes.set(id, { ...near(node, 15), type: 'station' });
+      add(other, id, new Set());
+    } else if (roll() < 0.7) map.renamed[id] = other;
   } else {
     const turn = roll() * 6.28;
     const size = 0.5 + roll() * 2;
@@ -153,6 +160,57 @@ export function edit(before: Traced, roll: () => number): Traced {
     map.areas = shapes(map.areas);
   }
   return map;
+}
+
+/**
+ * The part of a map on one side moved as one, as after a survey was put right; `moved` tells for
+ * a spot which way the nearest station went.
+ */
+export function moveSide(map: PlaceMap, roll: () => number) {
+  const across = map.nodes.map((n) => n.x).sort((a, b) => a - b);
+  const border = across[Math.floor(across.length * (0.2 + roll() * 0.6))];
+  const [dx, dy] = [(roll() < 0.5 ? -1 : 1) * (3 + roll() * 25), roll() * 25];
+  const to = (p: MapPoint) => (p.x > border ? { x: p.x + dx, y: p.y + dy } : { x: p.x, y: p.y });
+  const now: PlaceMap = {
+    ...map,
+    revision: 2,
+    nodes: map.nodes.map((n) => ({ ...n, ...to(n) })),
+  };
+  const moved = (p: MapPoint): MapPoint => {
+    const off = (n: MapPoint) => Math.hypot(n.x - p.x, n.y - p.y);
+    const near = map.nodes.reduce((a, b) => (off(b) < off(a) ? b : a));
+    return { x: to(near).x - near.x, y: to(near).y - near.y };
+  };
+  return { now, moved };
+}
+
+/** The same map with its stations numbered from two of them on: the ids mean something else. */
+export function numbered(map: PlaceMap, roll: () => number): [PlaceMap, PlaceMap] {
+  const beside = new Map<string, string[]>(map.nodes.map((n) => [n.id, []]));
+  for (const { from, to } of map.edges) {
+    beside.get(from)?.push(to);
+    beside.get(to)?.push(from);
+  }
+  const from = (start: string, revision: number): PlaceMap => {
+    const order = [start];
+    for (const id of order)
+      for (const to of beside.get(id)!) if (!order.includes(to)) order.push(to);
+    const names = new Map(order.map((id, i) => [id, `n${i + 1}`]));
+    return {
+      revision,
+      nodes: order.map((id) => ({ ...map.nodes.find((n) => n.id === id)!, id: names.get(id)! })),
+      edges: map.edges
+        .filter((e) => names.has(e.from) && names.has(e.to))
+        .map((e) => ({ from: names.get(e.from)!, to: names.get(e.to)! })),
+      lines: [],
+      areas: [],
+    };
+  };
+  const first = map.nodes[Math.floor(roll() * map.nodes.length)].id;
+  const reached = [first];
+  for (const id of reached)
+    for (const to of beside.get(id)!) if (!reached.includes(to)) reached.push(to);
+  return [from(first, 1), from(reached[Math.floor(roll() * reached.length)], 2)];
 }
 
 /** A dive along the line, with a turn halfway a leg now and then, and a free piece. */
