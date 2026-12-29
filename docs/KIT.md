@@ -87,7 +87,8 @@ Pass the config to the client through a layout load, e.g. `return { divelogConfi
 
 `handleDivelog` resolves the signed-in owner from the session cookie into `locals.owner`, sends
 visitors of the editor to its login page, marks the editor `noindex` and the owner's pages
-`private, no-store`.
+`private, no-store`. When the server renews the session cookie on its answer to the hook, the hook
+gives it to the browser with the page.
 
 ```ts
 // src/hooks.server.ts

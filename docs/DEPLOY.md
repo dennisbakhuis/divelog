@@ -30,6 +30,18 @@ proxy in front of it:
 An IPv6 visitor is a whole /64. All visitors together get at most ten sign-in mails at once and
 then one per two minutes; they all go to `OWNER_EMAIL`.
 
+## How long a sign-in lasts
+
+A device stays signed in until it has not been used for `SESSION_DAYS` (90), and a year after
+signing in at the latest (`SESSION_MAX_DAYS`, 365). The end moves at most once a day. Both take 1
+to 3650 days, and the shorter one wins. A dive or a map being edited when the sign-in ends is kept:
+sign in from another tab and save again.
+
+"Sign out everywhere" in the editor, in the Menu on a phone and behind the arrow next to "Sign out"
+on a wide screen, ends the sign-in of every device and every sign-in link that is out
+(`POST /api/v1/auth/logout-everywhere`). Links that ask a buddy to sign a dive keep working.
+Sessions that ended and links that expired leave `STATE_DIR` with the next change to its file.
+
 ## What the server refuses
 
 - A body over 256 KB (413). With the owner's session the admin API takes 4 MB, and the upload and

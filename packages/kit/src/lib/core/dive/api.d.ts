@@ -381,6 +381,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/auth/logout-everywhere': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Logout Everywhere
+     * @description End every session of the owner, this one too, and every sign-in link that is out.
+     */
+    post: operations['logout_everywhere_api_v1_auth_logout_everywhere_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/meta/countries': {
     parameters: {
       query?: never;
@@ -5717,6 +5737,24 @@ export interface operations {
     };
   };
   logout_api_v1_auth_logout_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  logout_everywhere_api_v1_auth_logout_everywhere_post: {
     parameters: {
       query?: never;
       header?: never;

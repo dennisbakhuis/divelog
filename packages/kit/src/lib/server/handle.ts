@@ -4,7 +4,8 @@ import type { Handle } from '@sveltejs/kit/hooks';
 /**
  * The dive log's server hook: resolves the signed-in owner from the session
  * cookie, gates the editor behind the login page, keeps the editor out of
- * search engines and the owner's pages out of shared caches.
+ * search engines and the owner's pages out of shared caches. The backend renews
+ * the cookie of a session in use on its answer to this hook, so it is passed on.
  */
 import type { Divelog } from './divelog.js';
 
@@ -17,15 +18,21 @@ async function resolveOwner(
   divelog: Divelog,
   cookie: string | null,
   fetchFn: typeof fetch,
-): Promise<string | null> {
-  if (!cookie) return null;
+): Promise<{ owner: string | null; renewed: string[] }> {
+  if (!cookie) return { owner: null, renewed: [] };
+  const renewed: string[] = [];
+  const readCookies: typeof fetch = async (input, init) => {
+    const response = await fetchFn(input, init);
+    renewed.push(...response.headers.getSetCookie());
+    return response;
+  };
   try {
-    const me = await divelog.api<{ email: string }>(fetchFn, divelog.urls.api('/auth/me'), {
+    const me = await divelog.api<{ email: string }>(readCookies, divelog.urls.api('/auth/me'), {
       cookie,
     });
-    return me.email;
+    return { owner: me.email, renewed };
   } catch {
-    return null;
+    return { owner: null, renewed: [] };
   }
 }
 
@@ -39,11 +46,12 @@ export function handleDivelog(divelog: Divelog, options: HandleDivelogOptions = 
 
     // Any page may show the owner's private view, so the cookie is resolved
     // everywhere; a request without one costs nothing.
-    event.locals.owner = await resolveOwner(
+    const { owner, renewed } = await resolveOwner(
       divelog,
       event.request.headers.get('cookie'),
       event.fetch,
     );
+    event.locals.owner = owner;
     const isAdmin = pathname.startsWith(urls.admin.base);
     if (isAdmin) {
       const isLogin = pathname === login || pathname === `${login}/`;
@@ -54,7 +62,11 @@ export function handleDivelog(divelog: Divelog, options: HandleDivelogOptions = 
     }
 
     const response = await resolve(event);
-    if ((response.headers.get('content-type') ?? '').includes('text/html')) {
+    const isHtml = (response.headers.get('content-type') ?? '').includes('text/html');
+    // Only on answers no shared cache keeps: pages and their data, never an image or a feed.
+    if (isHtml || event.isDataRequest)
+      for (const cookie of renewed) response.headers.append('set-cookie', cookie);
+    if (isHtml) {
       if (isAdmin) response.headers.set('X-Robots-Tag', 'noindex, nofollow');
       if (event.locals.owner) response.headers.set('Cache-Control', 'private, no-store');
     }

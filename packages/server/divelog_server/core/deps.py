@@ -114,8 +114,8 @@ async def optional_owner(
     if not raw:
         return None
     session, renewed = await auth_service.resolve_and_renew(state, raw)
-    if renewed:
-        auth_service.set_session_cookie(response, raw)
+    if session is not None and renewed:
+        auth_service.set_session_cookie(response, raw, session)
     return session
 
 

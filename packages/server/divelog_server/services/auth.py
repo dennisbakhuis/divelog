@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 _MAGIC_LINK_LIMIT = 5
 _MAGIC_LINK_WINDOW = timedelta(minutes=10)
 _MAX_CLIENTS = 2000
+_RENEW_AFTER = timedelta(days=1)
 _OWNER_MAIL_BURST = 10
 _OWNER_MAIL_INTERVAL = timedelta(minutes=2)
 _recent_requests: dict[str, list[datetime]] = defaultdict(list)
@@ -181,77 +182,108 @@ async def request_magic_link(state: AuthState, email: str) -> None:
 
 
 async def redeem_magic_link(state: AuthState, token: str, user_agent: str) -> str | None:
-    """Exchange a valid, unused token for a session; return the raw session token."""
+    """Exchange a valid, unused token for a session; return the raw session token.
+
+    Both happen under one lock, so signing out everywhere ends the link or the session it gave.
+    """
     async with state.lock:
         row = state.tokens.get(hash_token(token))
         if row is None or row.used_at is not None or row.expires_at < _now():
             return None
         row.used_at = _now()
+        session_token = _open_session(state, row.email, user_agent) if is_owner(row.email) else None
         state.save()
-    if not is_owner(row.email):
-        return None
-    return await create_session(state, row.email, user_agent)
+    return session_token
 
 
 async def create_session(state: AuthState, email: str, user_agent: str) -> str:
-    settings = get_settings()
-    token = secrets.token_urlsafe(32)
+    """Store a new session and return its raw token."""
     async with state.lock:
-        state.sessions[hash_token(token)] = AdminSession(
-            token_hash=hash_token(token),
-            email=email,
-            created_at=_now(),
-            expires_at=_now() + timedelta(days=settings.SESSION_DAYS),
-            last_seen_at=_now(),
-            user_agent=user_agent[:300],
-        )
+        token = _open_session(state, email, user_agent)
         state.save()
     return token
+
+
+def _open_session(state: AuthState, email: str, user_agent: str) -> str:
+    settings = get_settings()
+    token = secrets.token_urlsafe(32)
+    now = _now()
+    state.sessions[hash_token(token)] = AdminSession(
+        token_hash=hash_token(token),
+        email=email,
+        created_at=now,
+        expires_at=now + timedelta(days=min(settings.SESSION_DAYS, settings.SESSION_MAX_DAYS)),
+        last_seen_at=now,
+        user_agent=user_agent[:300],
+    )
+    return token
+
+
+def _last_end(session: AdminSession) -> datetime:
+    return session.created_at + timedelta(days=get_settings().SESSION_MAX_DAYS)
+
+
+def session_end(session: AdminSession) -> datetime:
+    """When a session ends, at most ``SESSION_MAX_DAYS`` after signing in."""
+    return min(session.expires_at, _last_end(session))
+
+
+def _next_end(session: AdminSession, now: datetime) -> datetime | None:
+    """The end a session in use slides to, or None while it was moved less than a day ago."""
+    lifetime = timedelta(days=get_settings().SESSION_DAYS)
+    end = min(now + lifetime, _last_end(session))
+    moved_at = session.expires_at - lifetime
+    if end <= session.expires_at or now - moved_at < _RENEW_AFTER:
+        return None
+    return end
 
 
 def live_session(state: AuthState, token: str) -> AdminSession | None:
     """The session of a token while it lasts and its address is still the owner's."""
     session = state.sessions.get(hash_token(token))
-    if session is None or session.revoked_at is not None or session.expires_at < _now():
+    if session is None or session.revoked_at is not None or session_end(session) <= _now():
         return None
     return session if is_owner(session.email) else None
 
 
 async def resolve_session(state: AuthState, token: str) -> AdminSession | None:
-    """Look up a live session and slide its expiry when it is past halfway."""
+    """Look up a live session and slide its expiry, at most once a day."""
     session, _ = await resolve_and_renew(state, token)
     return session
 
 
 async def resolve_and_renew(state: AuthState, token: str) -> tuple[AdminSession | None, bool]:
-    """A live session, sliding its expiry when it is past halfway, and whether it slid.
+    """A live session, sliding its expiry at most once a day, and whether it slid.
 
     When it slid the browser's cookie has to be issued again: its ``max_age`` was set when the
     cookie was, and it would otherwise end before the session does.
     """
-    settings = get_settings()
     session = live_session(state, token)
-    now = _now()
     if session is None:
         return None, False
-    lifetime = timedelta(days=settings.SESSION_DAYS)
-    if session.expires_at - now < lifetime / 2:
-        async with state.lock:
-            session.expires_at = now + lifetime
-            session.last_seen_at = now
-            state.save()
-        return session, True
+    now = _now()
     session.last_seen_at = now
-    return session, False
+    if _next_end(session, now) is None:
+        return session, False
+    async with state.lock:
+        session = live_session(state, token)
+        if session is None:
+            return None, False
+        end = _next_end(session, now)
+        if end is None:
+            return session, False
+        session.expires_at = end
+        state.save()
+    return session, True
 
 
-def set_session_cookie(response: Response, token: str) -> None:
-    """Give the browser the session cookie for the whole session lifetime."""
+def set_session_cookie(response: Response, token: str, session: AdminSession) -> None:
+    """Give the browser the session cookie until the session ends."""
     settings = get_settings()
     response.set_cookie(
         settings.SESSION_COOKIE_NAME,
         token,
-        max_age=settings.SESSION_DAYS * 86400,
+        max_age=round((session_end(session) - _now()).total_seconds()),
         httponly=True,
         secure=settings.COOKIE_SECURE,
         samesite="lax",
@@ -265,3 +297,11 @@ async def revoke_session(state: AuthState, token: str) -> None:
         if session is not None:
             session.revoked_at = _now()
             state.save()
+
+
+async def revoke_everything(state: AuthState) -> None:
+    """End every session and every sign-in link that is out; buddies' sign invites stay."""
+    async with state.lock:
+        state.sessions.clear()
+        state.tokens.clear()
+        state.save()
