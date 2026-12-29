@@ -408,6 +408,26 @@ function onMap(p: Record<string, unknown>): boolean {
   return Math.abs(Number(p.x)) <= MAX_METRES && Math.abs(Number(p.y)) <= MAX_METRES;
 }
 
+/** How many points of a stored or typed map `normalizeSiteMap` leaves out as too far away. */
+export function farPointCount(input: unknown): number {
+  const raw = (input ?? {}) as Record<string, unknown>;
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
+  const points = [
+    ...list(raw.nodes),
+    ...[...list(raw.areas), ...list(raw.lines)].flatMap((shape) =>
+      list((shape as { points?: unknown } | null)?.points),
+    ),
+  ] as (Record<string, unknown> | null)[];
+  return points.filter(
+    (p) => Math.abs(Number(p?.x)) > MAX_METRES || Math.abs(Number(p?.y)) > MAX_METRES,
+  ).length;
+}
+
+/** `2 points too far out to show`, for the map editor. */
+export function farPointsText(count: number): string {
+  return `${count} ${count === 1 ? 'point' : 'points'} too far out to show (more than 1,000 km)`;
+}
+
 /** Fill in defaults so partially stored maps (or hand-written JSON) render. */
 export function normalizeSiteMap(input: unknown): SiteMap {
   const raw = (input ?? {}) as Record<string, unknown>;

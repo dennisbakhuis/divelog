@@ -14,6 +14,8 @@ unless a section says otherwise.
   import file saves the file.
 - Kit: odd or oversized site maps, file names and commons names no longer break a page, the sites
   list or a card. Search looks at the first 100 characters.
+- Kit: the map editor says when a map has points too far out to show and that saving removes them,
+  and does not apply JSON that has them.
 - Kit: Open Graph cards are drawn once and only a few at a time (503 above that), and region
   panels are kept.
 - Server: a stored file that no record points at, such as the raw file of an import, is served to

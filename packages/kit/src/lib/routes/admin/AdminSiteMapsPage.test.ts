@@ -622,3 +622,39 @@ describe('deleting a map with an odd id', () => {
     destroy();
   });
 });
+
+describe('a stored map with points too far out', () => {
+  const stored = fakeMap({ id: 'nld-example-1', site_id: 'nld-example', title: 'Far' });
+  const withFar = fakeMap({
+    id: 'nld-example-1',
+    site_id: 'nld-example',
+    title: 'Far',
+    nodes: [...stored.nodes, { ...stored.nodes[0], id: 'z', x: 1e20 }],
+  });
+  const PUT = 'PUT /api/v1/admin/maps/nld-example-1';
+
+  it('counts as changed, says so, and saves without them', async () => {
+    const calls = fakeFetch({ [PUT]: () => [200, { ...stored, revision: 2 }] });
+    const { target, button, destroy } = mountPage(fakeSite({ maps: [drawnRef(withFar)] }));
+    button('Edit Far')!.click();
+    await settle();
+    expect(target.textContent).toContain('This map has 1 point too far out to show');
+    expect(target.textContent).toContain('Unsaved changes');
+    button('Save map')!.click();
+    await settle();
+    const sent = calls[0].body as { data: { nodes: { id: string }[] } };
+    expect(sent.data.nodes.map((n) => n.id)).not.toContain('z');
+    expect(target.textContent).not.toContain('too far out');
+    destroy();
+  });
+
+  it('leaves a normal map saved and without a message', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = mountPage(fakeSite({ maps: [drawnRef(stored)] }));
+    button('Edit Far')!.click();
+    await settle();
+    expect(target.textContent).not.toContain('too far out');
+    expect(target.textContent).not.toContain('Unsaved changes');
+    destroy();
+  });
+});

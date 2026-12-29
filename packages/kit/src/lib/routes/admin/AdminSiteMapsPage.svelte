@@ -25,6 +25,7 @@
     emptySiteMap,
     mapSummary,
     normalizeSiteMap,
+    farPointCount,
     seedDraft,
     siteOrigin,
     type MapKind,
@@ -133,8 +134,11 @@
   let shape = $state.raw<UnfinishedShape | null>(null);
   let editor = $state<ReturnType<typeof SiteMapEditor>>();
 
+  /** Points of the stored map that the editor cannot show: saving it changes it. */
+  const tooFar = $derived(farPointCount(shownMap));
+
   /** A new draft holds unsaved work from the start (it exists nowhere else), unless blank. */
-  const unsaved = $derived(dirty || !!shape || (isNew && !blank));
+  const unsaved = $derived(dirty || !!shape || tooFar > 0 || (isNew && !blank));
 
   // ── Unsaved work stays in this browser ──
 
@@ -379,6 +383,8 @@
   async function save() {
     editor?.finishShape();
     if (!draft || openId === null) return;
+    // Untouched, the drawing is still the stored one; what is saved is what the editor shows.
+    if (tooFar) draft = normalizeSiteMap(draft);
     const sent = draft;
     const sentNote = note;
     // Another map may be opened before the answer comes: the answer is for this one.
@@ -669,6 +675,7 @@
         <SiteMapEditor
           bind:this={editor}
           {shape}
+          {tooFar}
           onShape={(next) => {
             shape = next;
             if (unsaved) keepSoon();

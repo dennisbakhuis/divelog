@@ -71,6 +71,8 @@
     NODE_TYPES,
     nodeTypesFor,
     normalizeSiteMap,
+    farPointCount,
+    farPointsText,
     OBJECT_KINDS,
     removeArea,
     removeLine,
@@ -113,6 +115,7 @@
     onAddPicture,
     shape = null,
     onShape,
+    tooFar = 0,
   }: {
     value: SiteMap;
     /** Maps that can be traced over: sketches, reference maps, uploads. */
@@ -140,7 +143,13 @@
     shape?: UnfinishedShape | null;
     /** Called when the shape being drawn changes; null when there is none. */
     onShape?: (shape: UnfinishedShape | null) => void;
+    /** How many points of the stored map are too far out to show; saving removes them. */
+    tooFar?: number;
   } = $props();
+
+  const farWarning = $derived(
+    tooFar ? `This map has ${farPointsText(tooFar)}. Saving removes them.` : '',
+  );
 
   function isEmpty(m: SiteMap): boolean {
     return !m.nodes.length && !m.areas.length && !m.lines.length;
@@ -923,7 +932,13 @@
 
   function applyJson() {
     try {
-      commit(normalizeSiteMap(JSON.parse(jsonText)));
+      const typed: unknown = JSON.parse(jsonText);
+      const far = farPointCount(typed);
+      if (far) {
+        jsonError = `Not applied: this has ${farPointsText(far)}. Move or remove them first.`;
+        return;
+      }
+      commit(normalizeSiteMap(typed));
       clearSelection();
       jsonError = '';
       showJson = false;
@@ -1936,6 +1951,8 @@
   </div>
 {/snippet}
 
+{#if farWarning}<p class="error" role="alert">{farWarning}</p>{/if}
+
 {#if phone}
   <div class="phone">
     {#if !expanded}
@@ -1953,7 +1970,7 @@
       open={expanded}
       label="Map editor"
       {status}
-      {message}
+      message={message || farWarning}
       {signIn}
       tools={frameTools}
       tool={aligning || measure ? '' : tool}

@@ -748,3 +748,46 @@ describe('SiteMapEditor on a phone', () => {
     destroy();
   });
 });
+
+describe('SiteMapEditor and points too far out', () => {
+  const editor = (props: Record<string, unknown> = {}) =>
+    render(SiteMapEditor, { value: twoStations(), onChange: vi.fn(), ...props });
+
+  it('says how many points saving would remove', () => {
+    const { target, destroy } = editor({ tooFar: 2 });
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe(
+      'This map has 2 points too far out to show (more than 1,000 km). Saving removes them.',
+    );
+    destroy();
+  });
+
+  it('says nothing about a normal map', () => {
+    const { target, destroy } = editor();
+    expect(target.textContent).not.toContain('too far out');
+    destroy();
+  });
+
+  it('refuses such JSON and keeps the map', () => {
+    const onChange = vi.fn();
+    const { target, destroy } = editor({ onChange });
+    const press = (name: string) => {
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click();
+      flushSync();
+    };
+    press('JSON');
+    const text = target.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="The map as JSON"]',
+    )!;
+    const map = twoStations();
+    map.nodes[1].x = 1e20;
+    text.value = JSON.stringify(map);
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    press('Apply JSON');
+    expect(target.querySelector('.json [role="alert"]')?.textContent).toContain(
+      'Not applied: this has 1 point too far out',
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    expect(text.value).toContain('100000000000000000000');
+    destroy();
+  });
+});
