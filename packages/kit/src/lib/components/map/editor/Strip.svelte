@@ -74,6 +74,20 @@
     if (ed.shot()) ed.env.focus('distance');
   }
 
+  /** On an iPhone only a number field has digits and a Return key, which goes to the next field. */
+  const digits = $derived(
+    ed.env.coarse()
+      ? ({ type: 'number', step: 'any', onbeforeinput: pointForComma } as const)
+      : ({ type: 'text', inputmode: 'decimal' } as const),
+  );
+
+  /** A number field may refuse a comma, by the language of the phone; a point it always takes. */
+  function pointForComma(e: InputEvent) {
+    if (e.data !== ',') return;
+    e.preventDefault();
+    document.execCommand('insertText', false, '.');
+  }
+
   function onShotKey(e: KeyboardEvent, key: (typeof SHOT)[number]['key']) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -192,8 +206,7 @@
     <label class="dl-field shot" data-field={shot.field}>
       <span>{shot.label}</span>
       <input
-        type="text"
-        inputmode="decimal"
+        {...digits}
         autocomplete="off"
         enterkeyhint={shot.key === 'depth' ? 'done' : 'next'}
         value={ed.numbers[shot.key]}
