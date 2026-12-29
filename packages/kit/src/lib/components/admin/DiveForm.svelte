@@ -2741,6 +2741,10 @@
     .save-bar .ask {
       min-height: var(--dl-tap-min, 44px);
     }
+    /* A stuck bar does not scroll, so a field in it could stay behind the keyboard. */
+    .save-bar:has(.ask-addresses :focus) {
+      position: static;
+    }
   }
   .ask-hint {
     flex-basis: 100%;
