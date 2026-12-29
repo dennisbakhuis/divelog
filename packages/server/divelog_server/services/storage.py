@@ -1,15 +1,18 @@
 import asyncio
 import mimetypes
+import shutil
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import IO, Any, Protocol
 from urllib.parse import quote
 
 from divelog_server.core.config import get_settings
 
 CHUNK_BYTES = 256 * 1024
+
+type Content = bytes | IO[bytes]
 
 
 @dataclass
@@ -31,7 +34,10 @@ class RangeOutsideFile(ValueError):
 
 
 class Storage(Protocol):
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...
+    async def put(self, key: str, data: Content, content_type: str) -> None:
+        """Store ``data``; an open file is read from its start and never held in memory whole."""
+        ...
+
     async def get(self, key: str) -> bytes | None: ...
     async def open_range(
         self, key: str, start: int | None, end: int | None
@@ -52,10 +58,19 @@ class LocalStorage:
             raise ValueError("key escapes media root")
         return path
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(self, key: str, data: Content, content_type: str) -> None:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(path.write_bytes, data)
+        await asyncio.to_thread(self._write, path, data)
+
+    @staticmethod
+    def _write(path: Path, data: Content) -> None:
+        if isinstance(data, bytes):
+            path.write_bytes(data)
+            return
+        data.seek(0)
+        with path.open("wb") as file:
+            shutil.copyfileobj(data, file, CHUNK_BYTES)
 
     async def get(self, key: str) -> bytes | None:
         path = self._path(key)
@@ -95,7 +110,9 @@ class S3Storage:
             config=BotoConfig(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(self, key: str, data: Content, content_type: str) -> None:
+        if not isinstance(data, bytes):
+            data.seek(0)
         await asyncio.to_thread(
             partial(
                 self.client.put_object,

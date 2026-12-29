@@ -23,7 +23,12 @@ from typing import Any, TextIO
 from PIL import UnidentifiedImageError
 
 from divelog_server.core.config import get_settings
-from divelog_server.services.images import PhotoTooLarge, process_image
+from divelog_server.services.images import (
+    NoRoomForPhoto,
+    PhotoTooLarge,
+    mapped_file,
+    process_image,
+)
 from divelog_server.services.storage import LocalStorage, variant_key
 from divelog_server.store.files import read_markdown, write_markdown
 from divelog_server.tools.common import log_root, user_agent
@@ -226,7 +231,7 @@ def source_for(entry: dict[str, Any], data: Path, scans: Path | None) -> tuple[P
 
 async def store_image(storage: LocalStorage, source: Path, key: str) -> dict[str, Any]:
     """Process one image, store original and variants, return the frontmatter fields."""
-    processed = process_image(source.read_bytes())
+    processed = process_image(mapped_file(source))
     ext = "png" if processed.original_mime == "image/png" else "jpg"
     key = f"{key.rsplit('.', 1)[0]}.{ext}"
     await storage.put(key, processed.original, processed.original_mime)
@@ -280,8 +285,8 @@ async def upload_pending(
                     print(f"  {source.name} -> {key}", file=out)
                     try:
                         done[key] = {} if dry_run else await store_image(storage, source, key)
-                    except (PhotoTooLarge, UnidentifiedImageError) as exc:
-                        reason = exc if isinstance(exc, PhotoTooLarge) else "not a photo"
+                    except (PhotoTooLarge, NoRoomForPhoto, UnidentifiedImageError) as exc:
+                        reason = "not a photo" if isinstance(exc, UnidentifiedImageError) else exc
                         print(f"  {source}: {reason}", file=out)
                         refused.add(key)
                         continue

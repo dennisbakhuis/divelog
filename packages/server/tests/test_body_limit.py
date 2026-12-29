@@ -1,13 +1,17 @@
 """A request body is refused over the limit of its path, before it is read whole."""
 
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient, Response
 
+from divelog_server.api.v1 import admin
 from divelog_server.core.body_limit import (
     OWNER_BODY_BYTES,
     PUBLIC_BODY_BYTES,
+    over_upload_limit,
     owner_body_bytes,
 )
 from divelog_server.core.config import get_settings
@@ -98,6 +102,75 @@ async def test_an_upload_stops_at_the_upload_limit(
     body = Body(4 * limit, head, b"\r\n--x--\r\n")
     assert (await stream(owner_client, UPLOAD, body, FORM)).status_code == 413
     assert body.taken <= limit + CHUNK
+
+
+def test_the_default_limit_is_20_mb() -> None:
+    assert get_settings().MAX_UPLOAD_BYTES == 20 * 1024 * 1024
+    assert over_upload_limit() == "This file is over 20 MB, the most the log takes."
+
+
+@pytest.mark.parametrize(
+    ("path", "field", "name", "said"),
+    [
+        (UPLOAD, "file", "a.jpg", "This file is"),
+        ("/api/v1/admin/people/kim_de_boer/avatar", "file", "a.jpg", "This file is"),
+        ("/api/v1/admin/import/subsurface", "file", "a.xml", "This file is"),
+        ("/api/v1/admin/import/shearwater-cloud", "file", "a.db", "This file is"),
+        ("/api/v1/admin/import/shearwater", "files", "a.xml", "a.xml is"),
+    ],
+)
+async def test_a_file_over_the_limit_is_refused_in_plain_words(
+    owner_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    field: str,
+    name: str,
+    said: str,
+) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", str(1024 * 1024))
+    get_settings.cache_clear()
+    over = {field: (name, b"x" * (1024 * 1024 + 1))}
+    answer = await owner_client.post(path, files=over)
+    assert answer.status_code == 413
+    assert answer.json() == {"detail": f"{said} over 1 MB, the most the log takes."}
+    far_over = {field: (name, b"x" * (3 * 1024 * 1024))}
+    answer = await owner_client.post(path, files=far_over)
+    assert answer.status_code == 413
+    together = "These files are together" if field == "files" else "This file is"
+    assert answer.json() == {"detail": f"{together} over 1 MB, the most the log takes."}
+
+
+async def test_the_owners_upload_over_the_limit_is_taken_in_before_the_answer(
+    owner_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A browser that is cut off while it sends does not show the answer."""
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", str(CHUNK))
+    get_settings.cache_clear()
+    size = 4 * owner_body_bytes(UPLOAD)
+    body = Body(size)
+    answer = await stream(owner_client, UPLOAD, body, FORM | {"content-length": str(size)})
+    assert answer.status_code == 413
+    assert body.taken == size
+
+
+async def test_two_uploads_are_received_at_a_time(
+    owner_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receiving = most = 0
+
+    async def slow(*args: object, **kwargs: object) -> None:
+        nonlocal receiving, most
+        receiving += 1
+        most = max(most, receiving)
+        await asyncio.sleep(0.02)
+        receiving -= 1
+        raise HTTPException(400)
+
+    monkeypatch.setattr(admin, "_store_upload", slow)
+    files = {"file": ("a.txt", b"x")}
+    answers = await asyncio.gather(*(owner_client.post(UPLOAD, files=files) for _ in range(6)))
+    assert [answer.status_code for answer in answers] == [400] * 6
+    assert most == 2
 
 
 async def test_the_owners_json_has_its_own_limit(owner_client: AsyncClient) -> None:

@@ -45,7 +45,8 @@ docker run -d --network divelog -p 3000:3000 \
 
 The image is `node:26-slim` with the adapter-node build, runs as a non-root user on
 `PORT=3000` and has a `/health` healthcheck. `BODY_SIZE_LIMIT` is raised to 50 MB so photo and
-dive-computer uploads pass through the proxy.
+dive-computer uploads pass through the proxy; the server itself takes 20 MB per file
+(`MAX_UPLOAD_BYTES`) and says so when a file is larger.
 
 ## E2E smoke
 

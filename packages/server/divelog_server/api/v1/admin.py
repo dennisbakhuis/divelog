@@ -6,13 +6,15 @@ import re
 import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Literal
+from functools import partial
+from typing import IO, Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
 from divelog_server.api.v1.public import region_out
+from divelog_server.core.body_limit import over_upload_limit
 from divelog_server.core.config import get_settings
 from divelog_server.core.deps import StateDep, StoreDep, require_owner
 from divelog_server.importers.dive_match import Choice, match_dive, parse_choices
@@ -69,8 +71,11 @@ from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
 from divelog_server.services.images import (
     IMAGE_MIMES,
+    NoRoomForPhoto,
     PhotoTooLarge,
+    ProcessedImage,
     image_format,
+    mapped,
     process_image,
     run_photo_job,
 )
@@ -659,6 +664,20 @@ async def _update_owner(
         raise HTTPException(status_code=404, detail="Attachment not found") from None
 
 
+def _upload_size(file: UploadFile, what: str = "This file is") -> int:
+    """How many bytes an uploaded file has; one over the limit is refused (413)."""
+    size = file.size or 0
+    if size > get_settings().MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=over_upload_limit(what))
+    return size
+
+
+def _processed_photo(file: IO[bytes], square: bool) -> ProcessedImage | None:
+    """An uploaded file as :func:`process_image` returns it, None when it is not a photo."""
+    data = mapped(file)
+    return process_image(data, square=square) if image_format(data) is not None else None
+
+
 async def _store_upload(
     file: UploadFile,
     kind: str,
@@ -674,11 +693,8 @@ async def _store_upload(
     file stays private, since only photos lose their metadata here. ``image_only`` refuses a
     file that is not a photo.
     """
-    settings = get_settings()
-    data = await file.read()
-    if len(data) > settings.MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
-    if not data:
+    size = _upload_size(file)
+    if not size:
         raise HTTPException(status_code=400, detail="Empty file")
     mime = file.content_type or "application/octet-stream"
     storage = get_storage()
@@ -687,17 +703,17 @@ async def _store_upload(
     variants: list[str] = []
     width = height = None
     taken_at = None
-    is_image = image_format(data) is not None
+    try:
+        processed = await run_photo_job(partial(_processed_photo, file.file, kind == "avatar"))
+    except (PhotoTooLarge, NoRoomForPhoto) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not read image") from exc
+    is_image = processed is not None
     if not is_image and (image_only or mime in IMAGE_MIMES):
         raise HTTPException(status_code=400, detail="Could not read image")
 
-    if is_image:
-        try:
-            processed = await run_photo_job(lambda: process_image(data, square=kind == "avatar"))
-        except PhotoTooLarge as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="Could not read image") from exc
+    if processed is not None:
         ext = "png" if processed.original_mime == "image/png" else "jpg"
         key = f"{base}.{ext}"
         await storage.put(key, processed.original, processed.original_mime)
@@ -713,8 +729,7 @@ async def _store_upload(
             (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
         )
         key = f"{base}.{re.sub(r'[^a-z0-9]', '', raw_ext)[:8] or 'bin'}"
-        await storage.put(key, data, mime)
-        size = len(data)
+        await storage.put(key, file.file, mime)
 
     return MediaRef(
         id=media_id,
@@ -1592,9 +1607,8 @@ async def admin_import_subsurface(
     With ``dry_run=true`` nothing is stored or written: the result says which dives would be
     created (with the numbers they would get) or updated, and which sites would be created.
     """
+    _upload_size(file)
     data = await file.read()
-    if len(data) > get_settings().MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
     try:
         log = parse_subsurface(data)
     except Exception as exc:
@@ -1879,10 +1893,9 @@ def _attach_samples(
 
 async def _read_perdix(file: UploadFile) -> tuple[bytes, ShearwaterDive]:
     """One uploaded export and its dive, read from the start of the file."""
+    _upload_size(file, f"{file.filename} is")
     await file.seek(0)
     data = await file.read()
-    if len(data) > get_settings().MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"{file.filename}: file too large")
     try:
         return data, parse_shearwater(data)
     except Exception as exc:
@@ -1992,9 +2005,8 @@ async def admin_import_shearwater_cloud(
     log dive's empty times, average depth and water temperature. Each imported dive's raw logs
     are kept in storage. With ``dry_run=true`` nothing is stored or written.
     """
+    _upload_size(file)
     data = await file.read()
-    if len(data) > get_settings().MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
     try:
         entries = await asyncio.to_thread(_cloud_dives, data)
     except ValueError as exc:

@@ -172,11 +172,18 @@ unless a section says otherwise.
 - Server: the tile index and the tiles leave out an area with a site that became `region_only`
   after they were built, until `divelog tiles` has run again.
 - Server: with an S3 bucket, files and byte ranges are passed on in small parts, not read whole.
-- Server: photos are processed one at a time and take less than half the memory. One that would
-  take more than `PHOTO_MEMORY_MB` (new, 130 by default, for a container of 256 MB) is refused
-  with the advice to save it as JPEG or make it smaller; docs/DEPLOY.md says what fits. A JPEG
-  that does not fit at its full size is decoded at half of it first. The comment in a JPEG is
-  removed with the other metadata.
+- Server: photos are processed one at a time by libvips, a few rows at a time, and take a fraction
+  of the memory: a 12-megapixel photo of a phone fits beside the server in a container of 256 MB.
+  One that would take more than `PHOTO_MEMORY_MB` (new, 62 by default) or than the container has
+  left is stored a little smaller, or refused with the advice to save it as JPEG or make it
+  smaller; docs/DEPLOY.md says what fits. The stored JPEG is no longer progressive and about a
+  tenth larger, the smaller sizes about a twentieth. A grey PNG of 16 bits keeps its shades. The
+  comment in a JPEG is removed with the other metadata. New dependencies: `pyvips` and
+  `pyvips-binary`, which has libvips (LGPL) in it, and `cffi`.
+- Server: an upload may be 20 MB (`MAX_UPLOAD_BYTES`, was 50 MB). The answer to a larger one names
+  the limit, for attachments and all imports, and arrives also while the browser is still sending.
+  At most two uploads are received at a time.
+- Kit: a file that is too large is named as such also when a proxy refuses it without a message.
 - `divelog media upload` names a photo it cannot process, goes on with the others and ends with
   exit code 1.
 - Server: a new avatar or gear photo that is refused leaves the old one in place and no file

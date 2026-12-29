@@ -24,6 +24,9 @@ dependencies = [
   "nh3>=0.3.7",
   "rapidfuzz>=3.14.6",
   "pillow-heif>=1.0",
+  "cffi>=2.0",
+  "pyvips>=3.0",
+  "pyvips-binary>=8.17",
 ]
 
 [project.scripts]
@@ -63,7 +66,7 @@ warn_return_any = false
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["boto3", "boto3.*", "botocore", "botocore.*", "aiosmtplib", "PIL", "PIL.*"]
+module = ["boto3", "boto3.*", "botocore", "botocore.*", "aiosmtplib", "PIL", "PIL.*", "_pillow_heif", "cffi", "pyvips"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

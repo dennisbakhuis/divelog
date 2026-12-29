@@ -163,7 +163,7 @@ def test_upload_goes_on_after_a_photo_it_cannot_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     log, scans = tmp_path / "log", tmp_path / "scans"
-    monkeypatch.setenv("PHOTO_MEMORY_MB", "30")
+    monkeypatch.setenv("PHOTO_MEMORY_MB", "20")
     get_settings.cache_clear()
     jpeg(scans / "a.jpg")
     Image.new("RGB", (3000, 2000)).save(scans / "a.jpg")

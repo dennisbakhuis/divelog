@@ -45,7 +45,9 @@ Sessions that ended and links that expired leave `STATE_DIR` with the next chang
 ## What the server refuses
 
 - A body over 256 KB (413). With the owner's session the admin API takes 4 MB, and the upload and
-  import routes `MAX_UPLOAD_BYTES` for the whole request plus 1 MB for its envelope.
+  import routes `MAX_UPLOAD_BYTES` (20 MB by default) for the whole request plus 1 MB for its
+  envelope; a proxy in front of the server has to let that much through. Two uploads are received
+  at a time, and more wait their turn.
 - An admin write or a sign-out sent by a page of another origin (403), also from another hostname
   of the same domain. `Sec-Fetch-Site` decides, else `Origin` has to be `SITE_URL` or the host of
   the request. A program that sends neither header, such as curl, passes with a valid session.
@@ -127,23 +129,36 @@ scheme. Every server variable, with its default, is listed in
 ### Memory for photos
 
 A photo takes far more memory while it is processed than its file has bytes. `PHOTO_MEMORY_MB`
-says how much one photo may take on top of the server itself; photos are processed one at a time,
-and a larger one is refused with the advice to save it as JPEG or make it smaller. The default of
-130 is for a container limited to 256 MB. With a larger limit, raise it by the same amount.
+says how much one photo may take on top of the server itself; photos are processed one at a time.
+A photo that needs more is stored a little smaller (2800 or 2400 pixels long instead of 3200) when
+it then fits, and else refused with the advice to save it as JPEG or make it smaller. The default
+of 62 is for a container limited to 256 MB in which the server itself takes up to 198 MB. With a
+larger limit, raise it by the same amount.
 
 About how large a photo may be, in megapixels:
 
-| `PHOTO_MEMORY_MB` | Container | JPEG | Progressive JPEG | PNG | HEIC | WebP |
-| ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| 130 (default) | 256 MB | 46 | 14 | 11 | 14 | 5 |
-| 260 | 384 MB | 177 | 31 | 31 | 38 | 14 |
-| 390 | 512 MB | 177 | 49 | 51 | 63 | 24 |
+| `PHOTO_MEMORY_MB` | Container | JPEG | Progressive JPEG | PNG | HEIC of a phone | HEIC in one piece | WebP |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 62 (default) | 256 MB | 179 | 12 | 54 | 77 | 5 | 54 |
+| 190 | 384 MB | 179 | 49 | 179 | 179 | 27 | 179 |
+| 318 | 512 MB | 179 | 87 | 179 | 179 | 49 | 179 |
 
-A JPEG that does not fit at its full size is decoded at half of it: with the default that happens
-above 13 megapixels, so the stored photo of 14 to 23 megapixels is 2200 to 2800 pixels long
-instead of 3200. The size of the file counts too, so a very detailed photo has to be a little
-smaller than the table says. A progressive JPEG with the usual colour subsampling may be larger,
-and a PNG with transparency must be smaller (7 by default).
+More than 179 megapixels is always refused, and a file over `MAX_UPLOAD_BYTES` too. Phones store a
+HEIC photo as a grid of small tiles, which are read a row at a time; some programs write it in one
+piece. With the default, HEIC over 51 megapixels and WebP over 5 are stored smaller than 3200
+pixels. A progressive JPEG without colour subsampling may have about half of what the table says,
+a lossless WebP 4 megapixels by default, a GIF 6 and a PNG with real transparency 30.
+
+Where the container has a memory limit, the server also looks at what is left of it before each
+photo. With too little left it waits a few seconds, then stores the photo smaller or refuses it,
+and logs `photo refused: it needs … MB and the container has … MB left`. Seeing that often means
+the limit is too low for the size of the log. It keeps 10 MB free, so with the server at 198 MB of
+256 MB a progressive JPEG of 12 megapixels only just fits, and may be refused while other uploads
+are busy.
+
+While a photo is processed, its upload and working files are in the temporary directory (`/tmp`,
+or `TMPDIR`): up to about 100 MB for a short time. Keep that on disk. In a `tmpfs` those files
+count as memory of the container.
 
 ## First start
 

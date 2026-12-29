@@ -18,9 +18,10 @@ import pytest
 import pytest_asyncio
 from botocore.exceptions import ClientError
 from httpx import AsyncClient
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 from divelog_server.api.v1 import media as media_api
+from divelog_server.core import memory
 from divelog_server.core.config import get_settings
 from divelog_server.services import images, signing, storage
 from divelog_server.services.images import PhotoTooLarge, process_image, run_photo_job
@@ -423,7 +424,7 @@ async def test_a_refused_photo_leaves_the_old_one(
     owner_client: AsyncClient, store: Store, target: str
 ) -> None:
     old = await upload(owner_client, target, "a.jpg", jpeg())
-    for bad in (b"no photo", encoded(MP12, "WEBP")):
+    for bad in (b"no photo", encoded(MP12, "WEBP", lossless=True)):
         refused = await owner_client.post(
             f"{ADMIN}/{target}", files={"file": ("b.webp", bad, "image/webp")}
         )
@@ -747,56 +748,85 @@ MP5, MP6, MP8 = (2592, 1944), (2828, 2121), (3264, 2448)
 MP12, MP16, MP24, MP48 = (4032, 3024), (4608, 3456), (5712, 4284), (8064, 6048)
 
 
-class Taken(Exception):
-    """Raised in place of decoding a photo that the server takes."""
+def room_for(monkeypatch: pytest.MonkeyPatch, megabytes: int) -> None:
+    monkeypatch.setenv("PHOTO_MEMORY_MB", str(megabytes))
+    get_settings.cache_clear()
 
 
-def fits(monkeypatch: pytest.MonkeyPatch, data: bytes) -> bool:
-    """Whether the server takes a photo, without decoding it."""
-
-    def taken(*args: Any) -> None:
-        raise Taken
-
-    monkeypatch.setattr(images, "_capped", taken)
+def longest_side(data: bytes) -> int:
+    """How long the stored photo would be, 0 for one that is refused; nothing is decoded."""
     try:
-        process_image(data)
+        return max(images._fitted_photo(data).capped)
     except PhotoTooLarge as exc:
         assert "save it as JPEG, or make it smaller" in str(exc)
-        return False
-    except Taken:
-        return True
-    raise AssertionError("neither refused nor taken")
+        return 0
 
 
 @pytest.mark.parametrize(
-    ("fmt", "params", "taken", "refused"),
+    ("fmt", "params", "size", "longest"),
     [
-        ("JPEG", {}, [MP12, MP16, (5472, 3648), MP24, MP48, (5700, 1), (1, 5700)], []),
-        ("JPEG", {"progressive": True, "subsampling": 0}, [MP6, MP12], [MP24]),
-        ("PNG", {}, [MP12], [MP16]),
-        ("HEIF", {}, [MP12], [MP16, MP24]),
-        ("WEBP", {}, [MP5], [MP8, MP12]),
+        ("JPEG", {}, MP12, 3200),
+        ("JPEG", {}, MP48, 3200),
+        ("JPEG", {}, (5700, 1), 3200),
+        ("JPEG", {}, (1, 5700), 3200),
+        ("JPEG", {"progressive": True, "subsampling": 2}, MP12, 3200),
+        ("JPEG", {"progressive": True, "subsampling": 0}, MP5, 2592),
+        ("JPEG", {"progressive": True, "subsampling": 0}, MP12, 0),
+        ("JPEG", {"progressive": True, "subsampling": 2}, MP24, 0),
+        ("PNG", {}, MP12, 3200),
+        ("PNG", {}, MP24, 3200),
+        ("HEIF", {"tile_size": 512}, MP12, 3200),
+        ("HEIF", {"tile_size": 512}, MP48, 3200),
+        ("HEIF", {}, MP5, 2592),
+        ("HEIF", {}, MP12, 0),
+        ("WEBP", {}, MP5, 2400),
+        ("WEBP", {}, MP12, 2400),
+        ("WEBP", {"lossless": True}, MP12, 0),
+        ("GIF", {}, MP5, 2592),
+        ("GIF", {}, MP12, 0),
     ],
 )
 def test_the_photos_a_small_server_takes(
-    monkeypatch: pytest.MonkeyPatch,
-    fmt: str,
-    params: dict[str, Any],
-    taken: list[tuple[int, int]],
-    refused: list[tuple[int, int]],
+    fmt: str, params: dict[str, Any], size: tuple[int, int], longest: int
 ) -> None:
-    for size in taken:
-        assert fits(monkeypatch, encoded(size, fmt, **params)), size
-    for size in refused:
-        assert not fits(monkeypatch, encoded(size, fmt, **params)), size
+    assert longest_side(encoded(size, fmt, **params)) == longest
 
 
 def test_more_memory_takes_larger_photos(monkeypatch: pytest.MonkeyPatch) -> None:
-    large = encoded(MP24, "HEIF")
-    assert not fits(monkeypatch, large)
-    monkeypatch.setenv("PHOTO_MEMORY_MB", "200")
-    get_settings.cache_clear()
-    assert fits(monkeypatch, large)
+    whole, webp = encoded(MP12, "HEIF"), encoded(MP12, "WEBP")
+    room_for(monkeypatch, 190)
+    assert longest_side(whole) == longest_side(webp) == 3200
+
+
+def test_an_unused_alpha_channel_takes_no_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear, opaque = encoded(MP5, "PNG", "RGBA"), io.BytesIO()
+    Image.new("RGBA", MP5, "red").save(opaque, "PNG")
+    room_for(monkeypatch, 55)
+    assert longest_side(clear) == 0
+    assert longest_side(opaque.getvalue()) == 2592
+
+
+def test_a_photo_waits_for_room_and_is_refused_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = encoded(MP12, "JPEG")
+    left = iter([10_000_000, 100_000_000])
+    monkeypatch.setattr(images, "ROOM_WAITS", (0, 0))
+    monkeypatch.setattr(images, "container_room", lambda: next(left))
+    assert longest_side(data) == 3200
+    monkeypatch.setattr(images, "container_room", lambda: 10_000_000)
+    with pytest.raises(images.NoRoomForPhoto, match="save it as JPEG"):
+        process_image(data)
+
+
+def test_what_the_container_has_left(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(memory, "CGROUP", tmp_path)
+    assert memory.container_room() is None
+    (tmp_path / "memory.max").write_text("1000\n")
+    (tmp_path / "memory.stat").write_text("anon 300\nfile 500\nshmem 50\npagetables 5\n")
+    assert memory.container_room() == 645
+    (tmp_path / "memory.max").write_text("max\n")
+    assert memory.container_room() is None
 
 
 def test_a_photo_that_pillow_calls_a_bomb_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -810,9 +840,10 @@ def test_a_photo_that_pillow_calls_a_bomb_is_too_large(monkeypatch: pytest.Monke
 async def test_a_photo_that_is_too_large_is_refused_with_advice(
     owner_client: AsyncClient,
 ) -> None:
+    data = encoded(MP12, "WEBP", lossless=True)
     response = await owner_client.post(
         f"{ADMIN}/dives/1/attachments",
-        files={"file": ("a.webp", encoded(MP12, "WEBP"), "image/webp")},
+        files={"file": ("a.webp", data, "image/webp")},
     )
     assert response.status_code == 400
     assert response.json()["detail"] == (
@@ -820,82 +851,33 @@ async def test_a_photo_that_is_too_large_is_refused_with_advice(
     )
 
 
-@pytest.mark.parametrize(
-    ("size", "half"),
-    [((5472, 3648), (1824, 2736)), (MP24, (2142, 2856)), (MP48, (2400, 3200))],
-)
-def test_a_large_jpeg_is_decoded_at_half_its_size(
-    monkeypatch: pytest.MonkeyPatch, size: tuple[int, int], half: tuple[int, int]
-) -> None:
-    exif = Image.Exif()
-    exif[274] = 6
-    data = jpeg(size, exif=exif)
-    made: list[int] = []
-    real = Image.core.new
-
-    def recording(mode: str, wanted: tuple[int, int], *args: Any) -> Any:
-        made.append(wanted[0] * wanted[1])
-        return real(mode, wanted, *args)
-
-    monkeypatch.setattr(Image.core, "new", recording)
-    processed = process_image(data)
-    assert (processed.width, processed.height) == half
-    assert max(made) == size[0] * size[1] // 4
-
-
-def test_a_heic_photo_is_never_in_memory_as_a_second_image(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = encoded(MP12, "HEIF")
-    made: list[int] = []
-    real = Image.core.new
-
-    def recording(mode: str, wanted: tuple[int, int], *args: Any) -> Any:
-        made.append(wanted[0] * wanted[1])
-        return real(mode, wanted, *args)
-
-    monkeypatch.setattr(Image.core, "new", recording)
-    process_image(data)
-    assert all(pixels <= 3200 * 2400 for pixels in made)
-
-
-@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "HEIF", "WEBP"])
-@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L", "P"])
-def test_scaling_in_bands_gives_the_same_picture(
-    monkeypatch: pytest.MonkeyPatch, fmt: str, mode: str
-) -> None:
-    if (fmt == "JPEG" and mode in ("RGBA", "P")) or (fmt != "PNG" and mode == "P"):
-        pytest.skip("the format has no such photos")
-    noise = Image.effect_noise((90, 70), 80)
-    drawn = Image.merge("RGB", (noise, noise.rotate(180), noise.transpose(0)))
-    drawn = drawn.resize((900, 700), Image.Resampling.BICUBIC).convert(mode)
-    buf = io.BytesIO()
-    drawn.save(buf, fmt, quality=95)
-    monkeypatch.setattr(images, "ORIGINAL_MAX", 640)
-    monkeypatch.setattr(images, "ROWS_AT_ONCE", 50)
-    with Image.open(io.BytesIO(buf.getvalue())) as raw:
-        keep = "RGBA" if raw.mode in ("RGBA", "P") else "RGB"
-        whole = raw.convert(keep).resize((640, 498), Image.Resampling.LANCZOS)
-        banded = images._capped(raw, buf.getvalue())
-    assert banded.mode == keep and banded.size == whole.size
-    apart = ImageChops.difference(banded.convert("RGB"), whole.convert("RGB")).getextrema()
-    assert max(high for _, high in apart) <= 2
+TURNED: dict[str, dict[str, Any]] = {
+    "JPEG": {"quality": 95},
+    "PNG": {},
+    "WEBP": {"quality": 95},
+    "HEIF": {"quality": 95},
+    "HEIF in tiles": {"quality": 95, "tile_size": 256},
+}
 
 
 @pytest.mark.parametrize("orientation", range(1, 9))
-def test_a_photo_is_turned_upright(orientation: int) -> None:
+@pytest.mark.parametrize("kind", TURNED)
+def test_a_photo_is_turned_upright(orientation: int, kind: str) -> None:
     exif = Image.Exif()
     exif[274] = orientation
-    drawn = Image.new("RGB", (400, 200), "white")
-    drawn.paste("red", (0, 0, 100, 100))
+    drawn = Image.new("RGB", (600, 310), "white")
+    drawn.paste("red", (0, 0, 150, 150))
     buf = io.BytesIO()
-    drawn.save(buf, "JPEG", exif=exif, quality=95)
+    drawn.save(buf, kind.split()[0], exif=exif, **TURNED[kind])
     with Image.open(io.BytesIO(buf.getvalue())) as raw:
         upright = ImageOps.exif_transpose(raw).convert("RGB")
-    with Image.open(io.BytesIO(process_image(buf.getvalue()).original)) as ours:
-        assert ours.size == upright.size
-        apart = ImageChops.difference(ours.convert("RGB"), upright).getextrema()
-    assert max(high for _, high in apart) < 40
+    processed = process_image(buf.getvalue(), square=True)
+    assert (processed.width, processed.height) == upright.size
+    for blob in (processed.original, *processed.variants.values()):
+        with Image.open(io.BytesIO(blob)) as ours:
+            wanted = ImageOps.fit(upright, ours.size, Image.Resampling.LANCZOS)
+            apart = ImageChops.difference(ours.convert("RGB"), wanted)
+        assert max(ImageStat.Stat(apart).mean) < 3
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc, and is about glibc")
@@ -919,6 +901,61 @@ print(before, resident())
     ran = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     before, after = map(int, ran.stdout.split())
     assert before < 110 and after - before < 10
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc, and is about glibc")
+@pytest.mark.parametrize(
+    ("fmt", "params"),
+    [
+        ("JPEG", {}),
+        ("JPEG", {"exif": 6}),
+        ("JPEG", {"progressive": True}),
+        ("PNG", {}),
+        ("HEIF", {"tile_size": 512}),
+        ("WEBP", {}),
+    ],
+)
+def test_a_photo_takes_no_more_memory_than_estimated(
+    tmp_path: Path, fmt: str, params: dict[str, Any]
+) -> None:
+    """In a process of its own, with a detailed photo of 12 megapixels."""
+    if "exif" in params:
+        exif = Image.Exif()
+        exif[274] = params["exif"]
+        params = {"exif": exif}
+    noise = Image.effect_noise((1008, 756), 60)
+    drawn = Image.merge("RGB", (noise, noise.rotate(180), noise.transpose(0)))
+    drawn.resize(MP12, Image.Resampling.BICUBIC).save(tmp_path / "photo", fmt, **params)
+    script = """
+import sys, threading
+from pathlib import Path
+from divelog_server.services import images
+def held():
+    status = open("/proc/self/status").read()
+    return int(status.split("RssAnon:")[1].split()[0]) * 1024
+data = images.mapped_file(Path(sys.argv[1]))
+needed = images.memory_needed(images._fitted_photo(data))
+before, most, done = held(), 0, threading.Event()
+def watch():
+    global most
+    while not done.wait(0.002):
+        most = max(most, held())
+watching = threading.Thread(target=watch)
+watching.start()
+images.process_image(data)
+done.set()
+watching.join()
+print(most - before, needed)
+"""
+    ran = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "photo")],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    taken, needed = map(int, ran.stdout.split())
+    assert taken < needed + images.RESERVED_BYTES
+    assert needed <= 62_000_000
 
 
 async def test_photo_jobs_run_one_at_a_time() -> None:

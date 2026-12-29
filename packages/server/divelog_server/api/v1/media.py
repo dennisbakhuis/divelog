@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from divelog_server.core.config import get_settings
 from divelog_server.core.deps import OptionalOwnerDep, StateDep, StoreDep
 from divelog_server.services import signing
-from divelog_server.services.images import process_image, run_photo_job
+from divelog_server.services.images import PhotoData, mapped_file, process_image, run_photo_job
 from divelog_server.services.storage import (
     COMMONS_PREFIX,
     REPO_PREFIX,
@@ -132,7 +132,7 @@ class _Variants:
             temporary.unlink(missing_ok=True)
             raise
 
-    def _sizes(self, data: bytes, square: bool) -> dict[str, bytes] | None:
+    def _sizes(self, data: PhotoData, square: bool) -> dict[str, bytes] | None:
         """The rendered variants by name, or None for a photo that no attempt can render."""
         try:
             return process_image(data, square=square).variants
@@ -152,7 +152,7 @@ class _Variants:
         if self.fresh(self.file(variant)) or self.fresh(self.marker(variant)):
             return
         stamp = self.original.stat().st_mtime_ns
-        data = self.original.read_bytes()
+        data = mapped_file(self.original)
         self.stem.parent.mkdir(parents=True, exist_ok=True)
         square = variant == "avatar"
         try:
@@ -209,6 +209,8 @@ async def serve_commons_file(path: str, request: Request, store: StoreDep) -> Re
         if not variants.fresh(cached):
             await run_photo_job(partial(variants.render, variant))
         found = variants.fresh(cached)
+    except MemoryError as exc:
+        raise HTTPException(status_code=503, headers={"Retry-After": "60"}) from exc
     except OSError as exc:
         raise HTTPException(status_code=404) from exc
     if not found:
