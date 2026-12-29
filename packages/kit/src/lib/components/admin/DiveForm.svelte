@@ -1305,7 +1305,7 @@
 
   const VISIBILITY_HELP = {
     public: 'Shown on the public log and counted in the statistics.',
-    private: 'Counted in the statistics, but not shown on its own page or in lists.',
+    private: 'Counted in your own statistics only, and not shown to visitors.',
     draft: 'Not shown and not counted: for dives still to be completed.',
   } as const;
 

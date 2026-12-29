@@ -99,7 +99,7 @@
   {#if signed}
     <h2 id="dl-sign-box-title" class="title">Thank you, {signer.first_name}</h2>
     <p class="line" role="status">
-      {signed.public
+      {signed.public && signer.public_name
         ? 'Your note is on the dive page.'
         : `Your note is kept for ${owner}; visitors of the dive page do not see it.`}
     </p>

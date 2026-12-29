@@ -236,6 +236,18 @@ describe('the dive page opened from a mailed sign link', () => {
     expect(signButton(target)).toBeUndefined();
   });
 
+  it('does not tell a hidden buddy that visitors see the note', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ note }), { status: 200 })),
+    );
+    const target = mountPage({ ...open, signer: { ...open.signer, public_name: null } });
+    draw(target);
+    signButton(target).click();
+    await settle();
+    expect(box(target)!.textContent).toContain('Your note is kept for Diver');
+  });
+
   it('asks for a comment or a drawing before sending anything', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
