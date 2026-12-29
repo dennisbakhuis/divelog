@@ -5,6 +5,7 @@ import os
 import posixpath
 import re
 import time
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from divelog_server.services.storage import (
     Storage,
     file_headers,
     get_storage,
-    media_base,
+    media_keys,
 )
 from divelog_server.store.state import AuthState
 from divelog_server.store.store import Store
@@ -42,7 +43,6 @@ TILES_INDEX = f"{TILES_PREFIX}index.json"
 BYTE_RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 VARIANT_FILE = re.compile(rf"^(?P<base>.+)-(?P<variant>{'|'.join(VARIANT_NAMES)})\.webp$")
 ORIGINAL_EXTENSIONS = ("jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG")
-COMMONS_MAX_DECODED = 25_000_000
 INDEX_SECONDS = 60.0
 
 _index_read: tuple[Storage, float, bytes | None] | None = None
@@ -53,13 +53,19 @@ def _file_response(file: Path, key: str, cache_control: str) -> FileResponse:
     return FileResponse(file, media_type=headers.pop("Content-Type"), headers=headers)
 
 
+def _is_plain(path: str) -> bool:
+    """Whether ``path`` is the one spelling of itself: no ``..``, ``.``, double slash or NUL."""
+    return (
+        not path.startswith(("/", "..")) and "\0" not in path and posixpath.normpath(path) == path
+    )
+
+
 def _opened_by_sign_link(store: Store, state: AuthState, key: str, view: str | None) -> bool:
     """Whether ``view``, from the page of a valid sign link, opens a photo of that link's dive."""
     dive = signing.dive_of_photo_pass(store, state, view) if view else None
-    base = media_base(key)
-    if dive is None or base in store.media_hidden:
+    if dive is None or key in store.media_hidden:
         return False
-    return any(media_base(m.key) == base for m in dive.media if m.public)
+    return any(key in media_keys(m.key) for m in dive.media if m.public)
 
 
 @router.get("/media/repo/{path:path}", include_in_schema=False)
@@ -71,7 +77,7 @@ async def serve_repo_file(
     view: str | None = None,
 ) -> Response:
     """A publishable file straight from the data repository: sketches, and photos in use."""
-    file = store.public_file(path)
+    file = store.public_file(path) if _is_plain(path) else None
     if file is None:
         raise HTTPException(status_code=404)
     if store.repo_file_public(path):
@@ -89,36 +95,63 @@ def commons_etag(store: Store, path: str, file: Path) -> str:
     return '"' + hashlib.sha1(seed.encode()).hexdigest()[:20] + '"'
 
 
-def commons_variant(key: str, original: Path, variant: str) -> Path | None:
-    """The cached WebP ``variant`` of a commons photo, rendered on first request.
+@dataclass
+class _Variants:
+    """The cached WebP variants of one commons photo, in ``STATE_DIR/variants``.
 
-    Every variant of the photo is written at once to ``STATE_DIR/variants/<sha1(key)>-<name>.webp``
-    with the time stamp of the original it was made from, and rendered again when that differs.
-    An empty file stands for a variant the photo does not have, so asking again costs nothing.
+    Each file has the time stamp of the original it was made from and counts only while that is
+    the same. A marker stands for a variant that cannot be had, so asking again costs nothing;
+    its name has ``PHOTO_MEMORY_MB``, since a larger photo may do with more.
     """
-    folder = Path(get_settings().STATE_DIR) / "variants"
-    stem = hashlib.sha1(key.encode()).hexdigest()
-    target = folder / f"{stem}-{variant}.webp"
-    stamp = original.stat().st_mtime_ns
-    if not (target.is_file() and target.stat().st_mtime_ns == stamp):
-        rendered = {variant: b""}
-        data = original.read_bytes()
+
+    stem: Path
+    original: Path
+
+    @classmethod
+    def of(cls, key: str, original: Path) -> "_Variants":
+        folder = Path(get_settings().STATE_DIR) / "variants"
+        return cls(folder / hashlib.sha1(key.encode()).hexdigest(), original)
+
+    def file(self, variant: str) -> Path:
+        return self.stem.with_name(f"{self.stem.name}-{variant}.webp")
+
+    def marker(self, variant: str) -> Path:
+        memory = get_settings().PHOTO_MEMORY_MB
+        return self.stem.with_name(f"{self.stem.name}-{variant}.{memory}.none")
+
+    def fresh(self, path: Path) -> bool:
+        return path.is_file() and path.stat().st_mtime_ns == self.original.stat().st_mtime_ns
+
+    def write(self, path: Path, blob: bytes, stamp: int) -> None:
+        temporary = path.with_name(f".{path.name}.tmp")
+        temporary.write_bytes(blob)
+        os.utime(temporary, ns=(stamp, stamp))
+        temporary.replace(path)
+
+    def render(self, variant: str) -> None:
+        """Write every variant of the photo, unless ``variant`` or its marker is there already.
+
+        The markers are written first: a photo that takes the whole server down is not tried
+        again after the restart.
+        """
+        if self.fresh(self.file(variant)) or self.fresh(self.marker(variant)):
+            return
+        stamp = self.original.stat().st_mtime_ns
+        data = self.original.read_bytes()
+        self.stem.parent.mkdir(parents=True, exist_ok=True)
+        for name in VARIANT_NAMES:
+            self.write(self.marker(name), b"", stamp)
+        square = variant == "avatar"
         try:
-            processed = process_image(
-                data, square=variant == "avatar", max_decoded=COMMONS_MAX_DECODED
-            )
-            rendered |= processed.variants
-        except MemoryError:
-            raise
+            rendered = process_image(data, square=square).variants
         except Exception:
-            logger.warning("commons photo %s could not be rendered", key, exc_info=True)
-        folder.mkdir(parents=True, exist_ok=True)
+            logger.warning("%s could not be rendered", self.original, exc_info=True)
+            return
         for name, blob in rendered.items():
-            fresh = folder / f".{stem}-{name}.tmp"
-            fresh.write_bytes(blob)
-            os.utime(fresh, ns=(stamp, stamp))
-            fresh.replace(folder / f"{stem}-{name}.webp")
-    return target if target.stat().st_size else None
+            self.write(self.file(name), blob, stamp)
+        for name in VARIANT_NAMES:
+            if name in rendered or (name == "avatar" and not square):
+                self.marker(name).unlink(missing_ok=True)
 
 
 def _commons_response(request: Request, file: Path, etag: str, path: str) -> Response:
@@ -133,7 +166,7 @@ def _commons_response(request: Request, file: Path, etag: str, path: str) -> Res
 @router.get("/media/commons/{path:path}", include_in_schema=False)
 async def serve_commons_file(path: str, request: Request, store: StoreDep) -> Response:
     """A publishable file of the site commons, or a WebP variant of one of its photos."""
-    if store.commons is None:
+    if store.commons is None or not _is_plain(path):
         raise HTTPException(status_code=404)
     file = store.commons_file(path)
     if file is not None:
@@ -151,12 +184,16 @@ async def serve_commons_file(path: str, request: Request, store: StoreDep) -> Re
     if relative is None or original is None:
         raise HTTPException(status_code=404)
     etag = commons_etag(store, path, original)
-    render = partial(commons_variant, COMMONS_PREFIX + relative, original, wanted.group("variant"))
+    variant = wanted.group("variant")
+    variants = _Variants.of(COMMONS_PREFIX + relative, original)
+    cached = variants.file(variant)
     try:
-        cached = await run_photo_job(render)
+        if not variants.fresh(cached):
+            await run_photo_job(partial(variants.render, variant))
+        found = variants.fresh(cached)
     except OSError as exc:
         raise HTTPException(status_code=404) from exc
-    if cached is None:
+    if not found:
         raise HTTPException(status_code=404)
     return _commons_response(request, cached, etag, path)
 
@@ -241,10 +278,10 @@ async def serve_media(
     Single byte ranges are honoured on every backend so the map tiles (one large PMTiles
     archive per region) can be read piecemeal in the browser.
     """
-    if key.startswith(("/", "..")) or "\0" in key or posixpath.normpath(key) != key:
+    if not _is_plain(key):
         raise HTTPException(status_code=404)
     tile = key.startswith(TILES_PREFIX)
-    public = tile or store.media_public.get(media_base(key), False)
+    public = tile or store.media_public.get(key, False)
     if not public and owner is None and not _opened_by_sign_link(store, state, key, view):
         raise HTTPException(status_code=404)
     if tile and owner is None:

@@ -8,6 +8,7 @@ dive as visitors see it (a private one too) and signs once; the owner gets a mai
 
 import hmac
 import logging
+import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -368,6 +369,15 @@ def _with_pass(attachment: AttachmentOut, key: str) -> AttachmentOut:
     )
 
 
+def _photos_with_pass(text: str, attachments: list[AttachmentOut], key: str) -> str:
+    """``text`` with the addresses of the attachments opened, for photos inside the story."""
+    urls = {url for a in attachments for url in (a.url, *a.variants.values())}
+    if not urls:
+        return text
+    found = re.compile(rf"(?:{'|'.join(map(re.escape, sorted(urls)))})(?![\w?])")
+    return found.sub(lambda match: f"{match[0]}?view={key}", text)
+
+
 def page_dive(store: Store, dive: DiveRecord) -> DiveOut:
     """The dive as the public page shows it, without links to other dives."""
     out = dive_service.dive_out(store, dive, owner=False)
@@ -388,6 +398,7 @@ def sign_page(store: Store, state: AuthState, token: str) -> SignPageOut:
     dive = page_dive(store, link.dive)
     if link.dive.visibility != "public":
         key = photo_pass(hash_token(token))
+        dive.body_md = _photos_with_pass(dive.body_md, dive.attachments, key)
         dive.attachments = [_with_pass(a, key) for a in dive.attachments]
     return SignPageOut(
         state="used" if used else "open",

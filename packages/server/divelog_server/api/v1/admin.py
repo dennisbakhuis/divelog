@@ -246,11 +246,9 @@ async def admin_update_dive(
 async def admin_delete_dive(number: int, store: StoreDep, state: StateDep) -> None:
     """Delete a dive, its files no other record uses, and the invites to sign it."""
     dive = _dive_or_404(store, number)
-    storage = get_storage()
-    for media in dive.media:
-        if len(store.media_referrers(media.key)) == 1:
-            await _delete_files(storage, media)
+    files = list(dive.media)
     await store.delete_dive(number, f"Delete dive #{number}")
+    await _delete_unused(store, files)
     await signing.follow_dive(state, number, None)
 
 
@@ -475,15 +473,14 @@ async def admin_order_site_attachments(
 async def admin_upload_avatar(
     person_id: str, store: StoreDep, file: UploadFile = File(...)
 ) -> AttachmentOut:
-    person = _person_or_404(store, person_id)
-    storage = get_storage()
-    for old in [m for m in person.media if m.kind == "avatar"]:
-        await _delete_files(storage, old)
-        person.media.remove(old)
+    _person_or_404(store, person_id)
     media = await _store_upload(file, "avatar", True, image_only=True)
-    person.media.append(media)
-    person.avatar = media.id
-    await store.save_person(person, f"Set avatar for {person.id}")
+    person = _person_or_404(store, person_id)
+    old = [m for m in person.media if m.kind == "avatar"]
+    kept = [m for m in person.media if m.kind != "avatar"]
+    changed = person.model_copy(update={"media": [*kept, media], "avatar": media.id})
+    await store.save_person(changed, f"Set avatar for {person.id}")
+    await _delete_unused(store, old)
     return dive_service.attachment_out(media)
 
 
@@ -498,12 +495,16 @@ async def admin_upload_gear_photo(
     item = store.gear_items.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Gear item not found")
-    storage = get_storage()
-    for old in list(item.media):
-        await _delete_files(storage, old)
-    item.media = [await _store_upload(file, "photo", True, image_only=True)]
-    await store.save_gear(f"Set photo for gear item {item_id}")
-    return dive_service.attachment_out(item.media[0])
+    media = await _store_upload(file, "photo", True, image_only=True)
+    old = item.media
+    item.media = [media]
+    try:
+        await store.save_gear(f"Set photo for gear item {item_id}")
+    except Exception:
+        item.media = old
+        raise
+    await _delete_unused(store, old)
+    return dive_service.attachment_out(media)
 
 
 @router.put("/dives/{number}/attachments/order", response_model=list[AttachmentOut])
@@ -585,15 +586,13 @@ async def admin_delete_attachment(media_id: str, store: StoreDep) -> None:
 
         message = f"Remove attachment from {owner[0]} {owner[1]}"
         await _update_dive(store, record.number, change, message)
-        if not store.media_referrers(media.key):
-            await _delete_files(get_storage(), media)
+        await _delete_unused(store, [media])
         return
     if isinstance(record, PersonRecord) and record.avatar == media.id:
         record.avatar = None
     record.media.remove(media)
     await _save_owner(store, owner, record, f"Remove attachment from {owner[0]} {owner[1]}")
-    if not store.media_referrers(media.key):
-        await _delete_files(get_storage(), media)
+    await _delete_unused(store, [media])
 
 
 MediaOwner = DiveRecord | SiteRecord | PersonRecord | GearItemRecord
@@ -706,6 +705,13 @@ async def _store_upload(
         variants=variants,
         original_name=(file.filename or "")[:255],
     )
+
+
+async def _delete_unused(store: Store, files: list[MediaRef]) -> None:
+    """Delete the files that no saved record has any more; call it once the record is saved."""
+    for media in files:
+        if not store.media_referrers(media.key):
+            await _delete_files(get_storage(), media)
 
 
 async def _delete_files(storage: Storage, media: MediaRef) -> None:
@@ -1220,11 +1226,9 @@ async def admin_delete_person(person_id: str, store: StoreDep) -> None:
     dives = dive_service.person_dive_count(store, person_id)
     if dives:
         raise HTTPException(status_code=409, detail=f"Still named on {_count(dives, 'dive')}")
-    storage = get_storage()
-    for media in person.media:
-        if len(store.media_referrers(media.key)) == 1:
-            await _delete_files(storage, media)
+    files = list(person.media)
     await store.delete_person(person_id, f"Delete person {person_id}")
+    await _delete_unused(store, files)
 
 
 @router.post("/people", response_model=PersonPrivate, status_code=status.HTTP_201_CREATED)

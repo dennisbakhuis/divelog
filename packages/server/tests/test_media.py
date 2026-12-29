@@ -4,6 +4,9 @@ import asyncio
 import io
 import json
 import os
+import re
+import subprocess
+import sys
 import threading
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -14,14 +17,20 @@ import pytest
 import pytest_asyncio
 from botocore.exceptions import ClientError
 from httpx import AsyncClient
-from PIL import Image
+from PIL import Image, ImageChops, ImageOps
 
 from divelog_server.api.v1 import media as media_api
 from divelog_server.core.config import get_settings
 from divelog_server.services import images, signing, storage
 from divelog_server.services.images import PhotoTooLarge, process_image, run_photo_job
 from divelog_server.store.files import read_markdown, write_json, write_markdown
-from divelog_server.store.models import DiveRecord, MediaRef, SiteRecord
+from divelog_server.store.models import (
+    DiveRecord,
+    GearItemRecord,
+    MediaRef,
+    PersonRecord,
+    SiteRecord,
+)
 from divelog_server.store.state import AuthState
 from divelog_server.store.store import CommonsEditError, Store
 
@@ -352,6 +361,122 @@ async def test_a_sign_page_shows_a_photo_kept_in_the_log(
     assert (await client.get(url.split("?")[0])).status_code == 404
 
 
+@pytest.mark.parametrize("path", ["maps/seed//h.svg", "maps/seed/%2E/h.svg", "maps//seed/h.svg"])
+async def test_a_private_sketch_has_one_address(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, path: str
+) -> None:
+    in_log(store, "maps/seed/h.svg", b"<svg/>")
+    await attach(store, 1, MediaRef(id="h", key="repo:maps/seed/h.svg", public=False))
+    assert (await client.get("/media/repo/maps/seed/h.svg")).status_code == 404
+    assert (await client.get(f"/media/repo/{path}")).status_code == 404
+    assert (await owner_client.get("/media/repo/maps/seed/h.svg")).status_code == 200
+
+
+async def test_a_public_photo_does_not_open_its_neighbours(
+    client: AsyncClient, store: Store
+) -> None:
+    await attach(store, 1, MediaRef(id="a", key="repo:media/a.jpg"))
+    await attach(store, 1, MediaRef(id="b", key="scans/a.jpg"))
+    names = {"a.jpg": 200, "a-thumb.webp": 200}
+    names |= {"a.heic": 404, "a.xml": 404, "a-w1600.tif": 404, "a-old.webp": 404}
+    for name, status in names.items():
+        ours, theirs = in_log(store, f"media/{name}", b"x"), stored(store, f"scans/{name}", b"x")
+        assert (await client.get(ours)).status_code == status, name
+        assert (await client.get(theirs)).status_code == status, name
+
+
+async def test_the_photos_in_a_private_story_show_on_its_sign_page(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, links: list[str]
+) -> None:
+    shown = await upload(owner_client, "dives/3/attachments", "a.jpg", jpeg())
+    hidden = await upload(owner_client, "dives/3/attachments", "b.jpg", jpeg(), public=False)
+    other = await upload(owner_client, "dives/1/attachments", "c.jpg", jpeg())
+    urls = [shown["url"], shown["variants"]["w800"], hidden["url"], other["url"]]
+
+    def write(dive: DiveRecord) -> DiveRecord:
+        dive.body_md = " ".join(f"![photo]({url})" for url in urls)
+        return dive
+
+    await store.update_dive(3, write, "Story")
+    await invite(owner_client, store, 3, "kim_de_boer")
+    page = (await client.get(f"{SIGN}/{links[0]}")).json()["dive"]
+    in_story = re.findall(r'src="([^"]+)"', page["body_html"])
+    assert [url.split("?")[0] for url in in_story] == urls
+    assert ["?view=" in url for url in in_story] == [True, True, False, False]
+    assert [(await client.get(url)).status_code for url in in_story] == [200, 200, 404, 200]
+
+
+# ── files go after the record ──────────────────────────────────────────────
+
+
+@pytest.fixture
+def lamp(store: Store) -> None:
+    """A gear item, and a person who is on no dive."""
+    store.gear_items["lamp"] = GearItemRecord(id="lamp", name="Lamp", category="light")
+    store.people["solo"] = PersonRecord(id="solo", slug="solo", first_name="Solo")
+
+
+@pytest.mark.usefixtures("lamp")
+@pytest.mark.parametrize("target", ["people/kim_de_boer/avatar", "gear/items/lamp/photo"])
+async def test_a_refused_photo_leaves_the_old_one(
+    owner_client: AsyncClient, store: Store, target: str
+) -> None:
+    old = await upload(owner_client, target, "a.jpg", jpeg())
+    for bad in (b"no photo", encoded(MP12, "WEBP")):
+        refused = await owner_client.post(
+            f"{ADMIN}/{target}", files={"file": ("b.webp", bad, "image/webp")}
+        )
+        assert refused.status_code == 400
+    assert store.media_owner[old["id"]]
+    for url in (old["url"], *old["variants"].values()):
+        assert (await owner_client.get(url)).status_code == 200
+    new = await upload(owner_client, target, "c.jpg", jpeg(colour="red"))
+    assert (await owner_client.get(new["url"])).status_code == 200
+    assert old["id"] not in store.media_owner
+    for url in (old["url"], *old["variants"].values()):
+        assert (await owner_client.get(url)).status_code == 404
+
+
+@pytest.mark.usefixtures("lamp")
+@pytest.mark.parametrize(
+    ("target", "upload_to", "writer"),
+    [
+        ("dives/3", "dives/3/attachments", "delete_dive"),
+        ("people/solo", "people/solo/avatar", "delete_person"),
+        ("people/solo/avatar", "people/solo/avatar", "save_person"),
+        ("gear/photo", "gear/items/lamp/photo", "save_gear"),
+    ],
+)
+async def test_files_stay_when_the_record_cannot_be_saved(
+    owner_client: AsyncClient,
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    upload_to: str,
+    writer: str,
+) -> None:
+    photo = await upload(owner_client, upload_to, "a.jpg", jpeg())
+
+    async def fail(*args: Any) -> None:
+        raise CommonsEditError("the disk is full")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(store, writer, fail)
+        if writer.startswith("delete"):
+            reply = await owner_client.delete(f"{ADMIN}/{target}")
+        else:
+            reply = await owner_client.post(
+                f"{ADMIN}/{upload_to}", files={"file": ("b.jpg", jpeg(), "image/jpeg")}
+            )
+        assert reply.status_code == 422
+    assert (await owner_client.get(photo["url"])).status_code == 200
+    if writer == "save_gear":
+        assert [m.id for m in store.gear_items["lamp"].media] == [photo["id"]]
+    if writer.startswith("delete"):
+        assert (await owner_client.delete(f"{ADMIN}/{target}")).status_code == 204
+        assert (await owner_client.get(photo["url"])).status_code == 404
+
+
 # ── the commons beside the log ─────────────────────────────────────────────
 
 
@@ -588,43 +713,181 @@ def refuse_to_decode(*args: Any, **kwargs: Any) -> None:
     raise AssertionError("decoded")
 
 
-def test_a_photo_with_too_many_pixels_is_not_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
+def encoded(size: tuple[int, int], fmt: str, mode: str = "RGB", **params: Any) -> bytes:
     buf = io.BytesIO()
-    Image.new("1", (8000, 7000)).save(buf, "PNG")
+    Image.new(mode, size).save(buf, fmt, **params)
+    return buf.getvalue()
+
+
+MP5, MP6, MP8 = (2592, 1944), (2828, 2121), (3264, 2448)
+MP12, MP16, MP24, MP48 = (4032, 3024), (4608, 3456), (5712, 4284), (8064, 6048)
+
+
+def fits(monkeypatch: pytest.MonkeyPatch, data: bytes) -> bool:
+    """Whether the server takes a photo, without decoding it."""
+
+    def taken(*args: Any) -> None:
+        raise ZeroDivisionError
+
+    monkeypatch.setattr(images, "_capped", taken)
+    try:
+        process_image(data)
+    except PhotoTooLarge as exc:
+        assert "save it as JPEG, or make it smaller" in str(exc)
+        return False
+    except ZeroDivisionError:
+        return True
+    raise AssertionError("neither refused nor taken")
+
+
+@pytest.mark.parametrize(
+    ("fmt", "params", "taken", "refused"),
+    [
+        ("JPEG", {}, [MP12, MP24, MP48], [MP16]),
+        ("JPEG", {"progressive": True, "subsampling": 0}, [MP6], [MP12, MP24]),
+        ("PNG", {}, [MP12], [MP16]),
+        ("HEIF", {}, [MP12], [MP16, MP24]),
+        ("WEBP", {}, [MP5], [MP8, MP12]),
+    ],
+)
+def test_the_photos_a_small_server_takes(
+    monkeypatch: pytest.MonkeyPatch,
+    fmt: str,
+    params: dict[str, Any],
+    taken: list[tuple[int, int]],
+    refused: list[tuple[int, int]],
+) -> None:
+    for size in taken:
+        assert fits(monkeypatch, encoded(size, fmt, **params)), size
+    for size in refused:
+        assert not fits(monkeypatch, encoded(size, fmt, **params)), size
+
+
+def test_more_memory_takes_larger_photos(monkeypatch: pytest.MonkeyPatch) -> None:
+    large = encoded(MP24, "HEIF")
+    assert not fits(monkeypatch, large)
+    monkeypatch.setenv("PHOTO_MEMORY_MB", "200")
+    get_settings.cache_clear()
+    assert fits(monkeypatch, large)
+
+
+def test_a_photo_that_pillow_calls_a_bomb_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = encoded(MP5, "PNG")
     monkeypatch.setattr("PIL.ImageFile.ImageFile.load", refuse_to_decode)
-    with pytest.raises(PhotoTooLarge):
-        process_image(buf.getvalue())
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000_000)
     with pytest.raises(PhotoTooLarge):
-        process_image(buf.getvalue())
+        process_image(data)
 
 
-async def test_an_upload_with_too_many_pixels_is_refused(
-    owner_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+async def test_a_photo_that_is_too_large_is_refused_with_advice(
+    owner_client: AsyncClient,
 ) -> None:
-    monkeypatch.setattr(images, "MAX_PIXELS", 100_000)
     response = await owner_client.post(
-        f"{ADMIN}/dives/1/attachments", files={"file": ("a.jpg", jpeg(), "image/jpeg")}
+        f"{ADMIN}/dives/1/attachments",
+        files={"file": ("a.webp", encoded(MP12, "WEBP"), "image/webp")},
     )
     assert response.status_code == 400
-    assert "too many pixels" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "This photo is too large for the server: save it as JPEG, or make it smaller."
+    )
 
 
-def test_a_large_jpeg_is_decoded_at_half_its_size(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("size", "half"), [(MP24, (2142, 2856)), (MP48, (2400, 3200))])
+def test_a_large_jpeg_is_decoded_at_half_its_size(
+    monkeypatch: pytest.MonkeyPatch, size: tuple[int, int], half: tuple[int, int]
+) -> None:
     exif = Image.Exif()
     exif[274] = 6
-    data = jpeg((8064, 6048), exif=exif)
-    decoded: list[tuple[int, int]] = []
+    data = jpeg(size, exif=exif)
+    made: list[int] = []
     real = Image.core.new
 
-    def recording(mode: str, size: tuple[int, int], *args: Any) -> Any:
-        decoded.append(size)
-        return real(mode, size, *args)
+    def recording(mode: str, wanted: tuple[int, int], *args: Any) -> Any:
+        made.append(wanted[0] * wanted[1])
+        return real(mode, wanted, *args)
 
     monkeypatch.setattr(Image.core, "new", recording)
     processed = process_image(data)
-    assert (processed.width, processed.height) == (2400, 3200)
-    assert decoded and max(w * h for w, h in decoded) <= 4032 * 3024
+    assert (processed.width, processed.height) == half
+    assert max(made) == size[0] * size[1] // 4
+
+
+def test_a_heic_photo_is_never_in_memory_as_a_second_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = encoded(MP12, "HEIF")
+    made: list[int] = []
+    real = Image.core.new
+
+    def recording(mode: str, wanted: tuple[int, int], *args: Any) -> Any:
+        made.append(wanted[0] * wanted[1])
+        return real(mode, wanted, *args)
+
+    monkeypatch.setattr(Image.core, "new", recording)
+    process_image(data)
+    assert all(pixels <= 3200 * 2400 for pixels in made)
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "HEIF", "WEBP"])
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L", "P"])
+def test_scaling_in_bands_gives_the_same_picture(
+    monkeypatch: pytest.MonkeyPatch, fmt: str, mode: str
+) -> None:
+    if (fmt == "JPEG" and mode in ("RGBA", "P")) or (fmt != "PNG" and mode == "P"):
+        pytest.skip("the format has no such photos")
+    noise = Image.effect_noise((90, 70), 80)
+    drawn = Image.merge("RGB", (noise, noise.rotate(180), noise.transpose(0)))
+    drawn = drawn.resize((900, 700), Image.Resampling.BICUBIC).convert(mode)
+    buf = io.BytesIO()
+    drawn.save(buf, fmt, quality=95)
+    monkeypatch.setattr(images, "ORIGINAL_MAX", 640)
+    monkeypatch.setattr(images, "ROWS_AT_ONCE", 50)
+    with Image.open(io.BytesIO(buf.getvalue())) as raw:
+        keep = "RGBA" if raw.mode in ("RGBA", "P") else "RGB"
+        whole = raw.convert(keep).resize((640, 498), Image.Resampling.LANCZOS)
+        banded = images._capped(raw, buf.getvalue())
+    assert banded.mode == keep and banded.size == whole.size
+    apart = ImageChops.difference(banded.convert("RGB"), whole.convert("RGB")).getextrema()
+    assert max(high for _, high in apart) <= 2
+
+
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_a_photo_is_turned_upright(orientation: int) -> None:
+    exif = Image.Exif()
+    exif[274] = orientation
+    drawn = Image.new("RGB", (400, 200), "white")
+    drawn.paste("red", (0, 0, 100, 100))
+    buf = io.BytesIO()
+    drawn.save(buf, "JPEG", exif=exif, quality=95)
+    with Image.open(io.BytesIO(buf.getvalue())) as raw:
+        upright = ImageOps.exif_transpose(raw).convert("RGB")
+    with Image.open(io.BytesIO(process_image(buf.getvalue()).original)) as ours:
+        assert ours.size == upright.size
+        apart = ImageChops.difference(ours.convert("RGB"), upright).getextrema()
+    assert max(high for _, high in apart) < 40
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc, and is about glibc")
+def test_the_memory_of_a_photo_is_given_back() -> None:
+    """In a process of its own, so that what other tests hold does not count."""
+    script = """
+import io, sys
+from PIL import Image
+from divelog_server.services.images import process_image
+def resident():
+    status = open("/proc/self/status").read()
+    return int(status.split("VmRSS:")[1].split()[0]) // 1000
+buf = io.BytesIO()
+Image.new("RGB", (4032, 3024)).save(buf, "JPEG")
+process_image(buf.getvalue())
+before = resident()
+for _ in range(3):
+    process_image(buf.getvalue())
+print(before, resident())
+"""
+    ran = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    before, after = map(int, ran.stdout.split())
+    assert before < 110 and after - before < 10
 
 
 async def test_photo_jobs_run_one_at_a_time() -> None:
@@ -689,6 +952,52 @@ async def test_parallel_requests_render_a_photo_once(
     assert renders[0].name.startswith("photo")
 
 
+async def test_a_render_that_stopped_the_server_is_not_tried_again(
+    commons_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kill leaves only what was on disk before the photo was decoded."""
+    folder = Path(get_settings().STATE_DIR) / "variants"
+    on_disk: dict[str, bytes] = {}
+
+    def killed(*args: Any, **kwargs: Any) -> Any:
+        on_disk.update({p.name: p.read_bytes() for p in folder.iterdir()})
+        raise KeyboardInterrupt
+
+    url = f"/media/commons/media/sites/{SITE}"
+    real = media_api.process_image
+    monkeypatch.setattr(media_api, "process_image", killed)
+    variants = media_api._Variants.of(f"commons:{PHOTO}", Path())
+    photo = Path(get_settings().COMMONS_ROOT) / PHOTO
+    variants.original = photo
+    with pytest.raises(KeyboardInterrupt):
+        variants.render("thumb")
+    assert len(on_disk) == 4
+
+    monkeypatch.setattr(media_api, "process_image", refuse_to_decode)
+    for name in ("thumb", "w800", "w1600", "avatar"):
+        variants.render(name)
+        assert (await commons_client.get(f"{url}-{name}.webp")).status_code == 404
+
+    monkeypatch.setattr(media_api, "process_image", real)
+    monkeypatch.setenv("PHOTO_MEMORY_MB", "300")
+    get_settings.cache_clear()
+    for name in ("thumb", "w800", "avatar"):
+        assert (await commons_client.get(f"{url}-{name}.webp")).status_code == 200
+
+
+async def test_a_cached_picture_does_not_wait_for_a_render(
+    commons_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"/media/commons/media/sites/{SITE}-thumb.webp"
+    assert (await commons_client.get(url)).status_code == 200
+
+    async def stuck(job: Any) -> None:
+        raise AssertionError("waited for the queue")
+
+    monkeypatch.setattr(media_api, "run_photo_job", stuck)
+    assert (await commons_client.get(url)).status_code == 200
+
+
 async def test_a_smaller_photo_takes_all_old_variants_away(
     commons_root: Path, commons_client: AsyncClient
 ) -> None:
@@ -701,6 +1010,18 @@ async def test_a_smaller_photo_takes_all_old_variants_away(
     os.utime(photo, ns=(later, later))
     assert (await commons_client.get(f"{url}-w1600.webp")).status_code == 404
     assert (await commons_client.get(f"{url}-thumb.webp")).status_code == 200
+
+
+async def test_an_older_photo_put_back_replaces_the_newer_variants(
+    commons_root: Path, commons_client: AsyncClient, renders: list[threading.Thread]
+) -> None:
+    photo = commons_root / PHOTO
+    url = f"/media/commons/media/sites/{SITE}-thumb.webp"
+    assert (await commons_client.get(url)).status_code == 200
+    photo.write_bytes(jpeg((700, 500), "blue"))
+    os.utime(photo, ns=(1_000_000_000, 1_000_000_000))
+    assert (await commons_client.get(url)).status_code == 200
+    assert len(renders) == 2
 
 
 async def test_a_photo_replaced_during_a_render_is_rendered_again(

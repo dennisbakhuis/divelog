@@ -119,8 +119,12 @@ unless a section says otherwise.
 - Server: the tile index and the tiles leave out an area with a site that became `region_only`
   after they were built, until `divelog tiles` has run again.
 - Server: with an S3 bucket, files and byte ranges are passed on in small parts, not read whole.
-- Server: photos are processed one at a time, with much less memory for a large JPEG. A photo of
-  more than 50 megapixels is refused. The comment in a JPEG is removed with the other metadata.
+- Server: photos are processed one at a time and take less than half the memory. One that would
+  take more than `PHOTO_MEMORY_MB` (new, 130 by default, for a container of 256 MB) is refused
+  with the advice to save it as JPEG or make it smaller; docs/DEPLOY.md says what fits. The
+  comment in a JPEG is removed with the other metadata.
+- Server: a new avatar or gear photo that is refused leaves the old one in place, and files are
+  deleted only after the record without them is saved.
 - Server: a commons photo that was replaced no longer shows in its old sizes, and a commons record
   cannot change who sees a file of the log or have it deleted.
 

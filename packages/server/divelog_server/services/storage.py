@@ -250,11 +250,6 @@ def variant_key(key: str, name: str) -> str:
 VARIANT_NAMES = ("thumb", "w800", "w1600", "avatar")
 
 
-def media_base(key: str) -> str:
-    """The key without extension or variant suffix, shared by an original and its variants."""
-    folder, _, name = key.rpartition("/")
-    stem = name.rsplit(".", 1)[0] if "." in name else name
-    head, sep, variant = stem.rpartition("-")
-    if sep and variant in VARIANT_NAMES:
-        stem = head
-    return f"{folder}/{stem}" if folder else stem
+def media_keys(key: str) -> list[str]:
+    """The key of an original and those its variants have."""
+    return [key, *(variant_key(key, name) for name in VARIANT_NAMES)]
