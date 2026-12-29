@@ -136,6 +136,8 @@
     join = false,
     layers,
     label,
+    frame: framed = null,
+    readerView: user = $bindable(IDENTITY),
   }: {
     map: SiteMap;
     title?: string;
@@ -215,6 +217,10 @@
     layers?: Snippet<[Layer]>;
     /** A thing in words, for the tag beside the mouse and read aloud when it is selected. */
     label?: (thing: Hit) => string;
+    /** Frame this part of the map, not one chosen from what is drawn: two views then match. */
+    frame?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+    /** The reader's own pan, zoom and turn; bound by two views that move as one. */
+    readerView?: View;
   } = $props();
 
   const editable = $derived(drawn || !!onact);
@@ -267,6 +273,7 @@
     ].map((corner) => underlayPoint(under, corner));
   });
   const fitted = $derived.by(() => {
+    if (framed) return framed;
     const drawn = mapBounds(map, Math.max(10, Math.min(30, (extent.maxX - extent.minX) * 0.12)));
     if (!picture.length) return drawn;
     const empty = !map.nodes.length && !map.areas.length && !map.lines.length;
@@ -343,7 +350,7 @@
    * rather than on the whole shore. Null frames the whole drawing (the editor, a bare outline).
    */
   const zone = $derived.by(() => {
-    if (editable) return null;
+    if (editable || framed) return null;
     const single = legs.length > 0 || path.length > 1 || pieces.length > 0;
     const points: MapPoint[] = single
       ? [
@@ -377,8 +384,6 @@
   });
   // The opening view, framing the dive zone; reset returns here.
   const home = $derived(zone ? fitView(box, zone, 8) : IDENTITY);
-  // The reader's own pan, zoom and rotation on top of the opening view.
-  let user = $state.raw<View>(IDENTITY);
   let shownHeight = 0;
   const view = $derived(multiply(user, home));
   function setView(next: View) {
@@ -2192,7 +2197,7 @@
       </g>
 
       {#if steady}{@render ways()}{/if}
-      {#if acts}{@render layers?.({ place: 'under', ...layer })}{/if}
+      {@render layers?.({ place: 'under', ...layer })}
 
       <g class="nodes">
         {#each shownNodes as node (node.id)}

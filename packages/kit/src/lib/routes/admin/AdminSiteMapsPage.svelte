@@ -1,22 +1,31 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
+  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import {
-    adminApi,
-    adminJson,
-    adminUpload,
-    AdminApiError,
-    SAVE_TIMEOUT_MS,
-  } from '#lib/core/admin/client.js';
+    answerMessage,
+    conflictMessage,
+    failureText,
+    keepAside,
+    looksText,
+    mapDives,
+    noteSavedHere,
+    saveMap,
+    versionOf,
+  } from '#lib/core/admin/map-save.js';
+  import MapVersions from '#lib/components/map/after/MapVersions.svelte';
+  import OverlayLook from '#lib/components/map/after/OverlayLook.svelte';
+  import Message from '#lib/components/map/frame/Message.svelte';
+  import type { FrameMessage } from '#lib/components/map/frame/types.js';
   import {
     clearMapDraft,
-    drawingOf,
     readMapDraft,
     writeMapDraft,
     type SentMap,
     type UnfinishedShape,
   } from '#lib/core/admin/map-draft.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
+  import { formatDate } from '#lib/core/dive/format.js';
   import SiteMapEditor, { type UnderlayOption } from '#lib/components/map/SiteMapEditor.svelte';
   import type { Attachment, MapRef, Site } from '#lib/core/dive/types.js';
   import {
@@ -99,6 +108,13 @@
   let signedOut = $state(false);
   /** Unsaved work of an earlier visit that was put back. */
   let restored = $state<{ at: number; newer: boolean } | null>(null);
+  /** What a save or a brought back version says: the coming `message` of the editor. */
+  let said = $state.raw<FrameMessage | null>(null);
+  /** The dives whose overlay is being looked at. */
+  let looking = $state.raw<number[] | null>(null);
+  /** The earlier version the drawing was taken from, until it is changed or saved. */
+  let restoredFrom: { revision: number; drawing: string } | null = null;
+  let showVersions = $state(false);
   /** Pictures added while drawing, until the page has them itself. */
   let added = $state<UnderlayOption[]>([]);
 
@@ -225,6 +241,9 @@
 
   function show(id: string | null, map: SiteMap | null, changed: boolean, draw = true) {
     if (id === null || draw) forget();
+    said = null;
+    restoredFrom = null;
+    showVersions = false;
     openId = id;
     draft = map;
     dirty = changed;
@@ -299,20 +318,31 @@
     return kind === 'sitemap' || kind === 'stickmap' ? kind : null;
   }
 
+  /** `?edit=<map id>`, from "Edit map" on the public page. */
+  function wanted(): SiteMapOut | undefined {
+    const id = new URLSearchParams(window.location.search).get('edit');
+    return id ? drawn.find((m) => m.id === id) : undefined;
+  }
+
   /** `?draft=sitemap|stickmap` (from "Create & draw a map") opens a blank map straight away. */
   onMount(() => {
     const kind = draftKind();
     if (kind) void startBlank(kind);
+    const map = wanted();
+    if (!map) return;
+    // Unsaved work on that very map is back already: it is not thrown away for the stored one.
+    if (openId === map.id) expanded = true;
+    else void edit(map);
   });
 
   // `draft` leaves the address only once the navigation that brought it has finished:
   // a shallow `goto` before that would abort it.
   afterNavigate(({ shallow, type }) => {
-    if ((shallow && type === 'goto') || !draftKind()) return;
+    if ((shallow && type === 'goto') || !(draftKind() || wanted())) return;
     const rest = window.location.search
       .slice(1)
       .split('&')
-      .filter((part) => part && !part.startsWith('draft='))
+      .filter((part) => part && !part.startsWith('draft=') && !part.startsWith('edit='))
       .join('&');
     void goto(`${window.location.pathname}${rest ? `?${rest}` : ''}`, {
       shallow: true,
@@ -382,13 +412,13 @@
           timeStyle: 'short',
         })} is back.${
           restored.newer
-            ? ' The map was saved elsewhere since then; saving this one replaces it.'
+            ? ' The map was saved elsewhere since then; saving asks which one goes on.'
             : ''
         }`
       : '',
   );
 
-  async function save() {
+  async function save(over = false) {
     editor?.finishShape();
     if (!draft || openId === null) return;
     // Untouched, the drawing is still the stored one; what is saved is what the editor shows.
@@ -398,84 +428,153 @@
     // Another map may be opened before the answer comes: the answer is for this one.
     const key = editorKey;
     const title = isNew ? 'Created' : '';
-    let id = openId;
-    let posted = false;
+    const id = openId;
     saving = true;
     failure = '';
     signedOut = false;
+    said = null;
     try {
-      if (id === NEW && sentMap) id = (await arrived(sentMap)) ?? NEW;
-      const before = drawn.find((m) => m.id === id)?.revision;
-      posted = id === NEW;
-      if (posted) sentMap = { known: drawn.map((m) => m.id), drawing: drawingOf(sent) };
-      const stored = await adminJson<SiteMapOut>(
-        id === NEW ? adminApi('sites', siteId, 'maps') : adminApi('maps', id),
-        id === NEW ? 'POST' : 'PUT',
-        { data: sent, note: sentNote.trim() || title },
-        SAVE_TIMEOUT_MS,
-      );
-      if (key !== editorKey) {
-        toast.show({ kind: 'success', message: 'The map you closed was saved' });
+      const outcome = await saveMap(adminJson, {
+        siteId,
+        id,
+        map: sent,
+        note: sentNote,
+        title,
+        base: startedFrom,
+        before: drawn.find((m) => m.id === id)?.revision,
+        sent: sentMap,
+        known: drawn.map((m) => m.id),
+        over,
+        restored: restoredFrom,
+        posting: (kept) => (sentMap = kept),
+      });
+      if (outcome.kind === 'saved') {
+        const { stored, changed, dives } = outcome;
+        if (changed) noteSavedHere(stored.id, stored.revision);
+        if (key !== editorKey) {
+          toast.show({ kind: 'success', message: 'The map you closed was saved' });
+          await refreshAll();
+          return;
+        }
+        const answer = changed ? answerMessage(dives, () => lookAt(stored.id)) : null;
+        if (answer) tell(answer);
+        else if (!expanded)
+          toast.show({ kind: 'success', message: changed ? 'Map saved' : 'Nothing changed' });
+        openId = stored.id;
+        lastSaved = stored;
+        startedFrom = stored.revision;
+        sentMap = null;
+        restoredFrom = null;
+        if (note === sentNote) note = '';
+        restored = null;
+        base = JSON.stringify(sent);
+        // Drawing went on while the save was running: that part is still to be saved.
+        dirty = JSON.stringify(draft) !== base;
+        if (unsaved) keep();
+        else forget();
         await refreshAll();
         return;
       }
-      // The open editor covers the page, and its own bar says how the save went.
-      if (!expanded)
-        toast.show({
-          kind: 'success',
-          message: stored.revision === before ? 'Nothing changed' : 'Map saved',
-        });
-      openId = stored.id;
-      lastSaved = stored;
-      startedFrom = stored.revision;
-      sentMap = null;
-      if (note === sentNote) note = '';
-      restored = null;
-      base = JSON.stringify(sent);
-      // Drawing went on while the save was running: that part is still to be saved.
-      dirty = JSON.stringify(draft) !== base;
-      if (unsaved) keep();
-      else forget();
-      await refreshAll();
-    } catch (err) {
-      const reason = err instanceof AdminApiError ? err.message : 'No connection.';
       if (key !== editorKey) {
+        const reason =
+          outcome.kind === 'conflict' ? 'It was changed on another device.' : outcome.reason;
+        if (outcome.kind === 'conflict') keepAside(id, sent, 'mine');
         toast.show({ kind: 'error', message: `The map you closed was not saved: ${reason}` });
         return;
       }
-      // Only a clear no to the map itself says that it was not stored.
-      if (posted && err instanceof AdminApiError && err.status < 500) sentMap = null;
+      if (outcome.kind === 'conflict') {
+        keep();
+        const { theirs } = outcome;
+        tell(
+          conflictMessage({
+            mine: () => saveOnTop(theirs),
+            theirs: () => void takeTheOther(theirs),
+          }),
+        );
+        return;
+      }
+      sentMap = outcome.sent;
       keep();
-      const where = unkept
-        ? 'This browser cannot keep your drawing: do not close this page.'
-        : 'Your drawing is kept in this browser.';
-      signedOut = err instanceof AdminApiError && err.status === 401;
-      if (signedOut)
-        failure = unkept
-          ? `You are signed out. ${where} Sign in from another tab.`
-          : 'You are signed out. Your drawing is kept in this browser. Sign in from another tab, then come back here and save.';
-      else
-        failure =
-          err instanceof AdminApiError ? err.message : `${reason} ${where} Try again later.`;
+      signedOut = outcome.kind === 'signed-out';
+      failure = failureText(outcome, !unkept);
       if (!expanded) toast.show({ kind: 'error', message: failure });
     } finally {
       saving = false;
     }
   }
 
-  /** The id of a new map that was stored although its answer never came. */
-  async function arrived(sent: SentMap): Promise<string | null> {
-    const now = await adminJson<Site>(adminApi('sites', siteId), 'GET', undefined, SAVE_TIMEOUT_MS);
-    const maps = now.maps.flatMap((m: MapRef) => (m.drawn ? [m.drawn] : []));
-    const found = maps.find((m) => !sent.known.includes(m.id) && drawingOf(m) === sent.drawing);
-    return found?.id ?? null;
+  // ── After a save: around the editor as it is mounted now ──
+
+  /** A message with a choice needs the page: the drawing steps back where it covers it. */
+  function tell(message: FrameMessage) {
+    said = message;
+    if (message.actions?.length) expanded = false;
+  }
+
+  /** The page may be scrolled down to the drawing when the message comes. */
+  function inSight(el: HTMLElement) {
+    void said;
+    el.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function saveOnTop(theirs: SiteMapOut) {
+    keepAside(theirs.id, normalizeSiteMap(theirs), 'other');
+    startedFrom = theirs.revision;
+    void save(true);
+  }
+
+  /** The map as the other device left it; the drawing made here stays in the browser. */
+  async function takeTheOther(theirs: SiteMapOut) {
+    editor?.finishShape();
+    const kept = !!draft && keepAside(theirs.id, normalizeSiteMap(draft), 'mine');
+    if (!kept && !(await mayDiscard())) return;
+    show(theirs.id, theirs, false);
+    lastSaved = theirs;
+    await refreshAll();
+  }
+
+  /** An earlier version as one change in the editor, which its Undo takes back. */
+  function bringBack(map: SiteMap, revision: number | null) {
+    editor?.finishShape();
+    if (!draft) return;
+    showVersions = false;
+    expanded = true;
+    editor?.replace(map);
+    restoredFrom = revision === null ? null : { revision, drawing: versionOf(draft) };
+    said = {
+      id: `back-${revision}`,
+      kind: 'status',
+      text: 'The earlier version is back. Save keeps it, Undo takes it away again.',
+    };
+  }
+
+  function lookAt(mapId: string) {
+    void mapDives(adminJson, mapId).then((dives) => {
+      const numbers = dives.filter((d) => d.state === 'look').map((d) => d.number);
+      if (numbers.length) looking = numbers;
+      else toast.show({ kind: 'info', message: 'No dive on this map needs a look now' });
+    });
   }
 
   async function remove(map: SiteMapOut) {
+    const title = map.title || defaultTitle(map.kind);
+    // A dive drawn on the map keeps the server from deleting it: say which ones beforehand.
+    const dives = await mapDives(adminJson, map.id);
+    if (dives.length) {
+      const names = dives.map((d) => `#${d.number} (${formatDate(d.date)})`).join(', ');
+      const open = await confirmDialog({
+        title: `“${title}” cannot be deleted yet`,
+        body: `${dives.length === 1 ? 'This dive is' : 'These dives are'} drawn on it: ${names}. Take the route off first, then delete the map.`,
+        confirmLabel: `Open dive #${dives[0].number}`,
+        cancelLabel: 'Keep the map',
+      });
+      if (open) await goto(urls.admin.dive(dives[0].number));
+      return;
+    }
     if (
       !(await confirmDialog({
-        title: `Delete “${map.title || defaultTitle(map.kind)}”?`,
-        body: 'Dives annotated on it lose their route.',
+        title: `Delete “${title}”?`,
+        body: 'No dive is drawn on it.',
         danger: true,
       }))
     )
@@ -532,7 +631,7 @@
   function noteKeydown(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    if ((unsaved || isNew) && !saving) save();
+    if ((unsaved || isNew) && !saving) void save();
   }
 </script>
 
@@ -585,16 +684,33 @@
     </div>
   {/if}
 
+  {#if said}
+    <div class="said" {@attach inSight}>
+      <Message message={said} />
+    </div>
+  {/if}
+
   {#if drawn.length || isNew}
     <ul class="map-list">
       {#each drawn as m, i (m.id)}
         {const title = $derived(m.title || defaultTitle(m.kind))}
+        {const looks = $derived(site.maps.find((r) => r.ref === `drawn:${m.id}`)?.needs_look ?? 0)}
         <li class={['map-row', { open: openId === m.id }]}>
           <span class="badge">{defaultTitle(m.kind)}</span>
           <span class="map-title">{title}</span>
           <span class="muted dl-num">
             {mapSummary(m)} · revision {m.revision}{m.from_commons ? ' · from the commons' : ''}
           </span>
+          {#if looks}
+            <button
+              type="button"
+              class="dl-btn dl-btn-ghost dl-btn-sm look"
+              onclick={() => lookAt(m.id)}
+            >
+              <span class="mark" aria-hidden="true">!</span>
+              {looksText(looks)}
+            </button>
+          {/if}
           {#if drawn.length > 1}
             <label class="first">
               <input
@@ -699,21 +815,24 @@
           signIn={signedOut ? urls.admin.login() : ''}
           canSave={unsaved}
           {saving}
-          notice={restoredWords
-            ? {
-                text: restoredWords,
-                kind: 'status',
-                actions: [{ label: 'Discard', onclick: close }],
-              }
-            : null}
+          notice={said
+            ? said
+            : restoredWords
+              ? {
+                  text: restoredWords,
+                  kind: 'status',
+                  actions: [{ label: 'Discard', onclick: close }],
+                }
+              : null}
           {note}
           onNote={(next) => {
             note = next;
             keepSoon();
           }}
-          onsave={save}
+          onsave={() => void save()}
           onAddPicture={addPicture}
           onChange={(m) => {
+            if (said && said.id !== 'conflict') said = null;
             draft = m;
             dirty = JSON.stringify(m) !== base;
             blank = isNew && !dirty;
@@ -744,7 +863,7 @@
             type="button"
             class="dl-btn dl-btn-solid dl-btn-sm"
             disabled={!(unsaved || isNew) || saving}
-            onclick={save}
+            onclick={() => save()}
           >
             {saving ? 'Saving…' : 'Save map'}
           </button>
@@ -754,13 +873,71 @@
         <div class="history">
           <p class="dl-num">Revision {shownMap.revision}</p>
           <ChangeList entries={shownMap.changelog} />
+          <button
+            type="button"
+            class="dl-btn dl-btn-ghost dl-btn-sm earlier"
+            aria-expanded={showVersions}
+            onclick={() => (showVersions = !showVersions)}
+          >
+            Earlier versions
+          </button>
+          {#if showVersions}
+            <MapVersions mapId={shownMap.id} revision={shownMap.revision} onversion={bringBack} />
+          {/if}
         </div>
       {/if}
     </div>
   {/if}
 </section>
 
+{#if looking}
+  <OverlayLook
+    dives={looking}
+    onclose={() => {
+      looking = null;
+      void refreshAll();
+    }}
+  />
+{/if}
+
 <style>
+  .said {
+    margin-bottom: 8px;
+  }
+  .said :global(.message) {
+    position: static;
+    transform: none;
+    width: auto;
+    max-width: none;
+    flex-wrap: wrap;
+  }
+  .said :global(.message p) {
+    flex-basis: 150px;
+  }
+  .said :global(button) {
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .said :global(button:not(.dl-main)) {
+    color: inherit;
+  }
+  .look {
+    gap: 8px;
+  }
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--dl-color-accent2);
+    border-radius: 50%;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .earlier {
+    align-self: flex-start;
+  }
   .restored {
     display: flex;
     flex-wrap: wrap;
@@ -891,6 +1068,8 @@
       padding: 8px;
     }
     .actions .dl-btn,
+    .look,
+    .earlier,
     .save-controls .dl-btn {
       min-height: 44px;
     }

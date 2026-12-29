@@ -215,6 +215,7 @@
         routes={data.routes}
         origin={site.origin}
         attribution={site.attribution}
+        editHref={owner ? urls.admin.siteMaps(site.id) : null}
       />
     </section>
   {/if}

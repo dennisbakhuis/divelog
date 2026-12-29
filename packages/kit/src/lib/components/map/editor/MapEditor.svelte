@@ -151,6 +151,12 @@
   const tool = $derived(toolOf(ed));
   const finishable = $derived(ed.draft.length >= (ed.tool === 'area' ? 3 : 2));
 
+  /** Take another drawing of this map as one change, which Undo takes back. */
+  export function replace(map: SiteMap) {
+    ed.select();
+    ed.commit(normalizeSiteMap(map));
+  }
+
   /** Make the line or area being drawn part of the map, when it has enough points. */
   export function finishShape() {
     if (ed.draft.length && finishable) ed.finishShape();

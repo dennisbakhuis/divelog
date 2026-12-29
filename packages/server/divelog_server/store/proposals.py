@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from divelog_server.services.images import without_metadata
+from divelog_server.services.overlays import annotation_of, standing
 from divelog_server.store.files import (
     read_json,
     read_markdown,
@@ -764,6 +765,7 @@ class AdoptResult:
     maps_removed: dict[str, str] = field(default_factory=dict)
     maps_renamed: dict[str, str] = field(default_factory=dict)
     maps_kept: dict[str, str] = field(default_factory=dict)
+    dives_behind: dict[str, list[int]] = field(default_factory=dict)
     dives: list[int] = field(default_factory=list)
     photos_removed: list[str] = field(default_factory=list)
     photos_kept: list[str] = field(default_factory=list)
@@ -892,6 +894,8 @@ def adopt_site(
             remove(store.map_path(old))
             result.maps_renamed[old] = new
     else:
+        result.dives_behind = _dives_behind(store, matches)
+        matches = {old: c for old, c in matches.items() if old not in result.dives_behind}
         for old, copy in matches.items():
             renames[old] = (copy.id, copy.revision)
             remove(store.map_path(old))
@@ -931,6 +935,39 @@ def _dedupe(refs: Any) -> list[str]:
         if ref not in kept:
             kept.append(ref)
     return kept
+
+
+def _dives_behind(store: Store, maps: dict[str, SiteMapRecord]) -> dict[str, list[int]]:
+    """Per log map, the dives that need it to stay.
+
+    These were drawn on an earlier revision and do not lie on the map of now as they were drawn.
+    The commons copy has no history of the personal map, so on the copy their old revision, and
+    with it the warning, would be lost.
+
+    Parameters
+    ----------
+    store : Store
+        The log merged with the commons, before anything is removed.
+    maps : dict of str to SiteMapRecord
+        Log map id to the commons copy that would replace it.
+
+    Returns
+    -------
+    dict of str to list of int
+        Dive numbers per log map id; maps without such a dive are left out.
+    """
+    behind: dict[str, list[int]] = {}
+    for number, dive in sorted(store.dives.items()):
+        old = (dive.map_annotation or {}).get("map_id")
+        if old not in maps:
+            continue
+        annotation = annotation_of(dive)
+        if annotation and annotation.revision >= store.log_sites.maps[old].revision:
+            continue
+        found = standing(store, dive)
+        if found is None or found.help.state != "as-drawn":
+            behind.setdefault(old, []).append(number)
+    return behind
 
 
 def _rewrite_annotations(store: Store, renames: dict[str, tuple[str, int | None]]) -> list[int]:
@@ -1023,7 +1060,14 @@ def render_adopt(result: AdoptResult) -> list[str]:
     for old, new in sorted(result.maps_renamed.items()):
         lines.append(f"  map {old} kept as personal map {new}")
     for old, new in sorted(result.maps_kept.items()):
-        lines.append(f"  map {old} stays personal: {new} in the commons is not the same")
+        behind = result.dives_behind.get(old)
+        if behind:
+            lines.append(
+                f"  map {old} stays personal, although the commons has it as {new}: these dives "
+                f"were drawn on an earlier version of it: {', '.join(map(str, behind))}"
+            )
+        else:
+            lines.append(f"  map {old} stays personal: {new} in the commons is not the same")
     if result.dives:
         lines.append(f"  dive annotations rewritten: {', '.join(str(n) for n in result.dives)}")
     for path in result.photos_removed:

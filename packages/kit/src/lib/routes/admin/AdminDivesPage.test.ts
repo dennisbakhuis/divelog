@@ -294,3 +294,19 @@ describe('AdminDivesPage', () => {
     unmount(empty.app);
   });
 });
+
+describe('a dive whose map changed', () => {
+  it('says so in words, and the mark opens the look without opening the dive', async () => {
+    const { target, app } = render({ rows: [row({ number: 612, needs_look: true }), ...rows] });
+    const marks = [...target.querySelectorAll<HTMLButtonElement>('tbody .look')];
+    expect(marks).toHaveLength(1);
+    expect(marks[0].textContent?.replace(/\s+/g, ' ')).toContain('Needs a look: dive #612');
+    marks[0].click();
+    await settle();
+    expect(goto).not.toHaveBeenCalled();
+    expect(calls.map((c) => c.url)).toContain('/api/v1/admin/dives/612');
+    expect(target.querySelector('dialog.dl-look')).not.toBeNull();
+    unmount(app);
+    target.remove();
+  });
+});

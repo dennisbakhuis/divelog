@@ -22,6 +22,7 @@
     routes = [],
     origin = 'log',
     attribution = null,
+    editHref = null,
   }: {
     maps: MapRef[];
     siteName: string;
@@ -32,6 +33,8 @@
     /** Where the site comes from; maps taken from the commons get an attribution line. */
     origin?: SiteOrigin;
     attribution?: Attribution | null;
+    /** The owner's page that edits the maps of this site; "Edit map" under a drawn map. */
+    editHref?: string | null;
   } = $props();
 
   let current = $state(0);
@@ -193,6 +196,14 @@
         turn={selected?.view?.shown.turn ?? null}
         pins={selected?.view?.shown.pins ?? []}
       />
+      {#if owner && editHref}
+        <a
+          class="dl-btn dl-btn-ghost dl-btn-sm edit"
+          href="{editHref}?edit={encodeURIComponent(drawn.id)}"
+        >
+          Edit map
+        </a>
+      {/if}
       {#if selected && !selected.view}
         <p class="muted prose">
           This dive was drawn on an older map. Open the dive to see its route on that one.
@@ -216,6 +227,10 @@
 {/snippet}
 
 <style>
+  .edit {
+    align-self: flex-start;
+    min-height: var(--dl-tap-min, 44px);
+  }
   .panel {
     padding: 12px;
     background: var(--dl-color-bg-elevated);

@@ -4,6 +4,7 @@
 
 <script lang="ts">
   import type { ComponentProps } from 'svelte';
+  import type { SiteMap } from '#lib/core/dive/sitemap.js';
   import MapEditor from './editor/MapEditor.svelte';
 
   let { expanded = $bindable(false), ...props }: ComponentProps<typeof MapEditor> = $props();
@@ -13,6 +14,11 @@
   /** Make the line or area being drawn part of the map, when it has enough points. */
   export function finishShape() {
     editor?.finishShape();
+  }
+
+  /** Take another drawing of this map as one change, which Undo takes back. */
+  export function replace(map: SiteMap) {
+    editor?.replace(map);
   }
 </script>
 

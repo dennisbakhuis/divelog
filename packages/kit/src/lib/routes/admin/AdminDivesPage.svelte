@@ -22,6 +22,7 @@
   import { announce } from '#lib/core/ui/announce.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import Field from '#lib/components/ui/Field.svelte';
+  import OverlayLook from '#lib/components/map/after/OverlayLook.svelte';
 
   const { urls } = getDivelog();
 
@@ -52,6 +53,7 @@
   let q = $state(untrack(() => data.query.q));
   let selected = $state<number[]>([]);
   let publishing = $state(false);
+  let looking = $state<number | null>(null);
 
   const filtered = $derived(!!data.query.q || data.query.status !== null);
   const draftRows = $derived(rows.filter((r) => r.visibility === 'draft'));
@@ -293,6 +295,12 @@
                 {dive.title || dive.site_name || 'Untitled'}
               </a>
               {#if dive.signatures}<span class="signed">{signedOf(dive.signatures)}</span>{/if}
+              {#if dive.needs_look}
+                <button type="button" class="look" onclick={() => (looking = dive.number)}>
+                  <span class="mark" aria-hidden="true">!</span>
+                  Needs a look<span class="dl-visually-hidden">: dive #{dive.number}</span>
+                </button>
+              {/if}
               {#if siteLink || dive.trip}
                 <span class="secondary">
                   {#if siteLink && dive.site_id}<a href={urls.admin.site(dive.site_id)}>
@@ -335,7 +343,40 @@
   {/if}
 {/if}
 
+{#if looking !== null}
+  <OverlayLook
+    dives={[looking]}
+    onclose={() => {
+      looking = null;
+      void refreshAll();
+    }}
+  />
+{/if}
+
 <style>
+  .look {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 2px 8px;
+    border: 1px solid var(--dl-color-accent2);
+    border-radius: var(--dl-radius-sm);
+    background: none;
+    color: var(--dl-color-text);
+    font: inherit;
+    font-size: var(--dl-text-label);
+    cursor: pointer;
+  }
+  .mark {
+    font-weight: 700;
+    color: var(--dl-color-accent2);
+  }
+  @media (pointer: coarse) {
+    .look {
+      min-height: var(--dl-tap-min, 44px);
+    }
+  }
   .head {
     display: flex;
     flex-wrap: wrap;

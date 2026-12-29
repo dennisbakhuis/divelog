@@ -313,7 +313,9 @@ describe('AdminSiteMapsPage list', () => {
     closeEditor(target);
     button('Save map')!.click();
     await settle();
-    expect(calls[0]).toMatchObject({ method: 'PUT', body: { data: { title: 'Shore and pier' } } });
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({
+      body: { data: { title: 'Shore and pier' } },
+    });
     expect(toast.items.at(-1)?.message).toBe('Map saved');
     destroy();
   });
@@ -630,6 +632,7 @@ describe('deleting a map with an odd id', () => {
     button('Delete Mine')!.click();
     await settle();
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'GET /api/v1/admin/maps/..%2Fdives%2F650/dives',
       'DELETE /api/v1/admin/maps/..%2Fdives%2F650',
     ]);
     destroy();
@@ -655,7 +658,8 @@ describe('a stored map with points too far out', () => {
     expect(target.textContent).toContain('Unsaved changes');
     button('Save map')!.click();
     await settle();
-    const sent = calls[0].body as { data: { nodes: { id: string }[] } };
+    const put = calls.find((c) => c.method === 'PUT')!;
+    const sent = put.body as { data: { nodes: { id: string }[] } };
     expect(sent.data.nodes.map((n) => n.id)).not.toContain('z');
     expect(target.textContent).not.toContain('too far out');
     destroy();
@@ -669,5 +673,180 @@ describe('a stored map with points too far out', () => {
     expect(target.textContent).not.toContain('too far out');
     expect(target.textContent).not.toContain('Unsaved changes');
     destroy();
+  });
+});
+
+describe('AdminSiteMapsPage after a save, with dives on the map', () => {
+  const stored = fakeMap({ id: 'nld-example-1', site_id: 'nld-example', title: 'Shore' });
+  const other = { ...stored, title: 'From the phone', revision: 2 };
+  const PUT = 'PUT /api/v1/admin/maps/nld-example-1';
+  const SITE = 'GET /api/v1/admin/sites/nld-example';
+  const DIVES = 'GET /api/v1/admin/maps/nld-example-1/dives';
+  const dive = (number: number, state: string) => ({
+    number,
+    title: 'Dive',
+    date: '2024-03-14',
+    visibility: 'public',
+    state,
+    reason: '',
+  });
+  const page = (needs_look?: number) => fakeSite({ maps: [{ ...drawnRef(stored), needs_look }] });
+  let kept: Map<string, string>;
+
+  beforeEach(() => {
+    kept = new Map();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    });
+  });
+
+  const titleField = (target: Element) =>
+    target.querySelector<HTMLInputElement>('.editor [data-field="title"] input')!;
+
+  async function editAndSave(view: ReturnType<typeof mountPage>, title: string) {
+    view.button('Edit Shore')!.click();
+    await settle();
+    titleField(view.target).value = title;
+    titleField(view.target).dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    view.button('Save map')!.click();
+    await settle();
+    await settle();
+  }
+
+  const said = (target: Element) => target.querySelector('.said')?.textContent ?? '';
+
+  it('says how many dives follow, and offers to show the one that needs a look', async () => {
+    fakeFetch({
+      [PUT]: () => [200, { ...stored, revision: 2 }],
+      [DIVES]: () => [200, [dive(612, 'look'), dive(5, 'follows'), dive(6, 'as-drawn')]],
+    });
+    const view = mountPage(page());
+    await editAndSave(view, 'Changed');
+    expect(said(view.target)).toContain('Saved. 2 dives follow, 1 needs a look.');
+    expect(view.button('Show it')).toBeDefined();
+    view.destroy();
+  });
+
+  it('asks which one goes on when the map was changed elsewhere, and keeps both', async () => {
+    const calls = fakeFetch({
+      [SITE]: () => [200, fakeSite({ maps: [drawnRef(other)] })],
+      [PUT]: () => [200, { ...stored, title: 'Mine', revision: 3 }],
+    });
+    const view = mountPage(page());
+    await editAndSave(view, 'Mine');
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+    expect(said(view.target)).toContain('changed on another device');
+    view.button('Save mine on top')!.click();
+    await settle();
+    await settle();
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({
+      body: { data: { title: 'Mine' } },
+    });
+    expect(kept.get('dl-map-aside:nld-example-1')).toContain('From the phone');
+    view.destroy();
+  });
+
+  it('takes the other one and keeps mine in the browser', async () => {
+    const calls = fakeFetch({ [SITE]: () => [200, fakeSite({ maps: [drawnRef(other)] })] });
+    const view = mountPage(page());
+    await editAndSave(view, 'Mine');
+    view.button('Take the other')!.click();
+    await settle();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(titleField(view.target).value).toBe('From the phone');
+    expect(view.button('Save map')!.disabled).toBe(true);
+    expect(kept.get('dl-map-aside:nld-example-1')).toContain('Mine');
+    view.destroy();
+  });
+
+  it('brings an earlier version back as a change that Undo takes back', async () => {
+    const calls = fakeFetch({
+      'GET /api/v1/admin/maps/nld-example-1/versions': () => [
+        200,
+        [
+          { revision: 2, date: '2026-12-02', author: null, note: 'Now', current: true },
+          { revision: 1, date: '2026-12-01', author: null, note: 'Before', current: false },
+        ],
+      ],
+      'GET /api/v1/admin/maps/nld-example-1/versions/1': () => [200, { ...stored, title: 'Old' }],
+      'GET /api/v1/admin/maps/nld-example-1/versions/2': () => [200, stored],
+      'POST /api/v1/admin/maps/nld-example-1/versions/1/restore': () => [
+        200,
+        { ...stored, title: 'Old', revision: 3 },
+      ],
+    });
+    const view = mountPage(page());
+    view.button('Edit Shore')!.click();
+    await settle();
+    const bringBack = async () => {
+      view.button('Earlier versions')!.click();
+      await settle();
+      await settle();
+      view.target.querySelectorAll<HTMLButtonElement>('.versions li button')[1].click();
+      await settle();
+      view.button('Bring back')!.click();
+      await settle();
+    };
+    await bringBack();
+    expect(view.target.textContent).toContain('The earlier version is back');
+    expect(titleField(view.target).value).toBe('Old');
+    expect(view.button('Save map')!.disabled).toBe(false);
+    view.button('Undo')!.click();
+    await settle();
+    expect(view.target.textContent).not.toContain('The earlier version is back');
+    expect(titleField(view.target).value).toBe('Shore');
+    expect(view.button('Save map')!.disabled).toBe(true);
+    await bringBack();
+    view.button('Save map')!.click();
+    await settle();
+    await settle();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/versions/1/restore'))).toBe(
+      true,
+    );
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    view.destroy();
+  });
+
+  it('marks a map with words and opens the look from the mark', async () => {
+    const calls = fakeFetch({ [DIVES]: () => [200, [dive(612, 'look')]] });
+    const view = mountPage(page(1));
+    const mark = view.target.querySelector<HTMLButtonElement>('.map-row .look')!;
+    expect(mark.textContent).toContain('1 dive needs a look');
+    mark.click();
+    await settle();
+    await settle();
+    expect(calls.map((c) => c.url)).toContain('/api/v1/admin/dives/612');
+    view.destroy();
+  });
+
+  it('names the dives that keep a map from being deleted, and does not try', async () => {
+    const calls = fakeFetch({ [DIVES]: () => [200, [dive(612, 'as-drawn')]] });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const view = mountPage(page());
+    view.button('Delete Shore')!.click();
+    await settle();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('#612 (14 Mar 2024)'));
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+    view.destroy();
+  });
+
+  it('opens the map that ?edit= names', async () => {
+    fakeFetch({});
+    window.history.replaceState({}, '', '/admin/sites/nld-example/maps?edit=nld-example-1');
+    const view = mountPage(page());
+    await settle();
+    expect(view.target.querySelector('.map-row.open .map-title')?.textContent).toBe('Shore');
+    expect(view.target.querySelector('.editor')).not.toBeNull();
+    navigation.afterNavigate.mock.lastCall![0]({ type: 'enter', shallow: false });
+    expect(navigation.goto).toHaveBeenCalledWith('/admin/sites/nld-example/maps', {
+      shallow: true,
+      replace: true,
+    });
+    window.history.replaceState({}, '', '/');
+    view.destroy();
   });
 });
