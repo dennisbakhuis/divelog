@@ -181,7 +181,10 @@ Without such a file the first key seen is kept in `/data/state/known_hosts` and 
 same; delete that file when the git host changes its key.
 
 When a push or a pull brings in commits you made elsewhere, the server reads the changed files
-before anything else is written. The git remote is the backup of the
+before anything else is written. A rebase that was cut off when the server stopped is undone at the
+next start; what was checked out then stays under `refs/divelog/saved`, and the server log says
+so. A dive file that cannot be read is never written over: repair it in another checkout, push,
+and pull from the admin bar. The git remote is the backup of the
 log; the commons is upstream's. Media in `/data/media` is not in git: back it up with your
 usual file backup or set `STORAGE_BACKEND=s3` with the `S3_*` variables.
 

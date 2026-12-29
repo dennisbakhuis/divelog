@@ -10,7 +10,7 @@ from typing import Protocol
 
 from divelog_server.store.files import parse_yaml, regular_file
 from divelog_server.store.git import GitRepo
-from divelog_server.store.loader import Budget, Loader, git_head, unchanged
+from divelog_server.store.loader import Budget, Loader, Source, git_head
 from divelog_server.store.manifest import MANIFEST_FILE
 from divelog_server.store.models import (
     MediaRef,
@@ -108,18 +108,18 @@ class _RepoSites:
         """``maps/drawn/<id>.json``."""
         return self.root / "maps" / "drawn" / f"{record_id(map_id)}.json"
 
-    def _load_common(self, loader: Loader, changed: frozenset[str] | None = None) -> None:
+    def _load_common(self, loader: Loader) -> None:
         self.regions = loader.markdown(
             "regions",
             RegionRecord,
             key="region",
-            kept=unchanged(self.regions, "regions", ".md", changed),
+            kept=loader.unchanged("regions", "region", self.regions),
         )
         self.maps = loader.json_dir(
             "maps/drawn",
             SiteMapRecord,
             key="id",
-            kept=unchanged(self.maps, "maps/drawn", ".json", changed),
+            kept=loader.unchanged("maps/drawn", "id", self.maps),
         )
         self.seed_maps = seed_names(self.root)
         self._head = git_head(self.root)
@@ -146,33 +146,33 @@ class LogSiteSource(_RepoSites):
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.overlays: dict[str, SiteOverlayRecord] = {}
+        self.sources: dict[str, Source] = {}
+        self.doubtful = False
 
     def load(self, changed: frozenset[str] | None = None) -> list[str]:
         """Read sites, overlays, regions and maps; returns the load errors.
 
-        With ``changed`` (paths in the repository) the records of other files are kept.
+        With ``changed`` (paths in the repository) the records of other files are kept;
+        ``doubtful`` then says that a load of everything is safer.
         """
-        loader = Loader(self.root)
-        full = unchanged(self.sites, "sites", ".md", changed)
-        overlays = unchanged(self.overlays, "sites", ".md", changed)
-        self.sites = {}
-        self.overlays = {}
-        for path, payload in loader.markdown_files("sites", {**full, **overlays}):
-            if path.name in overlays:
-                self.overlays[overlays[path.name].site_id] = overlays[path.name]
-                continue
-            if path.name in full:
-                self.sites[full[path.name].site_id] = full[path.name]
-                continue
-            if payload.get("extends") == "commons":
-                overlay = loader.validate(path, SiteOverlayRecord, payload)
-                if overlay is not None:
-                    self.overlays[overlay.site_id] = overlay
-                continue
-            record = loader.validate(path, SiteRecord, payload)
+        loader = Loader(self.root, earlier=self.sources, changed=changed)
+        kept: dict[str, SiteRecord | SiteOverlayRecord] = {
+            **loader.unchanged("sites", "site_id", self.sites),
+            **loader.unchanged("sites", "site_id", self.overlays),
+        }
+        found: dict[str, SiteRecord | SiteOverlayRecord] = {}
+        for path, payload in loader.markdown_files("sites", kept):
+            record = kept.get(path.name)
+            if record is None and payload.get("extends") == "commons":
+                record = loader.validate(path, SiteOverlayRecord, payload)
+            elif record is None:
+                record = loader.validate(path, SiteRecord, payload)
             if record is not None:
-                self.sites[record.site_id] = record
-        self._load_common(loader, changed)
+                loader.add(found, path, record.site_id, record)
+        self.sites = {i: r for i, r in found.items() if isinstance(r, SiteRecord)}
+        self.overlays = {i: r for i, r in found.items() if isinstance(r, SiteOverlayRecord)}
+        self._load_common(loader)
+        self.sources, self.doubtful = loader.sources, loader.doubtful
         return loader.errors
 
 

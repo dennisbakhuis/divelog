@@ -21,6 +21,15 @@ from divelog_server.store.files import (
     regular_file,
 )
 
+
+@dataclass(frozen=True)
+class Source:
+    """What a file gave at a load: the record and the key that record had then."""
+
+    key: Any
+    record: BaseModel
+
+
 RECORD_COST = 30
 """Values a record counts for on top of its own: the fields it does not fill in take room too."""
 
@@ -67,6 +76,17 @@ class Loader:
         What may be read of either kind; the rest is reported and skipped.
     names_match
         Also skip a record whose id is not the name of its file.
+    earlier, changed
+        The :attr:`sources` of the load before, and the paths that changed since: the records
+        of other files can be kept (see :meth:`unchanged`). None reads everything.
+
+    Attributes
+    ----------
+    sources
+        By path in the repository what each file gave.
+    doubtful
+        Two files have one key, or a file has another key than before: with ``changed`` it is
+        safer to read everything again.
     """
 
     def __init__(
@@ -76,13 +96,20 @@ class Loader:
         markdown_budget: Budget | None = None,
         json_budget: Budget | None = None,
         names_match: bool = False,
+        earlier: Mapping[str, Source] | None = None,
+        changed: frozenset[str] | None = None,
     ) -> None:
         self.root = root
         self.label = label
         self.markdown_budget = markdown_budget or Budget()
         self.json_budget = json_budget or Budget()
         self.names_match = names_match
+        self.earlier = earlier or {}
+        self.changed = changed
         self.errors: list[str] = []
+        self.sources: dict[str, Source] = {}
+        self.doubtful = False
+        self._files: dict[tuple[str, Any], Path] = {}
 
     def where(self, path: Path) -> str:
         """The path as reported in errors: relative to the root, with the label in front."""
@@ -125,6 +152,49 @@ class Loader:
         budget.read_values += check_plain(payload, budget.record_values)
         return payload
 
+    def unchanged[T: BaseModel](
+        self, folder: str, key: str, records: Mapping[Any, T]
+    ) -> dict[str, T]:
+        """The records of ``folder`` that need no reading, by file name.
+
+        Those are the ones in ``records`` that still are what an unchanged file gave
+        at the load before; one that was written since is read again.
+        """
+        kept: dict[str, T] = {}
+        if self.changed is None:
+            return kept
+        for relative, source in self.earlier.items():
+            parent, _, name = relative.rpartition("/")
+            if parent != folder or relative in self.changed:
+                continue
+            record = records.get(source.key)
+            if record is source.record and getattr(record, key) == source.key:
+                kept[name] = record
+        return kept
+
+    def add[T: BaseModel](self, records: dict[Any, T], path: Path, key: Any, record: T) -> bool:
+        """Put the record of ``path`` under ``key``; False when another file has that place.
+
+        Of two files with one key the file named after the key counts, else the last one; the
+        other is reported.
+        """
+        relative = path.relative_to(self.root)
+        folder = relative.parent.as_posix()
+        before = self.earlier.get(relative.as_posix())
+        self.doubtful |= before is not None and before.key != key
+        self.sources[relative.as_posix()] = Source(key, record)
+        other = self._files.get((folder, key))
+        if other is not None:
+            self.doubtful = True
+            named = f"{key:05d}" if isinstance(key, int) else str(key)
+            loses, stays = (path, other) if other.stem == named else (other, path)
+            self.error(loses, f"has the same id as {stays.name}, which counts; skipped")
+            if loses is path:
+                return False
+        self._files[folder, key] = path
+        records[key] = record
+        return True
+
     def names_file(self, path: Path, record_id: Any) -> bool:
         """Whether ``path`` may hold the record ``record_id``; a mismatch is recorded."""
         if not self.names_match or path.stem == str(record_id):
@@ -164,7 +234,7 @@ class Loader:
         for path, payload in self.markdown_files(folder, kept):
             record = kept.get(path.name) or self.validate(path, model, payload)
             if record is not None and self.names_file(path, getattr(record, key)):
-                records[getattr(record, key)] = record
+                self.add(records, path, getattr(record, key), record)
         return records
 
     def json_dir[T: BaseModel](
@@ -175,8 +245,7 @@ class Loader:
         kept = kept or {}
         for path in self.files(folder, "*.json", self.json_budget):
             if path.name in kept:
-                record = kept[path.name]
-                records[getattr(record, key)] = record
+                self.add(records, path, getattr(kept[path.name], key), kept[path.name])
                 continue
             try:
                 payload = self.read_json(path)
@@ -185,7 +254,7 @@ class Loader:
                 continue
             parsed = self.validate(path, model, payload)
             if parsed is not None and self.names_file(path, getattr(parsed, key)):
-                records[getattr(parsed, key)] = parsed
+                self.add(records, path, getattr(parsed, key), parsed)
         return records
 
     def json_list[T: BaseModel](self, relative: str, model: type[T]) -> list[T]:
@@ -198,8 +267,11 @@ class Loader:
         except Exception as exc:
             self.error(path, str(exc))
             return []
+        if not isinstance(items, list):
+            self.error(path, "not a list")
+            return []
         result: list[T] = []
-        for item in items if isinstance(items, list) else []:
+        for item in items:
             record = self.validate(path, model, item)
             if record is not None:
                 result.append(record)
@@ -214,22 +286,6 @@ class Loader:
             where = ".".join(str(p) for p in first["loc"])
             self.errors.append(f"{self.where(path)}: {where}: {first['msg']}")
             return None
-
-
-def unchanged[T](
-    records: Mapping[Any, T], folder: str, suffix: str, changed: frozenset[str] | None
-) -> dict[str, T]:
-    """The records of ``folder`` by file name whose file is not in ``changed``; None keeps none.
-
-    A record has the file its key names; one in a file of another name is read again.
-    """
-    if changed is None:
-        return {}
-    names = (
-        (f"{key:05d}{suffix}" if isinstance(key, int) else f"{key}{suffix}", record)
-        for key, record in records.items()
-    )
-    return {name: record for name, record in names if f"{folder}/{name}" not in changed}
 
 
 def git_head(root: Path) -> str | None:

@@ -171,6 +171,36 @@ async def test_an_avatar_upload_keeps_what_was_saved_meanwhile(
     assert person.avatar == response.json()["id"] == person.media[0].id
 
 
+async def test_a_photo_does_not_go_to_the_dive_that_got_the_number_during_the_upload(
+    owner_client: AsyncClient, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storing, go_on = asyncio.Event(), asyncio.Event()
+    storage = get_storage()
+    real_put = storage.put
+    keys: list[str] = []
+
+    async def held_put(key: str, data: bytes, content_type: str) -> None:
+        keys.append(key)
+        storing.set()
+        await go_on.wait()
+        await real_put(key, data, content_type)
+
+    monkeypatch.setattr(storage, "put", held_put)
+    files = {"file": ("a.jpg", jpeg(), "image/jpeg")}
+    upload = asyncio.create_task(owner_client.post(f"{ADMIN}/dives/1/attachments", files=files))
+    await storing.wait()
+    before = {n: list(store.dives[n].media) for n in (1, 2)}
+    texts = [store.dive_path(n).read_text() for n in (1, 2)]
+    store.dive_path(2).write_text(texts[0].replace("number: 1\n", "number: 2\n"))
+    store.dive_path(1).write_text(texts[1].replace("number: 2\n", "number: 1\n"))
+    await store.reload()
+    go_on.set()
+    assert (await upload).status_code == 409
+    assert (store.dives[2].media, store.dives[1].media) == (before[1], before[2])
+    for key in keys:
+        assert await storage.get(key) is None
+
+
 async def test_a_gear_photo_keeps_what_was_saved_meanwhile(
     owner_client: AsyncClient, store: Store
 ) -> None:

@@ -1,5 +1,7 @@
 """Read-only endpoints. The owner's cookie unlocks private fields and turns caching off."""
 
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 
 from divelog_server.core.deps import OptionalOwnerDep, StateDep, StoreDep
@@ -34,8 +36,11 @@ from divelog_server.services import signing
 from divelog_server.services import stats as stats_service
 from divelog_server.services import trips as trip_service
 from divelog_server.store.countries import alpha2
+from divelog_server.store.log_repo import ConflictError
 from divelog_server.store.models import DiveRecord, PersonRecord
 from divelog_server.store.store import Store
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -173,6 +178,9 @@ async def sign_dive(
         raise _gone(exc) from exc
     except signing.AlreadySigned as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ConflictError as exc:
+        logger.warning("a signature could not be saved: %s", exc)
+        raise HTTPException(status_code=503, detail="Try again in a few minutes") from exc
     background.add_task(signing.tell_owner, store, number, note)
     return SignedOut(note=notes_service.note_out(store, note))
 

@@ -475,7 +475,7 @@ async def renumber(store: Store, *moves: tuple[int, int]) -> None:
 
 
 @pytest.mark.parametrize("times", [True, False])
-async def test_a_link_never_opens_the_dive_that_got_its_number(
+async def test_a_link_goes_with_its_dive_and_never_opens_the_one_that_got_its_number(
     owner_client: AsyncClient,
     client: AsyncClient,
     store: Store,
@@ -494,13 +494,89 @@ async def test_a_link_never_opens_the_dive_that_got_its_number(
     link = f"{SIGN}/{token_of(mails[0])}"
     assert (await client.get(link)).status_code == 200
     await renumber(store, (1, 2), (2, 1))
-    assert (await client.get(link)).status_code == 410
-    assert (await client.post(link, json={"comment": "Hi"})).status_code == 410
-    assert all(not dive.buddy_notes for dive in store.dives.values())
-    editor = (await owner_client.get(f"{ADMIN}/dives/1")).json()
-    assert states(editor) == [("alex", "none")]
-    rows = (await owner_client.get(f"{ADMIN}/dives/page")).json()["items"]
-    assert all(row["signatures"] is None or row["signatures"]["asked"] == 0 for row in rows)
+    assert (await client.get(link)).json()["dive"]["number"] == 2
+    for number, state in ((1, "none"), (2, "open")):
+        editor = (await owner_client.get(f"{ADMIN}/dives/{number}")).json()
+        assert states(editor) == [("alex", state)]
+    assert (await client.post(link, json={"comment": "Hi"})).status_code == 200
+    assert [n for n, dive in store.dives.items() if dive.buddy_notes] == [2]
+
+
+async def test_a_link_ends_when_two_dives_could_be_its_own(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
+) -> None:
+    token = await invited(owner_client, store, mails)
+    await renumber(store, (1, 60), (1, 61))
+    store.dive_path(1).unlink()
+    store.on_read = None
+    await store.reload()
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+    store.dive_path(61).unlink()
+    await store.reload()
+    assert (await client.get(f"{SIGN}/{token}")).json()["dive"]["number"] == 60
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_a_link_stays_when_the_start_of_its_dive_is_corrected_in_the_file(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    state: AuthState,
+    mails: list[Mail],
+    monkeypatch: pytest.MonkeyPatch,
+    fails: bool,
+) -> None:
+    def change(dive: DiveRecord) -> DiveRecord:
+        dive.time_in = "10:00"
+        return dive
+
+    await store.update_dive(1, change, "Time")
+    token = await invited(owner_client, store, mails)
+    path = store.dive_path(1)
+    path.write_text(path.read_text().replace("10:00", "09:07"))
+    if fails:
+        with monkeypatch.context() as broken:
+            broken.setattr(Store, "_load_manifest", lambda *args: 1 / 0)
+            with pytest.raises(ZeroDivisionError):
+                await store.read_again(frozenset({"dives/00001.md"}))
+    await store.reload()
+    assert store.dives[1].time_in == "09:07"
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 200
+    assert AuthState(state.path).sign_invites == state.sign_invites
+
+
+async def test_a_link_does_not_go_to_a_dive_that_moved_in_with_another_time(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
+) -> None:
+    for number, hour in ((1, "10:00"), (2, "14:00")):
+
+        def change(dive: DiveRecord, hour: str = hour) -> DiveRecord:
+            dive.date, dive.time_in = date(2024, 1, 1), hour
+            return dive
+
+        await add_buddies(store, number, "alex")
+        await store.update_dive(number, change, "One day")
+    await ask(owner_client, 1)
+    store.dive_path(1).unlink()
+    await renumber(store, (2, 1))
+    assert (await client.get(f"{SIGN}/{token_of(mails[0])}")).status_code == 410
+
+
+async def test_signing_goes_on_when_the_dive_is_renumbered_meanwhile(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
+) -> None:
+    await add_buddies(store, 2, "alex")
+    token = await invited(owner_client, store, mails)
+    async with store.lock:
+        signing_now = asyncio.create_task(client.post(f"{SIGN}/{token}", json={"comment": "Hi"}))
+        while not store.lock._waiters:
+            await asyncio.sleep(0.005)
+        texts = [store.dive_path(n).read_text() for n in (1, 2)]
+        store.dive_path(2).write_text(texts[0].replace("number: 1\n", "number: 2\n"))
+        store.dive_path(1).write_text(texts[1].replace("number: 2\n", "number: 1\n"))
+        await store.read_again()
+    assert (await signing_now).status_code == 200
+    assert [n for n, dive in store.dives.items() if dive.buddy_notes] == [2]
 
 
 @pytest.mark.parametrize("number", [1, 80])
@@ -525,7 +601,7 @@ async def test_editing_a_dive_does_not_take_over_the_link_of_another(
     dive = (await owner_client.get(f"{ADMIN}/dives/1")).json()
     body = {k: dive[k] for k in ("number", "date", "duration_min", "max_depth_m", "people_ids")}
     assert (await owner_client.put(f"{ADMIN}/dives/1", json=body)).status_code == 200
-    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+    assert (await client.get(f"{SIGN}/{token}")).json()["dive"]["number"] == 2
 
 
 async def test_an_import_may_fill_in_the_time_of_a_dive_that_was_sent(
@@ -561,7 +637,7 @@ async def test_a_link_from_before_the_update_keeps_working_and_stays_with_its_di
     await renumber(store, (1, 2), (2, 1))
     async with main.lifespan(main.app):
         pass
-    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+    assert (await client.get(f"{SIGN}/{token}")).json()["dive"]["number"] == 2
 
 
 async def test_a_link_withdrawn_while_it_was_mailed_stays_withdrawn(

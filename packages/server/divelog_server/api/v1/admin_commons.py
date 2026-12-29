@@ -29,8 +29,11 @@ async def admin_commons_pull(store: StoreDep) -> CommonsPullOut:
         raise HTTPException(status_code=409, detail="commons git is disabled")
     before = stale_sites(store)
     previous = store.commons_head()
+    ok, out = await commons.git.fetch()
+    if not ok:
+        raise HTTPException(status_code=409, detail=f"commons: {out}")
     async with store.lock:
-        ok, out = await commons.git.pull()
+        ok, out = await commons.git.fast_forward()
         if not ok:
             raise HTTPException(status_code=409, detail=f"commons: {out}")
         head = git_head(commons.root)

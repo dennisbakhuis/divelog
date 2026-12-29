@@ -85,7 +85,7 @@ from divelog_server.services.storage import (
     variant_key,
 )
 from divelog_server.store.countries import COUNTRIES
-from divelog_server.store.log_repo import Gear
+from divelog_server.store.log_repo import ChangedError, FileTakenError, Gear, Seen
 from divelog_server.store.models import (
     DiveRecord,
     GearItemRecord,
@@ -254,11 +254,13 @@ async def admin_update_dive(
 @router.delete("/dives/{number}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_dive(number: int, store: StoreDep, state: StateDep) -> None:
     """Delete a dive, its files no other record uses, and the invites to sign it."""
-    dive = _dive_or_404(store, number)
-    files = list(dive.media)
-    await store.delete_dive(number, f"Delete dive #{number}")
+    _dive_or_404(store, number)
+    try:
+        dive = await store.delete_dive(number, f"Delete dive #{number}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Dive not found") from None
     await signing.follow_dive(state, dive, None)
-    await _delete_unused(store, files)
+    await _delete_unused(store, dive.media)
 
 
 @router.patch("/dives/{number}", response_model=DiveAdminOut)
@@ -405,7 +407,7 @@ async def admin_upload_attachment(
     Photos are recognised by their bytes, whatever type was declared. Without ``public`` a
     photo is public unless it is a scan or a map; a file that is not a photo is private.
     """
-    _dive_or_404(store, number)
+    seen = store.seen(_dive_or_404(store, number))
     media = await _store_upload(file, kind, public, image_public=kind not in PRIVATE_KINDS)
 
     def change(dive: DiveRecord) -> DiveRecord:
@@ -416,10 +418,13 @@ async def admin_upload_attachment(
         return dive
 
     try:
-        await store.update_dive(number, change, f"Attach {kind} to dive #{number}")
+        await store.update_dive(number, change, f"Attach {kind} to dive #{number}", seen=seen)
     except KeyError:
-        await _delete_files(get_storage(), media)
+        await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Dive not found") from None
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
     return dive_service.attachment_out(media)
 
 
@@ -436,7 +441,7 @@ async def admin_upload_site_attachment(
     public: bool | None = None,
 ) -> AttachmentOut:
     """Store a file and attach it to a site; without ``public`` a photo is public, a map is not."""
-    _site_or_404(store, site_id)
+    seen = store.seen(_site_or_404(store, site_id))
     media = await _store_upload(file, kind, public, image_public=kind not in PRIVATE_KINDS)
 
     def change(site: SiteRecord) -> SiteRecord:
@@ -445,10 +450,13 @@ async def admin_upload_site_attachment(
         return site
 
     try:
-        await store.update_site(site_id, change, f"Attach {kind} to site {site_id}")
+        await store.update_site(site_id, change, f"Attach {kind} to site {site_id}", seen=seen)
     except KeyError:
-        await _delete_files(get_storage(), media)
+        await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Site not found") from None
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
     return dive_service.attachment_out(media)
 
 
@@ -482,7 +490,7 @@ async def admin_order_site_attachments(
 async def admin_upload_avatar(
     person_id: str, store: StoreDep, file: UploadFile = File(...)
 ) -> AttachmentOut:
-    _person_or_404(store, person_id)
+    seen = store.seen(_person_or_404(store, person_id))
     media = await _store_upload(file, "avatar", True, image_only=True)
     old: list[MediaRef] = []
 
@@ -493,7 +501,7 @@ async def admin_upload_avatar(
         return person
 
     try:
-        await store.update_person(person_id, change, f"Set avatar for {person_id}")
+        await store.update_person(person_id, change, f"Set avatar for {person_id}", seen=seen)
     except KeyError:
         await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Person not found") from None
@@ -898,11 +906,16 @@ async def admin_delete_site(site_id: str, store: StoreDep) -> None:
     """Delete a personal site, a fork (back to the commons) or the overlay of a commons site."""
     _site_or_404(store, site_id)
     origin = store.site_origin.get(site_id, "log")
-    if origin == "log" and store.dives_by_site.get(site_id):
-        raise HTTPException(status_code=409, detail="Site still has dives")
+
+    def check() -> None:
+        if store.site_origin.get(site_id) == "log" and store.dives_by_site.get(site_id):
+            raise HTTPException(status_code=409, detail="Site still has dives")
+
     what = {"log": "site", "fork": "fork of site", "commons": "overlay of site"}[origin]
     try:
-        await store.delete_site(site_id, f"Delete {what} {site_id}")
+        await store.delete_site(site_id, f"Delete {what} {site_id}", check)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Site not found") from None
     except MapInUseError as exc:
         raise HTTPException(status_code=409, detail=f"{exc}s of this site") from exc
 
@@ -956,12 +969,12 @@ def _new_map_id(store: Store, site_id: str) -> str:
     if store.site_origin.get(site_id) in ("commons", "fork"):
         personal = sum(1 for m in existing if PERSONAL_MAP_ID.search(m))
         map_id = f"{site_id}-p{personal + 1}"
-        while map_id in store.maps:
+        while store.map_id_taken(map_id):
             personal += 1
             map_id = f"{site_id}-p{personal + 1}"
         return map_id
     map_id = f"{site_id}-{len(existing) + 1}"
-    while map_id in store.maps:
+    while store.map_id_taken(map_id):
         map_id = f"{site_id}-{uuid4().hex[:6]}"
     return map_id
 
@@ -1061,6 +1074,8 @@ async def admin_delete_map(map_id: str, store: StoreDep) -> None:
     _map_or_404(store, map_id)
     try:
         await store.delete_map(map_id, f"Delete map {map_id}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Map not found") from None
     except MapInUseError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -1157,9 +1172,10 @@ async def admin_update_trip(slug: str, body: TripIn, store: StoreDep) -> TripOut
 @router.delete("/trips/{slug}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_trip(slug: str, store: StoreDep) -> None:
     """Remove the override file; a derived trip it renamed or merged shows again."""
-    if slug not in store.trips:
-        raise HTTPException(status_code=404, detail="Trip override not found")
-    await store.delete_trip(slug, f"Delete trip {slug}")
+    try:
+        await store.delete_trip(slug, f"Delete trip {slug}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Trip override not found") from None
 
 
 # ── Regions ─────────────────────────────────────────────────────────────────
@@ -1222,11 +1238,16 @@ async def admin_update_region(region_id: str, body: RegionIn, store: StoreDep) -
 
 @router.delete("/regions/{region_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_region(region_id: str, store: StoreDep) -> None:
-    _region_or_404(store, region_id)
-    sites = sum(1 for s in store.sites.values() if s.region == region_id)
-    if sites:
-        raise HTTPException(status_code=409, detail=f"Still used by {_count(sites, 'site')}")
-    await store.delete_region(region_id, f"Delete region {region_id}")
+
+    def check() -> None:
+        sites = sum(1 for s in store.sites.values() if s.region == region_id)
+        if sites:
+            raise HTTPException(status_code=409, detail=f"Still used by {_count(sites, 'site')}")
+
+    try:
+        await store.delete_region(region_id, f"Delete region {region_id}", check)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Region not found") from None
 
 
 def _count(n: int, noun: str) -> str:
@@ -1283,13 +1304,17 @@ async def admin_get_person(person_id: str, store: StoreDep) -> PersonPrivate:
 @router.delete("/people/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_person(person_id: str, store: StoreDep) -> None:
     """Remove the person file and their media; refused while any dive still names them."""
-    person = _person_or_404(store, person_id)
-    dives = dive_service.person_dive_count(store, person_id)
-    if dives:
-        raise HTTPException(status_code=409, detail=f"Still named on {_count(dives, 'dive')}")
-    files = list(person.media)
-    await store.delete_person(person_id, f"Delete person {person_id}")
-    await _delete_unused(store, files)
+
+    def check() -> None:
+        dives = dive_service.person_dive_count(store, person_id)
+        if dives:
+            raise HTTPException(status_code=409, detail=f"Still named on {_count(dives, 'dive')}")
+
+    try:
+        person = await store.delete_person(person_id, f"Delete person {person_id}", check)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Person not found") from None
+    await _delete_unused(store, person.media)
 
 
 @router.post("/people", response_model=PersonPrivate, status_code=status.HTTP_201_CREATED)
@@ -1529,9 +1554,12 @@ async def admin_repo_pull(store: StoreDep) -> RepoStatus:
     ok, out = await store.git.pull()
     if not ok:
         raise HTTPException(status_code=409, detail=out)
+    commons = store.commons.git if store.commons and store.commons.git.enabled else None
+    if commons is not None:
+        ok, out = await commons.fetch()
     async with store.lock:
-        if store.commons is not None and store.commons.git.enabled:
-            ok, out = await store.commons.git.pull()
+        if commons is not None and ok:
+            ok, out = await commons.fast_forward()
         await store.read_again()
     if not ok:
         raise HTTPException(status_code=409, detail=f"commons: {out}")
@@ -1582,7 +1610,7 @@ async def admin_import_subsurface(
     if not dry_run:
         await storage.put(key, data, "application/xml")
 
-    logged = list(store.dives.values())
+    logged, moves = list(store.dives.values()), store.moves
     by_number = dict(store.dives)
     number = store.next_dive_number()
 
@@ -1685,8 +1713,9 @@ async def admin_import_subsurface(
                             match.number,
                             _attach_samples(store, draft, import_id),
                             f"Attach imported profile to dive #{match.number}",
+                            seen=Seen(match, moves),
                         )
-                    except KeyError:
+                    except (KeyError, ChangedError):
                         skipped += 1
                         continue
                 attached.add(match.number)
@@ -1696,7 +1725,7 @@ async def admin_import_subsurface(
             if choice != "new":
                 continue
 
-        free = draft.number and draft.number not in store.dives and draft.number not in taken
+        free = draft.number and not store.number_taken(draft.number) and draft.number not in taken
         dive_number = draft.number if free and draft.number else number
         number = max(number, dive_number + 1)
         taken.add(dive_number)
@@ -1763,7 +1792,7 @@ async def _import_site(store: Store, record: SiteRecord) -> SiteRecord:
     while True:
         try:
             return await store.create_site(record, f"Import site {record.site_id}")
-        except SiteIdTakenError:
+        except (SiteIdTakenError, FileTakenError):
             record.site_id = f"{planned}-{uuid4().hex[:6]}"
 
 
@@ -1784,6 +1813,8 @@ async def _import_person(
         return await store.add_person(build, f"Import person {person_id}")
     except KeyError:
         return store.people[person_id]
+    except FileTakenError:
+        return await _import_person(store, f"{person_id}_{uuid4().hex[:6]}", first_name, last_name)
 
 
 def _save_samples(store: Store, draft: DraftDive, number: int) -> str:
@@ -1803,7 +1834,7 @@ def _draft_builder(
 
     def build() -> DiveRecord:
         number = draft.number
-        if not number or number in store.dives:
+        if not number or store.number_taken(number):
             number = store.next_dive_number()
         return DiveRecord(
             number=number,

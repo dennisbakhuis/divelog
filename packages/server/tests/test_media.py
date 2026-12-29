@@ -458,7 +458,7 @@ async def test_files_stay_when_the_record_cannot_be_saved(
 ) -> None:
     photo = await upload(owner_client, upload_to, "a.jpg", jpeg())
 
-    async def fail(*args: Any) -> None:
+    async def fail(*args: Any, **kwargs: Any) -> None:
         raise CommonsEditError("the disk is full")
 
     with monkeypatch.context() as broken:

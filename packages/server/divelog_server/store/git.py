@@ -5,12 +5,15 @@ and rebase after the local commit (so a dirty tree never blocks it), then push, 
 retry ladder. A rebase conflict is aborted and reported; the store keeps serving local data.
 
 One repository lock (:attr:`GitRepo.lock`, which the store writes under) covers the file writes,
-the commit, the rebase and the fast-forward pull, so a background rebase never runs while a
+the commit, the rebase and the fast-forward of a pull, so a background rebase never runs while a
 writer changes files or commits; fetching and pushing need no lock. A commit made while a push
 is running is pushed by that same background task before it ends.
 
 When a rebase or a pull brings in commits made elsewhere, :attr:`GitRepo.on_incoming` runs
 before the lock is released, so that no writer works on records from before them.
+
+A server that is stopped halfway can leave a rebase unfinished. :meth:`GitRepo.settle` undoes
+that at the next start, before the files are read.
 """
 
 import asyncio
@@ -18,13 +21,19 @@ import logging
 import os
 import re
 import shlex
+import shutil
+import subprocess
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+_REBASE_DIRS = ("rebase-merge", "rebase-apply")
 BACKOFF_SECONDS = (2, 8, 30)
+LOCK_SECONDS = 5
+SAVED_REFS = "refs/divelog/saved"
 SYSTEM_KNOWN_HOSTS = Path("/etc/ssh/ssh_known_hosts")
 
 Incoming = Callable[[frozenset[str] | None], Awaitable[None]]
@@ -69,6 +78,7 @@ class GitRepo:
         self.last_push_at: datetime | None = None
         self._push_lock = asyncio.Lock()
         self.lock = asyncio.Lock()
+        self._fetch_lock = asyncio.Lock()
         self._pending: asyncio.Task[bool] | None = None
         self._unpushed = False
 
@@ -117,6 +127,118 @@ class GitRepo:
         )
         out, _ = await proc.communicate()
         return proc.returncode or 0, out.decode(errors="replace").strip()
+
+    def _run_now(self, *args: str) -> tuple[int, str]:
+        done = subprocess.run(
+            ["git", "-C", str(self.root), *args],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=self._env(),
+            check=False,
+        )
+        return done.returncode, (done.stdout or done.stderr).strip()
+
+    def settle(self) -> None:
+        """Undo a rebase or merge that a stopped server left halfway; call it before a load.
+
+        The branch is checked out again as it was before. Commits made on the unfinished rebase
+        are put back on the branch, and what was checked out stays under ``refs/divelog/saved``.
+        Lock files of git that stay for some seconds belong to no running command and go too.
+        """
+        if not self.enabled:
+            return
+        code, out = self._run_now("rev-parse", "--absolute-git-dir")
+        if code != 0:
+            return
+        git_dir = Path(out)
+        self._clear_locks(git_dir)
+        rebase = next((d for d in _REBASE_DIRS if (git_dir / d).is_dir()), None)
+        if rebase is not None:
+            self._undo_rebase(git_dir / rebase)
+        elif (git_dir / "MERGE_HEAD").exists():
+            saved = self._save()
+            code, _ = self._run_now("merge", "--abort")
+            if code != 0:
+                self._run_now("reset", "--merge")
+            logger.warning("git: undid an unfinished merge%s", saved)
+        code, _ = self._run_now("symbolic-ref", "--quiet", "HEAD")
+        if code != 0 and not self.readonly:
+            self._fail("git has no branch checked out", "no branch is checked out")
+
+    def _clear_locks(self, git_dir: Path) -> None:
+        heads = git_dir / "refs" / "heads"
+        for lock in (git_dir / "index.lock", git_dir / "HEAD.lock", *heads.rglob("*.lock")):
+            try:
+                age = time.time() - lock.stat().st_mtime
+                time.sleep(min(max(LOCK_SECONDS - age, 0), LOCK_SECONDS))
+                lock.unlink()
+            except FileNotFoundError:
+                continue
+            logger.warning("git: removed %s, left by a command that was stopped", lock.name)
+
+    def _save(self) -> str:
+        """Keep what is checked out, changed files included, under a ref; says where."""
+        code, commit = self._run_now("stash", "create")
+        if code != 0 or not commit:
+            code, commit = self._run_now("rev-parse", "HEAD")
+        if code != 0:
+            return ""
+        ref = f"{SAVED_REFS}/{commit[:12]}"
+        self._run_now("update-ref", ref, commit)
+        return f"; what was checked out is kept as {ref}"
+
+    def _undo_rebase(self, folder: Path) -> None:
+        branch = self._rebased_branch(folder)
+        if branch is None:
+            self._fail("git: an unfinished rebase could not be undone", "its branch is unknown")
+            return
+        saved = self._save()
+        later = self._later_commits(branch)
+        self._run_now("rebase", "--abort")
+        if folder.is_dir():
+            self._run_now("rebase", "--quit")
+            shutil.rmtree(folder, ignore_errors=True)
+        _, now = self._run_now("symbolic-ref", "--quiet", "--short", "HEAD")
+        if now != branch:
+            self._run_now("checkout", "--quiet", "--force", branch)
+        logger.warning("git: undid an unfinished rebase of %s%s", branch, saved)
+        for commit in later:
+            code, out = self._run_now("cherry-pick", "--allow-empty", commit)
+            if code != 0:
+                self._run_now("cherry-pick", "--abort")
+                self._fail(f"git: commit {commit[:12]} could not be put back on {branch}", out)
+                return
+            logger.warning("git: put commit %s back on %s", commit[:12], branch)
+
+    def _rebased_branch(self, folder: Path) -> str | None:
+        """The branch an unfinished rebase is of, or the only one there is."""
+        try:
+            name = (folder / "head-name").read_text(encoding="utf-8").strip()
+        except OSError:
+            name = ""
+        code, _ = self._run_now("rev-parse", "--verify", "--quiet", name or "-")
+        if code == 0 and name.startswith("refs/heads/"):
+            return name.removeprefix("refs/heads/")
+        _, heads = self._run_now("for-each-ref", "--format=%(refname:short)", "refs/heads")
+        return heads if heads and "\n" not in heads else None
+
+    def _later_commits(self, branch: str) -> list[str]:
+        """The commits made on top of an unfinished rebase, oldest first.
+
+        Those of ``branch`` that it replayed already have the author, time and subject of the
+        original.
+        """
+        form = "--format=%H %at %ae %s"
+        code, _ = self._run_now("rev-parse", "--verify", "--quiet", f"{branch}@{{upstream}}")
+        known = [f"^{branch}", *([f"^{branch}@{{upstream}}"] if code == 0 else [])]
+        code, new = self._run_now("log", "--reverse", "--no-merges", form, "HEAD", *known)
+        _, old = self._run_now("log", form, branch, *known[1:])
+        if code != 0:
+            return []
+        replayed = {line.partition(" ")[2] for line in old.splitlines()}
+        lines = (line.partition(" ") for line in new.splitlines())
+        return [commit for commit, _, about in lines if about not in replayed]
 
     async def is_repo(self) -> bool:
         if not self.enabled:
@@ -186,7 +308,8 @@ class GitRepo:
     async def _push_once(self) -> bool:
         self.state = "pushing"
         for attempt, delay in enumerate((*BACKOFF_SECONDS, None)):
-            code, out = await self._run("fetch", "--quiet")
+            async with self._fetch_lock:
+                code, out = await self._run("fetch", "--quiet")
             if code == 0:
                 code, out = await self._rebase()
                 if code != 0 and "conflict" in out.lower():
@@ -235,13 +358,24 @@ class GitRepo:
 
     async def pull(self) -> tuple[bool, str]:
         """Fast-forward to the remote so edits made elsewhere reach the running store."""
+        ok, out = await self.fetch()
+        return await self.fast_forward() if ok else (ok, out)
+
+    async def fetch(self) -> tuple[bool, str]:
+        """Get the commits of the remote, without touching the files; needs no lock."""
         if not self.enabled:
             return False, "git disabled"
         if not await self.has_remote():
             return False, "no remote configured"
+        async with self._fetch_lock:
+            code, out = await self._run("fetch", "--quiet")
+        return code == 0, out
+
+    async def fast_forward(self) -> tuple[bool, str]:
+        """Move the files to the commits fetched last, under :attr:`lock`."""
         async with self.lock:
             before = await self._head()
-            code, out = await self._run("pull", "--ff-only", "--quiet")
+            code, out = await self._run("merge", "--ff-only", "--quiet", "@{upstream}")
             await self._hand_over(before)
         return code == 0, out
 
