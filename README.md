@@ -14,6 +14,9 @@ pnpm add "github:dennisbakhuis/divelog#v0.8.0&path:packages/kit"
 uvx --from "git+https://github.com/dennisbakhuis/divelog@v0.8.0#subdirectory=packages/server" divelog --help
 ```
 
+pnpm builds the kit on install and has to be allowed to: add it to `onlyBuiltDependencies`, as
+[`docs/KIT.md`](docs/KIT.md) shows.
+
 Logs are personal. Dive sites are shared through the public `divelog-sites` commons, which an
 instance layers under its own log.
 

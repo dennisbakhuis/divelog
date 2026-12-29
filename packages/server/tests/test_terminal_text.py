@@ -29,6 +29,9 @@ def assert_harmless(line: str) -> None:
 
 def test_escapes_are_visible_and_text_stays() -> None:
     assert printable("Ressel é 40 m") == "Ressel é 40 m"
+    assert printable("\u0645\u06cc\u200c\u0631\u0648\u0645 \U0001f469\u200d\U0001f680") == (
+        "\u0645\u06cc\u200c\u0631\u0648\u0645 \U0001f469\u200d\U0001f680"
+    )
     assert printable(HOSTILE) == r"\x1b[2J\x9b1A\u202e\nfra-lake: fine"
 
 

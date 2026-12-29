@@ -471,3 +471,19 @@ async def test_adopt_keeps_the_personal_part_of_a_fork(forked: Repos, owner: Asy
     assert meta["extends"] == "commons" and meta["base_revision"] == 2
     assert meta["notes"] == "Bring a torch."
     assert "lat" not in meta and "forked_from" not in meta and "revision" not in meta
+
+
+def test_proposed_photos_carry_no_capture_time_or_file_name(repos: Repos) -> None:
+    site_path = repos.log / "sites" / f"{SITE}.md"
+    site_meta, site_body = read_markdown(site_path)
+    for media in site_meta["media"]:
+        media["taken_at"] = "2026-10-24T10:15:30"
+        media["original_name"] = "IMG_20261024_101530.jpg"
+    write_markdown(site_path, site_meta, site_body)
+
+    code, output = propose(repos)
+
+    assert code == 0, output
+    shared = on_branch(repos, f"sites/{SITE}.md")
+    assert "ns-cc" in shared
+    assert "taken_at" not in shared and "20261024" not in shared and "10:15" not in shared

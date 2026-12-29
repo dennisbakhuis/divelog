@@ -11,6 +11,7 @@ checkout, and only names of lowercase letters, digits and hyphens count as map i
 import argparse
 import json
 import math
+import os
 import re
 import sys
 import unicodedata
@@ -255,7 +256,7 @@ def resolve_map(spec: str, root: Path) -> Path:
     """A map file: ``spec`` itself when it is a file, else ``<root>/maps/drawn/<spec>.json``."""
     path = Path(spec)
     if path.is_file():
-        return path
+        return Path(os.path.abspath(path))
     return root / DRAWN / f"{spec}.json"
 
 

@@ -62,10 +62,10 @@ NEARBY_LIMIT = 6
 
 
 def attachment_out(media: MediaRef, *, owner: bool = True) -> AttachmentOut:
-    """An attachment as the API gives it; the capture time only to the ``owner``.
+    """An attachment as the API gives it; capture time and photo file name only to the ``owner``.
 
     A photo can be of another day than the public dives, so its time would tell a visitor
-    more than the log does.
+    more than the log does. Cameras and phones put that time in the file name too.
     """
     return AttachmentOut(
         id=media.id,
@@ -79,7 +79,7 @@ def attachment_out(media: MediaRef, *, owner: bool = True) -> AttachmentOut:
         sort=media.sort,
         public=media.public,
         taken_at=media.taken_at if owner else None,
-        original_name=media.original_name,
+        original_name=media.original_name if owner or not media.mime.startswith("image/") else "",
         url=media_url(media.key),
         variants={name: media_url(variant_key(media.key, name)) for name in media.variants},
         licence=media.licence,

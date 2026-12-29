@@ -471,3 +471,18 @@ def test_plan_counts_before_writing(log: Path, to: Path) -> None:
     assert plan.dives_resolved == {1, 2, 3, 4}
     assert plan.annotations_resolved == {1, 2, 4}
     assert not to.exists()
+
+
+def test_a_shared_photo_keeps_its_time_and_file_name_at_home(log: Path, to: Path) -> None:
+    site_path = log / "sites" / "nld-zeelandbrug.md"
+    site_meta, site_body = read_markdown(site_path)
+    for media in site_meta["media"]:
+        media["taken_at"] = "2026-10-24T10:15:30"
+        media["original_name"] = "IMG_20261024_101530.jpg"
+    write_markdown(site_path, site_meta, site_body)
+
+    assert run_split(options(log, to)).problems == []
+
+    shared = (to / "sites" / "nld-zeelandbrug.md").read_text()
+    assert "zb-cc" in shared
+    assert "taken_at" not in shared and "20261024" not in shared and "10:15" not in shared

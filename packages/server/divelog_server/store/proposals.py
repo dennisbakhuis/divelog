@@ -465,7 +465,7 @@ def _plan_photos(plan: ProposePlan, store: Store, record: SiteRecord) -> list[Me
             "public": True,
         }
         plan.photos.append(PhotoCopy(media.id, source, target, manifest_entry, reuse))
-        ref = media.model_dump(mode="json")
+        ref = media.model_dump(mode="json", exclude={"taken_at", "original_name"})
         for key in LICENCE_KEYS:
             ref.pop(key, None)
         ref["key"] = REPO_PREFIX + target

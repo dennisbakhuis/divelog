@@ -152,3 +152,15 @@ def test_render_errors_name_the_place_and_not_the_content(tmp_path: Path) -> Non
     code, out = run("maps", "render", str(path), "--out", str(tmp_path / "a.png"))
     assert code == 1
     assert "revision: " in out and "hunter2" not in out
+
+
+def test_render_takes_a_file_of_a_neighbouring_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn = tmp_path / "commons" / "maps" / "drawn"
+    drawn.mkdir(parents=True)
+    (drawn / "fra-new-1.json").write_bytes(STICK.read_bytes())
+    (tmp_path / "work").mkdir()
+    monkeypatch.chdir(tmp_path / "work")
+    code, out = run("maps", "render", "../commons/maps/drawn/fra-new-1.json", "--out", "a.png")
+    assert code == 0, out

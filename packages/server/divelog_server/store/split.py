@@ -415,7 +415,8 @@ def _plan_site(
             personal_media.append(media.model_copy(deep=True))
             decision.personal_photos.append(media.id)
             continue
-        core_media.append(media.model_copy(deep=True, update={"key": REPO_PREFIX + path}))
+        shared = {"key": REPO_PREFIX + path, "taken_at": None, "original_name": ""}
+        core_media.append(media.model_copy(deep=True, update=shared))
         decision.commons_photos.append(media.id)
 
     body = record.body_md.strip()

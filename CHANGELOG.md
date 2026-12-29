@@ -14,8 +14,9 @@ unless a section says otherwise.
 - `divelog maps changed` lists only regular files whose name is a map id, `maps render` reads
   nothing outside the checkout and names the place of an error without the file's content.
 - The command line prints text of a commons with control characters as visible escapes.
-- The capture time of a photo is for the owner; visitors get `taken_at: null`. The order of the
-  photos is as before.
+- The capture time and the file name of a photo are for the owner; visitors get `taken_at: null`
+  and an empty `original_name`, and `split` and `propose` leave both out of a commons. Files that
+  are not photos keep their name.
 
 - Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
   underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
