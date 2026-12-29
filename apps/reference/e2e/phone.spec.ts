@@ -133,23 +133,25 @@ test.describe('signed in', () => {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test('the map editor fits a phone with its tools in a bottom strip', async ({ page }) => {
+  test('the map editor fills a phone with its tools in a bottom strip', async ({ page }) => {
     await page.goto(`/admin/sites/${SITE_SLUG}/maps`);
     await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: 'Blank site map' }).click();
     await expect(page.getByRole('group', { name: 'Drawing canvas' })).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    const tools = page.getByRole('radiogroup', { name: 'Drawing tool' });
+    const editor = page.getByRole('dialog', { name: 'Map editor' });
+    const tools = editor.getByRole('toolbar', { name: 'Tools' });
     await expect(tools).toBeVisible();
-    for (const radio of await tools.getByRole('radio').all()) {
-      const box = (await radio.boundingBox())!;
+    const buttons = await tools.getByRole('button').all();
+    expect(buttons.length).toBeGreaterThan(3);
+    for (const button of buttons) {
+      const box = (await button.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
     }
-    const toggle = page.getByRole('button', { name: /details$/ });
-    const before = await toggle.getAttribute('aria-expanded');
-    await toggle.click();
-    await expect(toggle).not.toHaveAttribute('aria-expanded', before!);
-    await expect(page.getByRole('button', { name: 'Save map', exact: true })).toBeVisible();
+    await tools.getByRole('button', { name: 'More' }).click();
+    await expect(editor.getByRole('button', { name: /^Close more/ })).toBeVisible();
+    await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 

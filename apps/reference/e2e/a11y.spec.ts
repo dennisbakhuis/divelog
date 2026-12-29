@@ -108,7 +108,12 @@ for (const viewport of VIEWPORTS) {
         await page.getByRole('button', { name: 'Blank stick map' }).click();
         await expect(page.getByRole('group', { name: 'Drawing canvas' })).toBeVisible();
         expect(await sweep(page, info)).toEqual([]);
-        await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+        // On a phone the editor fills the screen and has "More" instead of the keyboard help.
+        const more = page
+          .getByRole('toolbar', { name: 'Tools' })
+          .getByRole('button', { name: 'More' });
+        const help = page.getByRole('button', { name: 'Keyboard shortcuts' });
+        await more.or(help).click();
         expect(await sweep(page, info)).toEqual([]);
       });
 
