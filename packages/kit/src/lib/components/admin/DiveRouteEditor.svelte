@@ -73,7 +73,8 @@
     <button
       type="button"
       class="preview"
-      aria-label="Draw on the map"
+      aria-hidden="true"
+      tabindex="-1"
       onclick={() => (open = true)}
     >
       <SiteMapThumb {map} annotation={shown!.shown} pieces={shown!.pieces} turnAt={shown!.turnAt} />

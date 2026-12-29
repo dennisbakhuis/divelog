@@ -1,5 +1,6 @@
 <script lang="ts">
   import MapLegend from './MapLegend.svelte';
+  import MapList from './MapList.svelte';
   import MapSheet from './MapSheet.svelte';
   import SiteMapView from './SiteMapView.svelte';
   import SiteAttribution from './SiteAttribution.svelte';
@@ -215,6 +216,7 @@
         <span class="muted dl-num">{defaultTitle(drawn.kind)} · {mapSummary(drawn)}</span>
       </div>
       <MapSheet source={sheet} />
+      <MapList map={drawn} dive={selected?.view?.placed ?? null} />
       {#if drawn.notes}<p class="muted prose">{drawn.notes}</p>{/if}
     {:else if active.url}
       <figure class={['image', { reference: active.collection === 'reference' }]}>

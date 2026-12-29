@@ -22,6 +22,7 @@
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
   import SiteMapThumb from '#lib/components/dive/SiteMapThumb.svelte';
   import MapLegend from '#lib/components/dive/MapLegend.svelte';
+  import MapList from '#lib/components/dive/MapList.svelte';
   import MapSheet from '#lib/components/dive/MapSheet.svelte';
   import { overlayShapes } from '#lib/core/map/sheet.js';
   import SiteAttribution from '#lib/components/dive/SiteAttribution.svelte';
@@ -544,6 +545,7 @@
           {#each routeAnnotation.pins as pin (pin.id)}<li>{pin.note || '—'}</li>{/each}
         </ol>
       {/if}
+      <MapList map={diveMap} dive={overlay?.placed ?? null} />
       {#if canSign}<a class="to-sign" href="#dl-sign-box-title">Back to signing the dive</a>{/if}
     </section>
   {/if}
