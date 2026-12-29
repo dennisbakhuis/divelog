@@ -709,6 +709,9 @@ describe('empty map annotations', () => {
     const track = { ...annotation, path: [{ x: 1, y: 2 }] };
     expect(isEmptyAnnotation(track)).toBe(false);
     expect(isEmptyAnnotation({ ...annotation, route: [{ from: 'a', to: 'b' }] })).toBe(false);
+    const parts = [{ id: '1', points: [{ x: 1, y: 2 }] }];
+    expect(isEmptyAnnotation({ ...annotation, parts })).toBe(false);
+    expect(isEmptyAnnotation({ ...annotation, parts: [] })).toBe(true);
     const pin = { id: 'p1', x: 0, y: 0, note: '' };
     expect(isEmptyAnnotation({ ...annotation, pins: [pin] })).toBe(false);
     expect(isEmptyAnnotation({ ...annotation, note: 'clear water' })).toBe(false);

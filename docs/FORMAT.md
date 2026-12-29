@@ -67,8 +67,8 @@ from the merged view of log and commons. `visibility` is `public`, `private` (ow
 counts in no number or date a visitor gets) or `draft` (not counted). `people` lists person ids. `tanks` holds cylinders with gas and
 pressures, `profiles` lists repository paths of profile files, `media` attached files,
 `map_annotation` what the dive did on a site map (`map_id`, the map `revision` it was drawn
-against, `route` legs `{from, to}` by node id, `turn`, `pins`, free `path`). Fields ending in
-`_raw` keep the original logbook text next to a normalised value.
+against, `route` legs `{from, to}` by node id, `turn`, `pins`, free `path`, and `parts`, see
+[Overlays](#overlays-map_annotation)). Fields ending in `_raw` keep the original logbook text next to a normalised value.
 
 `buddy_notes` holds what buddies wrote when they signed the dive through a mailed link, at
 most one note per person: `person` (an id from `people`), `comment` (up to 200 characters),
@@ -112,6 +112,52 @@ Downstream to the halocline room.
 optionally, `temp_c`, `ndl_min`, `tts_min`, `stop_depth_m`, plus metadata such as
 `sample_interval_s`, `date`, `time_in`, `gf`, `gas_switches`. A row form
 `{"samples": [{"t": 0, "d": 0.0, "temp": 24}, ...]}` is read as well.
+
+### Overlays: `map_annotation`
+
+What a dive did on a map stands on its own: `parts` holds the shape as it was drawn, in the
+metres of the map at `revision`, so a change of the map never changes or loses it. Where it lies
+on the map as it is now is worked out when it is shown; the file is not rewritten for it. The
+fields below are optional and left out when not used, and an overlay without `parts` reads as
+it always did.
+
+| Field | What it holds |
+| --- | --- |
+| `parts` | pieces `{id, points, legs, closed}`, in the order they were dived; `id` is unique in the overlay |
+| `points` | `{x, y}` with at most one of `node: id` (on a station), `edge: {from, to, at}` (on a line, `at` from 0 to 1) and `on: [ids]` (loose, tapped on these lines, areas or objects) |
+| `legs` | only the ones that were not plain swimming: `{at, kind}`, `at` is the index of the point the leg starts at, `kind` is `scooter` or `surface` |
+| `closed` | `true` for a round; the last point is not a repeat of the first |
+| `turned` | `{part, point}`: the part, and the index of the point in it, where the dive turned |
+| `pins` | `{id, x, y, note}` with the same anchors, and `kind`, `depth` (m), `minute` (of the dive), `ref` (a tank, photo or animal). Without `kind` it is a note; a kind a reader does not know is kept and shown as a note |
+| `locator` | `{lat, lon}` of (0, 0), only with `map_id: locator`: drawn on the locator map of a site without a drawn map |
+
+When `parts` is there, it is the truth. `route`, `turn`, `path` and `turn_at` are still written
+with the nearest an older version can show: the whole lines that were dived, and the longest
+free piece.
+
+```yaml
+map_annotation:
+  map_id: mex-tortuga-1
+  revision: 2
+  route:
+  - {from: ent, to: t1}
+  parts:
+  - id: '1'
+    points:
+    - {x: 0, y: 0, node: ent}
+    - {x: 40, y: 0, node: t1}
+    - {x: 44, y: 6}
+    legs:
+    - {at: 0, kind: scooter}
+  turned: {part: '1', point: 2}
+  pins:
+  - {id: p1, x: 40, y: 0, note: Dropped the stage, node: t1, kind: stage, minute: 14}
+```
+
+`schema/v1/dive-overlay.json` is the JSON schema of `map_annotation`.
+`schema/cases/overlay-placement.json` holds what an overlay looks like after a change of the
+map, case by case; the server (`services/overlay_place.py`) and the kit
+(`core/dive/overlay.ts`) both run it, so change the two together.
 
 ## People, trips, gear, regions
 

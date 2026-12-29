@@ -14,6 +14,7 @@ from divelog_server.cli import commons as commons_cli
 from divelog_server.cli import sites_propose
 from divelog_server.core.config import get_settings
 from divelog_server.core.text import printable
+from divelog_server.schemas.sitemap import DiveMapAnnotation
 from divelog_server.store.commons_sync import PullError, resolve_commons
 from divelog_server.store.manifest import (
     Manifest,
@@ -64,6 +65,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "divelog-manifest": Manifest,
     "site": SiteRecord,
     "dive": DiveRecord,
+    "dive-overlay": DiveMapAnnotation,
     "person": PersonRecord,
     "trip": TripRecord,
     "gear-item": GearItemRecord,

@@ -21,7 +21,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from divelog_server.services.storage import REPO_PREFIX, media_keys
 from divelog_server.store.files import read_json, remove, write_json
@@ -40,6 +40,7 @@ from divelog_server.store.log_repo import (
     spark_depths,
 )
 from divelog_server.store.manifest import MEDIA_MANIFEST, MediaManifest
+from divelog_server.store.map_history import MapHistory, MapVersion
 from divelog_server.store.models import (
     DiveRecord,
     MediaRef,
@@ -164,6 +165,9 @@ class Store(LogRepo):
         self.dangling_sites: set[str] = set()
         self.status: list[str] = []
         self._commons_index: SiteIndex | None = None
+        self._history = MapHistory(root)
+        self._commons_history = MapHistory(commons.root) if commons else None
+        self.overlays: dict[int, Any] = {}
         self._resolve()
         self._index()
 
@@ -909,6 +913,18 @@ class Store(LogRepo):
         if own is not None and own != path:
             remove(own)
         self.log_sites.maps[record.id] = record
+
+    def _history_of(self, record: SiteMapRecord) -> MapHistory:
+        theirs = self.map_origin.get(record.id) == "commons"
+        return self._commons_history if theirs and self._commons_history else self._history
+
+    def map_versions(self, record: SiteMapRecord) -> list[MapVersion]:
+        """The revisions of a drawn map in the history of its repository, newest first."""
+        return self._history_of(record).versions(record)
+
+    def map_at(self, record: SiteMapRecord, revision: int) -> SiteMapRecord | None:
+        """A drawn map as it was at ``revision``, or None when the history does not have it."""
+        return self._history_of(record).record(record, revision)
 
     def map_id_taken(self, map_id: str) -> bool:
         """Whether a map has the id, or a file of the log that could not be read may have it."""

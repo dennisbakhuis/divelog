@@ -16,7 +16,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from divelog_server.schemas.sitemap import MapObjectKind
+from pydantic import ValidationError
+
+from divelog_server.schemas.sitemap import DiveMapAnnotation, MapObjectKind
 from divelog_server.services.markdown import foreign_images
 from divelog_server.store.files import parse_yaml
 from divelog_server.store.gitfiles import GitFilesError, GitTree
@@ -750,4 +752,21 @@ def validate_log(root: Path, commons_root: Path | None = None) -> list[Problem]:
     commons = CommonsSource(commons_root) if commons_root else None
     store = Store(root, commons=commons)
     store.load()
-    return [Problem.parse(e) for e in store.errors]
+    problems = [Problem.parse(e) for e in store.errors]
+    for number in store.sorted_numbers:
+        problems += overlay_problems(store, number)
+    return problems
+
+
+def overlay_problems(store: Store, number: int) -> list[Problem]:
+    """What is wrong with the overlay of a dive, in its file."""
+    raw = store.dives[number].map_annotation
+    if not raw:
+        return []
+    try:
+        DiveMapAnnotation.model_validate(raw)
+    except ValidationError as exc:
+        first = exc.errors(include_url=False, include_context=False, include_input=False)[0]
+        where = ".".join(["map_annotation", *map(str, first["loc"])])
+        return [Problem(f"dives/{number:05d}.md", f"{where}: {first['msg']}")]
+    return []

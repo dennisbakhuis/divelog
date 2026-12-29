@@ -1,0 +1,355 @@
+{
+ "about": [
+   "Cases for placing an overlay on a map that changed; run by the kit and by the server.",
+   "map is the map as it is now (revision 2, or 1 when was is null), was the map the overlay was drawn on.",
+   "nodes: id to [x, y]; edges: 'from-to'; objects: ids of nodes that are things, not stations; renamed: old id to new.",
+   "expect.parts: points as [x, y, station], legs as follows or drawn; ends gives only the first and last point.",
+   "through: stations of the map the route has to pass; not: stations it may not pass."
+ ],
+ "cases": [
+  {
+   "name": "nothing changed",
+   "row": "-",
+   "was": null,
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "a station is moved",
+   "row": "moved",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 10], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 10, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 10, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "a station is moved far: the line goes along whatever its length",
+   "row": "moved",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [200, 30]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 80, "y": 0, "node": "c"}, {"x": 120, "y": 0, "node": "e"}]}]},
+   "expect": {"state": "follows", "parts": [{"points": [[80, 0, "c"], [200, 30, "e"]], "legs": ["follows"]}]}
+  },
+  {
+   "name": "a T is put in the line",
+   "row": "T in a line",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "t": [60, 0]}, "edges": ["a-b", "c-d", "c-e", "b-t", "t-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [60, 0, "t"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [60, 0, "t"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "a point on the line stays at the same distance when a T is put in",
+   "row": "T in a line",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "t": [60, 0]}, "edges": ["a-b", "c-d", "c-e", "b-t", "t-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 70, "y": 0, "edge": {"from": "b", "to": "c", "at": 0.75}}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 2}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [60, 0, "t"], [70, 0], [60, 0, "t"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [70, 0]}
+  },
+  {
+   "name": "the end of a line moves: a point on it stays at its share of the line",
+   "row": "moved",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 40], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 70, "y": 0, "edge": {"from": "b", "to": "c", "at": 0.75}}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 2}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [70, 30], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows"]}], "turn": [70, 30]}
+  },
+  {
+   "name": "a new line and a new object beside it",
+   "row": "new beside",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "n1": [40, 30], "n2": [60, 50]}, "edges": ["a-b", "b-c", "c-d", "c-e", "b-n1", "n1-n2"], "areas": {"mud": [[0, 5], [9, 5], [9, 9]]}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "a station is renamed",
+   "row": "renamed",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "b2": [40, 0]}, "edges": ["c-d", "c-e", "a-b2", "b2-c"], "renamed": {"b": "b1", "b1": "b2"}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 70, "y": 0, "edge": {"from": "b", "to": "c", "at": 0.75}}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 2}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b2"], [70, 0], [40, 0, "b2"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows"]}], "turn": [70, 0]}
+  },
+  {
+   "name": "a station is replaced by another one beside it",
+   "row": "renamed",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "n7": [42, 1]}, "edges": ["c-d", "c-e", "a-n7", "n7-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}]}]},
+   "expect": {"state": "follows", "through": ["n7"], "parts": [{"legs": ["follows", "follows", "follows"], "ends": [[0, 0, "a"], [80, 0, "c"]]}]}
+  },
+  {
+   "name": "a station in the middle is removed",
+   "row": "removed",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["c-d", "c-e", "a-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 0], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "a station in a bend is removed: the route runs straight between its neighbours",
+   "row": "removed",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 8], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["c-d", "c-e", "a-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 8, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 8, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}]},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0], [80, 0, "c"], [40, 0], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows"]}]}
+  },
+  {
+   "name": "the turn was on a line whose far station is removed",
+   "row": "removed",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["c-d", "c-e", "a-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 20, "y": 0, "edge": {"from": "a", "to": "b", "at": 0.5}}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 1}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [20, 0], [0, 0, "a"]], "legs": ["follows", "follows"]}], "turn": [20, 0]}
+  },
+  {
+   "name": "a removed junction: the way the dive took",
+   "row": "removed",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [118, 10], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "d": [118, 10], "e": [120, 0]}, "edges": ["a-b", "b-d", "b-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 118, "y": 10, "node": "d"}]}]},
+   "expect": {"state": "follows", "parts": [{"legs": ["follows", "follows", "follows"], "ends": [[0, 0, "a"], [118, 10, "d"]]}], "through": [], "not": ["e"]}
+  },
+  {
+   "name": "a second way appears beside the line",
+   "row": "loop",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "x": [60, 4]}, "edges": ["a-b", "b-c", "c-d", "c-e", "b-x", "x-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "a second way appears and the line gets a T: the nearest to the drawn shape",
+   "row": "loop",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "x": [60, 4], "t": [60, 0]}, "edges": ["a-b", "c-d", "c-e", "b-x", "x-c", "b-t", "t-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [60, 0, "t"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [60, 0, "t"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "two new ways as near as each other: in doubt as drawn",
+   "row": "loop",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "x": [60, 3], "y": [60, -3]}, "edges": ["a-b", "c-d", "c-e", "b-x", "x-c", "b-y", "y-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}]}]},
+   "expect": {"state": "look", "code": "differs", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"]], "legs": ["follows", "drawn", "follows"]}]}
+  },
+  {
+   "name": "the line is gone and another passage beside it was there all along: it was not dived",
+   "row": "gone",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "x": [60, 3]}, "edges": ["a-b", "b-c", "c-d", "c-e", "b-x", "x-c"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "x": [60, 3]}, "edges": ["a-b", "c-d", "c-e", "b-x", "x-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}]}]},
+   "expect": {"state": "look", "code": "differs", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"]], "legs": ["follows", "drawn", "follows"]}]}
+  },
+  {
+   "name": "the new way is much longer",
+   "row": "gone",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "y": [60, 25]}, "edges": ["a-b", "c-d", "c-e", "b-y", "y-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}]}]},
+   "expect": {"state": "look", "code": "differs", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"]], "legs": ["follows", "drawn", "follows"]}]}
+  },
+  {
+   "name": "the end of the route is gone, the rest follows",
+   "row": "gone",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 10], "c": [80, 0], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "look", "code": "gone", "parts": [{"points": [[0, 0, "a"], [40, 10, "b"], [80, 0, "c"], [80, 40], [80, 0, "c"], [40, 10, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "drawn", "drawn", "follows", "follows"]}], "turn": [80, 40]}
+  },
+  {
+   "name": "the whole map is moved: loose points and notes too",
+   "row": "whole map",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [100, 50], "b": [140, 50], "c": [180, 50], "d": [180, 90], "e": [220, 50]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0}, {"x": 20, "y": 20}, {"x": 50, "y": 20}]}], "pins": [{"id": "p1", "x": 20, "y": 25, "note": "Pike"}]},
+   "expect": {"state": "follows", "parts": [{"points": [[100, 50], [120, 70], [150, 70]], "legs": ["follows", "follows"]}], "pins": [[120, 75]]}
+  },
+  {
+   "name": "the whole map is turned and made twice as large, and one station corrected",
+   "row": "whole map",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [10, 0], "b": [10, 80], "c": [10, 160], "d": [-70, 160], "e": [30, 250]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 80, "y": 0, "node": "c"}, {"x": 120, "y": 0, "node": "e"}, {"x": 125, "y": 5}]}], "pins": [{"id": "p1", "x": 20, "y": 25, "note": "Pike"}]},
+   "expect": {"state": "follows", "parts": [{"points": [[10, 160, "c"], [30, 250, "e"], [0, 250]], "legs": ["follows", "follows"]}], "pins": [[-40, 40]]}
+  },
+  {
+   "name": "the whole lake is moved: the shore says so",
+   "row": "whole map",
+   "was": {"nodes": {"entry": [0, 0]}, "edges": [], "lines": {"shore": [[-20, 0], [0, -5], [100, -5]]}},
+   "map": {"nodes": {"entry": [5, 5]}, "edges": [], "lines": {"shore": [[-15, 5], [5, 0], [105, 0]]}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0}, {"x": 20, "y": 20}, {"x": 50, "y": 20}]}], "pins": [{"id": "p1", "x": 20, "y": 25, "note": "Pike"}]},
+   "expect": {"state": "follows", "parts": [{"points": [[5, 5], [25, 25], [55, 25]], "legs": ["follows", "follows"]}], "pins": [[25, 30]]}
+  },
+  {
+   "name": "drawn anew with new stations",
+   "row": "anew",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"n1": [3, 3], "n2": [50, 9], "n3": [90, 70]}, "edges": ["n1-n2", "n2-n3"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "look", "code": "anew", "parts": [{"points": [[0, 0], [40, 0], [80, 0], [80, 40], [80, 0], [40, 0], [0, 0]], "legs": ["drawn", "drawn", "drawn", "drawn", "drawn", "drawn"]}], "turn": [80, 40]}
+  },
+  {
+   "name": "drawn anew, and by chance the same ids: other places",
+   "row": "anew",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [90, 10], "b": [10, 70], "c": [40, 0], "d": [5, 5], "e": [60, 90]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "look", "code": "anew", "parts": [{"points": [[0, 0], [40, 0], [80, 0], [80, 40], [80, 0], [40, 0], [0, 0]], "legs": ["drawn", "drawn", "drawn", "drawn", "drawn", "drawn"]}], "turn": [80, 40]}
+  },
+  {
+   "name": "several changes in a row: a station moved, a T put in, one renamed, one removed",
+   "row": "several",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"b": [40, 6], "t": [60, 3], "c": [80, 0], "d9": [80, 40]}, "edges": ["b-t", "t-c", "c-d9"], "renamed": {"d": "d9"}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}]}], "turned": {"part": "1", "point": 2}},
+   "expect": {"state": "follows", "parts": [{"points": [[40, 6, "b"], [60, 3, "t"], [80, 0, "c"], [80, 40, "d9"], [80, 0, "c"], [60, 3, "t"], [40, 6, "b"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d9"]}
+  },
+  {
+   "name": "the whole map is moved and a T is put in",
+   "row": "several",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [100, 50], "b": [140, 50], "c": [180, 50], "d": [180, 90], "e": [220, 50], "t": [160, 51]}, "edges": ["a-b", "b-t", "t-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 70, "y": 0, "edge": {"from": "b", "to": "c", "at": 0.75}}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 2}, "pins": [{"id": "p1", "x": 20, "y": 25, "note": "Pike"}]},
+   "expect": {"state": "follows", "through": ["t"], "parts": [{"legs": ["follows", "follows", "follows", "follows", "follows", "follows"], "ends": [[100, 50, "a"], [100, 50, "a"]]}], "pins": [[120, 75]]}
+  },
+  {
+   "name": "the changes are undone",
+   "row": "undo",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"], "renamed": {"b": "b2"}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "an object is corrected: loose points stay put, what was tapped on it goes along",
+   "row": "loose",
+   "was": {"nodes": {"entry": [0, 0], "bus": [30, 40], "plane": [80, 40]}, "edges": [], "objects": ["bus", "plane"], "lines": {"shore": [[-20, 0], [0, -5], [100, -5]]}, "areas": {"reeds": [[60, 0], [70, 0], [70, 10]]}},
+   "map": {"nodes": {"entry": [0, 0], "bus": [40, 45], "plane": [80, 40]}, "edges": [], "objects": ["bus", "plane"], "lines": {"shore": [[-20, 0], [0, -5], [100, -5]]}, "areas": {"reeds": [[60, 0], [70, 0], [70, 10]]}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "entry"}, {"x": 30, "y": 40, "node": "bus"}, {"x": 33, "y": 42, "on": ["bus"]}, {"x": 50, "y": 20}, {"x": 80, "y": 40, "node": "plane"}]}], "pins": [{"id": "p1", "x": 31, "y": 41, "note": "", "on": ["bus"]}, {"id": "p2", "x": 31, "y": 42, "note": ""}]},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "entry"], [40, 45, "bus"], [43, 47], [50, 20], [80, 40, "plane"]], "legs": ["follows", "follows", "follows", "follows"]}], "pins": [[41, 46], [31, 42]]}
+  },
+  {
+   "name": "an object is taken away: the free route stays",
+   "row": "loose",
+   "was": {"nodes": {"entry": [0, 0], "bus": [30, 40], "plane": [80, 40]}, "edges": [], "objects": ["bus", "plane"], "lines": {"shore": [[-20, 0], [0, -5], [100, -5]]}, "areas": {"reeds": [[60, 0], [70, 0], [70, 10]]}},
+   "map": {"nodes": {"entry": [0, 0], "plane": [80, 40]}, "edges": [], "objects": ["bus", "plane"], "lines": {"shore": [[-20, 0], [0, -5], [100, -5]]}, "areas": {"reeds": [[60, 0], [70, 0], [70, 10]]}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "entry"}, {"x": 30, "y": 40, "node": "bus"}, {"x": 80, "y": 40, "node": "plane"}]}], "pins": [{"id": "p1", "x": 31, "y": 41, "note": "", "node": "bus"}]},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "entry"], [30, 40], [80, 40, "plane"]], "legs": ["follows", "follows"]}], "pins": [[31, 41]]}
+  },
+  {
+   "name": "a contour moves with what was drawn along it",
+   "row": "loose",
+   "was": {"nodes": {"entry": [0, 0], "bus": [30, 40], "plane": [80, 40]}, "edges": [], "objects": ["bus", "plane"], "lines": {"shore": [[-20, 0], [0, -5], [100, -5]]}, "areas": {"reeds": [[60, 0], [70, 0], [70, 10]]}},
+   "map": {"nodes": {"entry": [0, 0], "bus": [30, 40], "plane": [80, 40]}, "edges": [], "objects": ["bus", "plane"], "lines": {"shore": [[-20, 3], [0, -2], [100, -2]]}, "areas": {"reeds": [[60, 0], [70, 0], [70, 10]]}},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": -5, "on": ["shore"]}, {"x": 50, "y": 30}]}]},
+   "expect": {"state": "follows", "parts": [{"points": [[0, -2], [50, 30]], "legs": ["follows"]}]}
+  },
+  {
+   "name": "a closed round with a piece by scooter",
+   "row": "kinds",
+   "was": null,
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 9}, {"x": 30, "y": 9}, {"x": 30, "y": 30}], "closed": true, "legs": [{"at": 1, "kind": "scooter"}, {"at": 2, "kind": "hovercraft"}]}], "pins": [{"id": "p1", "x": 1, "y": 2, "note": "", "kind": "submarine", "depth": 0, "minute": 0}]},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 9], [30, 9], [30, 30], [0, 9]], "legs": ["follows", "follows", "follows"], "kinds": [null, "scooter", "hovercraft"]}], "pins": [[1, 2]]}
+  },
+  {
+   "name": "a piece by scooter that gets a T",
+   "row": "kinds",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "t": [60, 0]}, "edges": ["a-b", "c-d", "c-e", "b-t", "t-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}], "legs": [{"at": 0, "kind": "scooter"}]}]},
+   "expect": {"state": "follows", "parts": [{"points": [[40, 0, "b"], [60, 0, "t"], [80, 0, "c"]], "legs": ["follows", "follows"], "kinds": ["scooter", "scooter"]}]}
+  },
+  {
+   "name": "two parts and a piece off the line between two passages",
+   "row": "parts",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 44], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 40, "node": "d"}]}, {"id": "2", "points": [{"x": 80, "y": 0, "node": "c"}, {"x": 120, "y": 0, "node": "e"}]}]},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 44, "d"]], "legs": ["follows", "follows"]}, {"points": [[80, 0, "c"], [120, 0, "e"]], "legs": ["follows"]}]}
+  },
+  {
+   "name": "an old overlay on a map that did not change",
+   "row": "old overlay",
+   "was": null,
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"route": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"}, {"from": "d", "to": "c"}, {"from": "c", "to": "b"}], "turn": "d"},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 0, "b"]], "legs": ["follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "an old overlay: a T is put in and a station moved",
+   "row": "old overlay",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [85, 40], "e": [120, 0], "t": [60, 0]}, "edges": ["a-b", "c-d", "c-e", "b-t", "t-c"]},
+   "overlay": {"route": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"}, {"from": "d", "to": "c"}, {"from": "c", "to": "b"}], "turn": "d"},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [60, 0, "t"], [80, 0, "c"], [85, 40, "d"], [80, 0, "c"], [60, 0, "t"], [40, 0, "b"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [85, 40, "d"]}
+  },
+  {
+   "name": "an old overlay: a station it used is removed",
+   "row": "old overlay",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["c-d", "c-e"]},
+   "overlay": {"route": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"}], "turn": null},
+   "expect": {"state": "look", "code": "gone", "parts": [{"points": [[0, 0, "a"], [40, 0], [80, 0, "c"], [80, 40, "d"]], "legs": ["drawn", "drawn", "follows"]}]}
+  },
+  {
+   "name": "an old overlay with a gap has two parts",
+   "row": "old overlay",
+   "was": null,
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"route": [{"from": "a", "to": "b"}, {"from": "c", "to": "d"}], "turn": "e"},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"]], "legs": ["follows"]}, {"points": [[80, 0, "c"], [80, 40, "d"]], "legs": ["follows"]}], "turn": [120, 0, "e"]}
+  },
+  {
+   "name": "an old free track on a map that was moved",
+   "row": "old overlay",
+   "was": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "map": {"nodes": {"a": [100, 50], "b": [140, 50], "c": [180, 50], "d": [180, 90], "e": [220, 50]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"path": [{"x": 1, "y": 2}, {"x": 3, "y": 4}, {"x": 5, "y": 9}], "turn_at": 1},
+   "expect": {"state": "follows", "parts": [{"points": [[101, 52], [103, 54], [105, 59]], "legs": ["follows", "follows"]}], "turn": [103, 54]}
+  },
+  {
+   "name": "an old overlay, the old map is not there any more, a station is gone: nothing is made up",
+   "row": "no history",
+   "was": {"known": false},
+   "map": {"nodes": {"a": [0, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["c-d", "c-e", "a-c"]},
+   "overlay": {"route": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"}], "turn": null},
+   "expect": {"state": "look", "code": "unknown", "parts": [{"points": [[0, 0, "a"]], "legs": []}, {"points": [[80, 0, "c"], [80, 40, "d"]], "legs": ["follows"]}]}
+  },
+  {
+   "name": "the old map is not there any more: what the map still has follows",
+   "row": "no history",
+   "was": {"known": false},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 3], "c": [80, 0], "d": [80, 40], "e": [120, 0]}, "edges": ["a-b", "b-c", "c-d", "c-e"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 3, "b"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [40, 3, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "the old map is not there any more: a T exactly on the line follows",
+   "row": "no history",
+   "was": {"known": false},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "t": [60, 0]}, "edges": ["a-b", "c-d", "c-e", "b-t", "t-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}, {"x": 80, "y": 0, "node": "c"}, {"x": 40, "y": 0, "node": "b"}, {"x": 0, "y": 0, "node": "a"}]}], "turned": {"part": "1", "point": 3}},
+   "expect": {"state": "follows", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [60, 0, "t"], [80, 0, "c"], [80, 40, "d"], [80, 0, "c"], [60, 0, "t"], [40, 0, "b"], [0, 0, "a"]], "legs": ["follows", "follows", "follows", "follows", "follows", "follows", "follows", "follows"]}], "turn": [80, 40, "d"]}
+  },
+  {
+   "name": "the old map is not there any more and the line is gone: as drawn",
+   "row": "no history",
+   "was": {"known": false},
+   "map": {"nodes": {"a": [0, 0], "b": [40, 0], "c": [80, 0], "d": [80, 40], "e": [120, 0], "x": [60, 3]}, "edges": ["a-b", "c-d", "c-e", "b-x", "x-c"]},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0, "node": "a"}, {"x": 40, "y": 0, "node": "b"}, {"x": 80, "y": 0, "node": "c"}, {"x": 80, "y": 40, "node": "d"}]}]},
+   "expect": {"state": "look", "code": "unknown", "parts": [{"points": [[0, 0, "a"], [40, 0, "b"], [80, 0, "c"], [80, 40, "d"]], "legs": ["follows", "drawn", "follows"]}]}
+  },
+  {
+   "name": "the locator map: free lines and notes",
+   "row": "locator",
+   "was": null,
+   "map": {"nodes": {}, "edges": []},
+   "overlay": {"parts": [{"id": "1", "points": [{"x": 0, "y": 0}, {"x": 20, "y": 20}, {"x": 50, "y": 20}]}], "pins": [{"id": "p1", "x": 20, "y": 25, "note": "Pike"}]},
+   "expect": {"state": "as-drawn", "parts": [{"points": [[0, 0], [20, 20], [50, 20]], "legs": ["follows", "follows"]}], "pins": [[20, 25]]}
+  }
+ ]
+}

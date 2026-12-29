@@ -1,0 +1,95 @@
+<script lang="ts">
+  import type { MapPoint } from '#lib/core/dive/sitemap.js';
+  import type { RoutePiece } from '#lib/core/dive/overlay-view.js';
+
+  let {
+    pieces,
+    turnAt = null,
+    k,
+  }: {
+    /** The stretches of a dive that are not a whole line of the map. */
+    pieces: RoutePiece[];
+    /** Where the dive turned, when that is not at a station. */
+    turnAt?: MapPoint | null;
+    /** One CSS pixel in map units. */
+    k: number;
+  } = $props();
+
+  type Arrow = { x: number; y: number; angle: number };
+
+  /** An arrow on every leg with room for one, and at least one per piece. */
+  function arrows(points: MapPoint[]): Arrow[] {
+    const legs = points.slice(1).map((b, i) => {
+      const a = points[i];
+      return {
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+        angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+        long: Math.hypot(b.x - a.x, b.y - a.y),
+      };
+    });
+    const roomy = legs.filter((leg) => leg.long > 24 * k);
+    if (roomy.length || !legs.length) return roomy;
+    return [legs.reduce((best, leg) => (leg.long > best.long ? leg : best))];
+  }
+  const line = (points: MapPoint[]) => points.map((p) => `${p.x},${p.y}`).join(' ');
+</script>
+
+{#if pieces.length}
+  <g class="pieces" role="img" aria-label="Track of the dive">
+    {#each pieces as piece, n (n)}
+      <polyline
+        class={['piece', piece.phase, piece.kind && 'other', piece.kind === 'surface' && 'surface']}
+        points={line(piece.points)}
+      />
+      {#each arrows(piece.points) as arrow, i (i)}
+        <path
+          class={['arrow', piece.phase]}
+          d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
+          transform="translate({arrow.x} {arrow.y}) rotate({arrow.angle})"
+        />
+      {/each}
+    {/each}
+  </g>
+{/if}
+{#if turnAt}<circle class="turn-ring" cx={turnAt.x} cy={turnAt.y} r={9 * k} />{/if}
+
+<style>
+  .pieces,
+  .turn-ring {
+    pointer-events: none;
+  }
+  .piece {
+    fill: none;
+    stroke: var(--way-in);
+    stroke-width: 4px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .piece.out {
+    stroke: var(--way-out);
+  }
+  .piece.other {
+    stroke-dasharray: 12 7;
+  }
+  .piece.surface {
+    stroke-dasharray: 1 8;
+  }
+  .arrow {
+    fill: var(--way-in);
+    stroke: var(--map-bg);
+    stroke-width: 1px;
+    stroke-linejoin: round;
+  }
+  .arrow.out {
+    fill: var(--way-out);
+  }
+  .turn-ring {
+    fill: none;
+    stroke: var(--dl-color-accent2);
+    stroke-width: 2px;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+  }
+</style>

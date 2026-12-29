@@ -28,11 +28,10 @@ from divelog_server.schemas.dive import (
 )
 from divelog_server.schemas.gear import GearItemOut, GearPage, GearSetupOut
 from divelog_server.schemas.signing import SignedOut, SignIn, SignPageOut
-from divelog_server.schemas.sitemap import DiveMapAnnotation
 from divelog_server.services import auth as auth_service
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
-from divelog_server.services import signing
+from divelog_server.services import overlays, signing
 from divelog_server.services import stats as stats_service
 from divelog_server.services import trips as trip_service
 from divelog_server.store.countries import alpha2
@@ -222,10 +221,12 @@ async def get_site(
                 number=d.number,
                 date=d.date,
                 title=d.title,
-                annotation=DiveMapAnnotation.model_validate(d.map_annotation),
+                annotation=annotation,
+                overlay=standing.help,
             )
             for d in dives
-            if d.map_annotation is not None
+            if (annotation := overlays.shown_annotation(store, d, is_owner)) is not None
+            and (standing := overlays.standing(store, d)) is not None
         ],
     )
 

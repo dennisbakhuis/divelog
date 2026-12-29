@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -138,8 +139,60 @@ def render_markdown(meta: dict[str, Any], body: str) -> str:
     return f"---\n{front}---\n\n{text}\n" if text else f"---\n{front}---\n"
 
 
+_TOP_LEVEL = re.compile(r"^(?![\s#-]).*", re.M)
+
+
+def replace_key(text: str, key: str, value: Any, before: Iterable[str]) -> str | None:
+    """The text of a Markdown file with one frontmatter key set, or removed with None.
+
+    Every other byte stays. A new key goes in front of the first key of ``before`` that the file
+    has, else at the end. None when this cannot be done, as with a key spelled in another way.
+    """
+    match = _FRONTMATTER.match(text)
+    if match is None:
+        return None
+    front = match.group(1) + "\n"
+    starts = [m.start() for m in _TOP_LEVEL.finditer(front) if m.group()]
+    ends = [*starts[1:], len(front)]
+    names = [front[start:].partition(":")[0].strip("'\" ") for start in starts]
+    block = ""
+    if value is not None:
+        block = yaml.dump(
+            {key: value}, Dumper=_PlainDumper, sort_keys=False, allow_unicode=True, width=100
+        )
+    if key in names:
+        start, end = starts[names.index(key)], ends[names.index(key)]
+        lines = front[start:end].splitlines(keepends=True)
+        while len(lines) > 1 and (lines[-1].startswith("#") or not lines[-1].strip()):
+            end -= len(lines.pop())
+    else:
+        later = [starts[names.index(name)] for name in before if name in names]
+        start = min(later, default=len(front))
+        end = start
+    changed = front[:start] + block + front[end:]
+    result = text[: match.start(1)] + changed[:-1] + text[match.end(1) :]
+    old, new = parse_yaml(front), _frontmatter_of(result)
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return None
+    old.pop(key, None)
+    return result if new.pop(key, None) == value and new == old else None
+
+
+def _frontmatter_of(text: str) -> Any:
+    match = _FRONTMATTER.match(text)
+    try:
+        return parse_yaml(match.group(1)) if match else None
+    except (yaml.YAMLError, ValueError):
+        return None
+
+
 def write_markdown(path: Path, meta: dict[str, Any], body: str) -> None:
     write_text(path, render_markdown(meta, body))
+
+
+def read_text(path: Path) -> str:
+    """The text of a file with its line endings as they are."""
+    return path.read_bytes().decode("utf-8")
 
 
 def read_json(path: Path) -> Any:

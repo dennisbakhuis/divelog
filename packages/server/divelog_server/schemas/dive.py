@@ -5,7 +5,8 @@ from typing import Any, Literal
 from pydantic import Field, computed_field, field_validator
 
 from divelog_server.schemas.base import ApiModel
-from divelog_server.schemas.sitemap import DiveMapAnnotation, SiteMap
+from divelog_server.schemas.overlay import OverlayHelp
+from divelog_server.schemas.sitemap import DiveMapAnnotation, SiteMap, Sparse
 from divelog_server.services.markdown import render
 from divelog_server.store.manifest import normalise_licence
 from divelog_server.store.models import (
@@ -62,12 +63,24 @@ class SiteMapOut(SiteMap):
 
 
 class SiteMapIn(ApiModel):
+    """A drawing to save.
+
+    ``renamed_nodes`` (old id to new) names the stations that got another id with this change,
+    so that the overlays of the dives follow; it adds to the ones the map has.
+    """
+
     data: SiteMap
     note: str = Field(default="", max_length=200)
+    renamed_nodes: dict[str, str] = Field(default_factory=dict, max_length=2000)
 
 
-class MapRef(ApiModel):
-    """One map a site page can show, from any of the three collections."""
+class MapRef(Sparse):
+    """One map a site page can show, from any of the three collections.
+
+    ``needs_look`` counts the dives whose overlay on a drawn map needs a look; the owner's alone.
+    """
+
+    LEFT_OUT = frozenset({"needs_look"})
 
     ref: str
     collection: Literal["seed", "drawn", "reference"]
@@ -77,6 +90,7 @@ class MapRef(ApiModel):
     credit: str | None = None
     warning: str | None = None
     drawn: SiteMapOut | None = None
+    needs_look: int | None = None
 
 
 class AttachmentOut(ApiModel):
@@ -576,7 +590,15 @@ class DivePrivate(ApiModel):
     area_raw: str | None
 
 
-class DiveOut(ApiModel):
+class DiveOut(Sparse):
+    """A dive as its page shows it.
+
+    ``overlay`` says how ``map_annotation`` stands on its map. When the map was drawn anew since,
+    ``map`` is the old one, which the overlay belongs on.
+    """
+
+    LEFT_OUT = frozenset({"overlay"})
+
     number: int
     title: str
     date: date
@@ -631,6 +653,7 @@ class DiveOut(ApiModel):
     annotation_stale: bool = False
     annotation_dropped_legs: int = 0
     map: SiteMapOut | None = None
+    overlay: OverlayHelp | None = None
     prev_number: int | None = None
     next_number: int | None = None
     prev_site_name: str | None = None
@@ -663,8 +686,13 @@ class DiveAdminOut(DiveOut):
     """One entry per entry of ``people_ids``, in that order; ``buddy_notes`` holds every note."""
 
 
-class AdminDiveListItem(ApiModel):
-    """One row of the editor's dive list: what the table shows, filters and sorts on."""
+class AdminDiveListItem(Sparse):
+    """One row of the editor's dive list: what the table shows, filters and sorts on.
+
+    ``needs_look`` is there when the map changed and the dive's overlay needs a look.
+    """
+
+    LEFT_OUT = frozenset({"needs_look"})
 
     number: int
     date: date
@@ -675,6 +703,13 @@ class AdminDiveListItem(ApiModel):
     tags: list[str]
     attachments: int
     visibility: str
+    needs_look: bool | None = None
+
+
+class DiveOverlayIn(ApiModel):
+    """The overlay of a dive on its own; None takes it away."""
+
+    map_annotation: DiveMapAnnotation | None
 
 
 class DiveIn(ApiModel):
@@ -749,13 +784,16 @@ class DivePatch(ApiModel):
     cover_attachment_id: str | None = None
 
 
-class SiteDiveRoute(ApiModel):
+class SiteDiveRoute(Sparse):
     """One logged dive's route on one of the site's drawn maps."""
+
+    LEFT_OUT = frozenset({"overlay"})
 
     number: int
     date: date
     title: str
     annotation: DiveMapAnnotation
+    overlay: OverlayHelp | None = None
 
 
 class TagStat(ApiModel):

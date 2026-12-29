@@ -8,11 +8,11 @@ import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
-from typing import IO, Annotated, Literal
+from typing import IO, Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from divelog_server.api.v1.public import region_out
 from divelog_server.core.body_limit import over_upload_limit
@@ -44,6 +44,7 @@ from divelog_server.schemas.dive import (
     AttachmentPatch,
     DiveAdminOut,
     DiveIn,
+    DiveOverlayIn,
     DivePatch,
     ImportDiveOut,
     ImportMatchDive,
@@ -66,9 +67,15 @@ from divelog_server.schemas.dive import (
     TripOut,
 )
 from divelog_server.schemas.gear import GearItemIn, GearItemOut, GearSetupIn, GearSetupOut
+from divelog_server.schemas.overlay import (
+    MapChangeOut,
+    MapDiveOut,
+    MapInUseOut,
+    MapVersionOut,
+)
 from divelog_server.schemas.signing import SignLinkOut, SignRequestsIn, SignRequestsOut
 from divelog_server.schemas.sitemap import SiteMap
-from divelog_server.services import admin_views, cloud_import, computer_import, signing
+from divelog_server.services import admin_views, cloud_import, computer_import, overlays, signing
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
 from divelog_server.services.images import (
@@ -292,6 +299,28 @@ async def admin_patch_dive(
         return dive
 
     saved = await _update_dive(store, number, change, f"Set cover of dive #{number}")
+    return _admin_out(store, state, saved)
+
+
+@router.put("/dives/{number}/map-annotation", response_model=DiveAdminOut)
+async def admin_save_overlay(
+    number: int, body: DiveOverlayIn, store: StoreDep, state: StateDep
+) -> DiveAdminOut:
+    """Save only the overlay of a dive; the rest of its file stays as it is, byte for byte."""
+
+    def change(dive: DiveRecord) -> dict[str, Any] | None:
+        try:
+            return dive_service.clean_annotation(
+                store, body.map_annotation, dive.site, dive.map_annotation
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    done = "Draw" if body.map_annotation else "Remove"
+    try:
+        saved = await store.update_overlay(number, change, f"{done} the overlay of dive #{number}")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Dive not found") from None
     return _admin_out(store, state, saved)
 
 
@@ -1088,7 +1117,9 @@ async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Sit
     incoming = body.data.model_dump(by_alias=True)
 
     def change(record: SiteMapRecord) -> SiteMapRecord | None:
-        if record.model_dump(by_alias=True, include=set(incoming)) == incoming:
+        renamed = {**record.renamed_nodes, **body.renamed_nodes}
+        same = record.model_dump(by_alias=True, include=set(incoming)) == incoming
+        if same and renamed == record.renamed_nodes:
             return None
         revision, changelog = prepend_change(
             record.revision, record.changelog, body.note or "Updated the drawing", _author()
@@ -1099,6 +1130,7 @@ async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Sit
                 **incoming,
                 "revision": revision,
                 "changelog": changelog,
+                "renamed_nodes": renamed,
             }
         )
 
@@ -1110,15 +1142,89 @@ async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Sit
     return dive_service.site_map_out(store, saved)
 
 
-@router.delete("/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def admin_delete_map(map_id: str, store: StoreDep) -> None:
+@router.post("/maps/{map_id}/changes", response_model=MapChangeOut)
+async def admin_preview_map(map_id: str, body: SiteMapIn, store: StoreDep) -> MapChangeOut:
+    """What saving this drawing does to the dives on the map; nothing is saved.
+
+    Each dive comes with its overlay on the map as it is now and on the drawing sent.
+    """
+    record = _map_or_404(store, map_id)
+    return overlays.change_of_map(store, record, body.data, body.renamed_nodes)
+
+
+@router.get("/maps/{map_id}/dives", response_model=list[MapDiveOut])
+async def admin_map_dives(map_id: str, store: StoreDep) -> list[MapDiveOut]:
+    """The dives with an overlay on the map, and which of those need a look."""
+    _map_or_404(store, map_id)
+    return [overlays.map_dive_out(store, dive) for dive in overlays.map_dives(store, map_id)]
+
+
+@router.get("/maps/{map_id}/versions", response_model=list[MapVersionOut])
+async def admin_map_versions(map_id: str, store: StoreDep) -> list[MapVersionOut]:
+    """The revisions of the map in the log's git history, newest first; none without git."""
+    record = _map_or_404(store, map_id)
+    versions = await asyncio.to_thread(store.map_versions, record)
+    return [
+        MapVersionOut(
+            revision=v.revision,
+            date=v.date,
+            author=v.author,
+            note=v.note,
+            current=v.revision == record.revision,
+        )
+        for v in versions
+    ]
+
+
+async def _version_or_404(store: Store, record: SiteMapRecord, revision: int) -> SiteMapRecord:
+    found = await asyncio.to_thread(store.map_at, record, revision)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"There is no version {revision} of this map")
+    return found
+
+
+@router.get("/maps/{map_id}/versions/{revision}", response_model=SiteMapOut)
+async def admin_map_version(map_id: str, revision: int, store: StoreDep) -> SiteMapOut:
+    """The map as it was at an earlier revision."""
+    record = _map_or_404(store, map_id)
+    return dive_service.site_map_out(store, await _version_or_404(store, record, revision))
+
+
+@router.post("/maps/{map_id}/versions/{revision}/restore", response_model=SiteMapOut)
+async def admin_restore_map(map_id: str, revision: int, store: StoreDep) -> SiteMapOut:
+    """Bring an earlier drawing back, as a new revision; the dives follow as with any change."""
+    old = await _version_or_404(store, _map_or_404(store, map_id), revision)
+
+    def change(record: SiteMapRecord) -> SiteMapRecord | None:
+        return overlays.brought_back(record, old, _author())
+
+    try:
+        saved = await store.update_map(
+            map_id, change, f"Bring back version {revision} of map {map_id}"
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Map not found") from None
+    return dive_service.site_map_out(store, saved)
+
+
+@router.delete(
+    "/maps/{map_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+    responses={409: {"model": MapInUseOut}},
+)
+async def admin_delete_map(map_id: str, store: StoreDep) -> JSONResponse | None:
+    """Delete a map; 409 with the dives when some have an overlay on it."""
     _map_or_404(store, map_id)
     try:
         await store.delete_map(map_id, f"Delete map {map_id}")
     except KeyError:
         raise HTTPException(status_code=404, detail="Map not found") from None
     except MapInUseError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        dives = [overlays.map_dive_out(store, store.dives[number]) for number in exc.dives]
+        used = MapInUseOut(detail=str(exc), dives=dives)
+        return JSONResponse(status_code=409, content=used.model_dump(mode="json"))
+    return None
 
 
 @router.put("/sites/{site_id}/maps/order", response_model=list[SiteMapOut])

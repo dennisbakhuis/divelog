@@ -14,7 +14,15 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from divelog_server.store.files import read_json, remove, write_json, write_markdown
+from divelog_server.store.files import (
+    read_json,
+    read_text,
+    remove,
+    replace_key,
+    write_json,
+    write_markdown,
+    write_text,
+)
 from divelog_server.store.git import GitRepo
 from divelog_server.store.loader import Loader, Source
 from divelog_server.store.manifest import MANIFEST_FILE, Manifest, read_manifest
@@ -428,6 +436,40 @@ class LogRepo:
         self.dives[record.number] = record
         self._index()
         await self.git.commit(message)
+
+    async def update_overlay(
+        self,
+        number: int,
+        change: Callable[[DiveRecord], dict[str, Any] | None],
+        message: str,
+    ) -> DiveRecord:
+        """:meth:`update_dive` for the ``map_annotation`` of a dive alone.
+
+        ``change`` returns the new one. Everything else of the file stays as it is, byte for
+        byte; nothing is written when the overlay is the same.
+        """
+        seen = self.seen(self._dive(number))
+        async with self.writing():
+            current = self._still(seen, self.dives.get(number), number)
+            overlay = change(current.model_copy(deep=True))
+            if overlay == current.map_annotation:
+                return current
+            record = current.model_copy(update={"map_annotation": overlay})
+            path = self.dive_path(number)
+            text = None
+            if self._own_file(current, path) == path:
+                fields = list(DiveRecord.model_fields)
+                later = fields[fields.index("map_annotation") + 1 :]
+                value = frontmatter(record).get("map_annotation")
+                text = replace_key(read_text(path), "map_annotation", value, later)
+            if text is None:
+                await self._write_dive(record, message, None)
+                return record
+            write_text(path, text)
+            self.dives[number] = record
+            self._index()
+            await self.git.commit(message)
+            return record
 
     async def update_dives(
         self,

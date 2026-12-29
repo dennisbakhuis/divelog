@@ -20,6 +20,7 @@ import {
   type ObjectKind,
   type UnknownKind,
 } from './objects.js';
+import type { OverlayAnchor, OverlayPart, OverlayTurn } from './overlay.js';
 
 export { OBJECT_KINDS, type ObjectKind } from './objects.js';
 
@@ -163,7 +164,18 @@ export type SiteMapOut = SiteMap & {
 
 export type MapEdgeRef = { from: string; to: string };
 
-export type DiveMapPin = { id: string; x: number; y: number; note: string };
+/** A note at a spot, or with a `kind` another mark; a kind the kit does not know is a note. */
+export type DiveMapPin = OverlayAnchor & {
+  id: string;
+  x: number;
+  y: number;
+  note: string;
+  kind?: string | null;
+  depth?: number | null;
+  minute?: number | null;
+  /** The tank, photo or animal the mark is about. */
+  ref?: string | null;
+};
 
 /** What one dive did on a site map. */
 export type DiveMapAnnotation = {
@@ -178,6 +190,14 @@ export type DiveMapAnnotation = {
   /** Index of the path point where the dive turned. */
   turn_at: number | null;
   note: string;
+  /**
+   * What was dived, piece by piece, as drawn. When present it is the truth, and `route`, `turn`,
+   * `path` and `turn_at` are only what an older version of the log can show of it.
+   */
+  parts?: OverlayPart[] | null;
+  turned?: OverlayTurn | null;
+  /** Where (0, 0) sits, for an overlay on the locator map (`map_id` is then `locator`). */
+  locator?: MapOrigin | null;
 };
 
 export type LegPhase = 'in' | 'out';

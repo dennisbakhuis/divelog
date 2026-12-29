@@ -5,6 +5,12 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- The overlay of a dive stands on its own: `map_annotation` may hold its shape in `parts`, with
+  kinds of legs, marks and the locator map (`docs/FORMAT.md`). When the map changes, the overlay
+  follows it where it surely can and keeps its own shape elsewhere; no dive is rewritten.
+- Server: earlier versions of a drawn map from the log's git history, what saving a map does to its
+  dives, the dives on a map, and saving only the overlay of a dive.
+
 - A buddy's sign link works for 30 days (`SIGN_INVITE_DAYS`, was 7), still for one signature. The
   sign box says which name visitors see. Visitors never get a last name: the choice "full name" of a
   person is gone, and shows the alias or first name in files that have it.

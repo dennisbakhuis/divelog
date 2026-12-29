@@ -589,6 +589,26 @@ export interface paths {
     patch: operations['admin_patch_dive_api_v1_admin_dives__number__patch'];
     trace?: never;
   };
+  '/api/v1/admin/dives/{number}/map-annotation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Admin Save Overlay
+     * @description Save only the overlay of a dive; the rest of its file stays as it is, byte for byte.
+     */
+    put: operations['admin_save_overlay_api_v1_admin_dives__number__map_annotation_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/dives/{number}/sign-requests': {
     parameters: {
       query?: never;
@@ -1007,8 +1027,113 @@ export interface paths {
      */
     put: operations['admin_update_map_api_v1_admin_maps__map_id__put'];
     post?: never;
-    /** Admin Delete Map */
+    /**
+     * Admin Delete Map
+     * @description Delete a map; 409 with the dives when some have an overlay on it.
+     */
     delete: operations['admin_delete_map_api_v1_admin_maps__map_id__delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/maps/{map_id}/changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Admin Preview Map
+     * @description What saving this drawing does to the dives on the map; nothing is saved.
+     *
+     *     Each dive comes with its overlay on the map as it is now and on the drawing sent.
+     */
+    post: operations['admin_preview_map_api_v1_admin_maps__map_id__changes_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/maps/{map_id}/dives': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Admin Map Dives
+     * @description The dives with an overlay on the map, and which of those need a look.
+     */
+    get: operations['admin_map_dives_api_v1_admin_maps__map_id__dives_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/maps/{map_id}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Admin Map Versions
+     * @description The revisions of the map in the log's git history, newest first; none without git.
+     */
+    get: operations['admin_map_versions_api_v1_admin_maps__map_id__versions_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/maps/{map_id}/versions/{revision}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Admin Map Version
+     * @description The map as it was at an earlier revision.
+     */
+    get: operations['admin_map_version_api_v1_admin_maps__map_id__versions__revision__get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/maps/{map_id}/versions/{revision}/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Admin Restore Map
+     * @description Bring an earlier drawing back, as a new revision; the dives follow as with any change.
+     */
+    post: operations['admin_restore_map_api_v1_admin_maps__map_id__versions__revision__restore_post'];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1541,6 +1666,8 @@ export interface components {
     /**
      * AdminDiveListItem
      * @description One row of the editor's dive list: what the table shows, filters and sorts on.
+     *
+     *     ``needs_look`` is there when the map changed and the dive's overlay needs a look.
      */
     AdminDiveListItem: {
       /** Number */
@@ -1564,6 +1691,8 @@ export interface components {
       attachments: number;
       /** Visibility */
       visibility: string;
+      /** Needs Look */
+      needs_look?: boolean | null;
     };
     /**
      * AdminDivePage
@@ -1605,6 +1734,8 @@ export interface components {
       attachments: number;
       /** Visibility */
       visibility: string;
+      /** Needs Look */
+      needs_look?: boolean | null;
       /** Time In */
       time_in: string | null;
       /** Site Id */
@@ -2045,6 +2176,7 @@ export interface components {
        */
       annotation_dropped_legs: number;
       map: components['schemas']['SiteMapOut'] | null;
+      overlay?: components['schemas']['OverlayHelp'] | null;
       /** Prev Number */
       prev_number: number | null;
       /** Next Number */
@@ -2289,6 +2421,11 @@ export interface components {
      *     ``route`` follows the drawn line of a stick map, leg by leg in swim order; ``path`` is a
      *     free-drawn track on a site map. ``turn`` names the station, ``turn_at`` the path point,
      *     where the dive turned.
+     *
+     *     With ``parts`` those hold the truth, and ``route``, ``turn``, ``path`` and ``turn_at`` are
+     *     the nearest an older version of the log can show. ``locator`` is where (0, 0) sits for an
+     *     overlay with ``map_id`` ``locator``, drawn on the locator map of a site; a visitor gets none
+     *     for a site whose position is not shown.
      */
     'DiveMapAnnotation-Input': {
       /** Map Id */
@@ -2313,6 +2450,10 @@ export interface components {
        * @default
        */
       note?: string;
+      /** Parts */
+      parts?: components['schemas']['OverlayPart'][] | null;
+      turned?: components['schemas']['OverlayTurn'] | null;
+      locator?: components['schemas']['MapOrigin'] | null;
     };
     /**
      * DiveMapAnnotation
@@ -2321,6 +2462,11 @@ export interface components {
      *     ``route`` follows the drawn line of a stick map, leg by leg in swim order; ``path`` is a
      *     free-drawn track on a site map. ``turn`` names the station, ``turn_at`` the path point,
      *     where the dive turned.
+     *
+     *     With ``parts`` those hold the truth, and ``route``, ``turn``, ``path`` and ``turn_at`` are
+     *     the nearest an older version of the log can show. ``locator`` is where (0, 0) sits for an
+     *     overlay with ``map_id`` ``locator``, drawn on the locator map of a site; a visitor gets none
+     *     for a site whose position is not shown.
      */
     'DiveMapAnnotation-Output': {
       /** Map Id */
@@ -2345,9 +2491,23 @@ export interface components {
        * @default
        */
       note: string;
+      /** Parts */
+      parts?: components['schemas']['OverlayPart'][] | null;
+      turned?: components['schemas']['OverlayTurn'] | null;
+      locator?: components['schemas']['MapOrigin'] | null;
     };
-    /** DiveMapPin */
+    /**
+     * DiveMapPin
+     * @description A note or mark at a spot; without ``kind`` it is a note.
+     *
+     *     A ``kind`` this version does not know is kept and shown as a note.
+     */
     'DiveMapPin-Input': {
+      /** Node */
+      node?: string | null;
+      edge?: components['schemas']['OverlayEdgeAnchor'] | null;
+      /** On */
+      on?: string[] | null;
       /** Id */
       id: string;
       /** X */
@@ -2359,9 +2519,27 @@ export interface components {
        * @default
        */
       note?: string;
+      /** Kind */
+      kind?: string | null;
+      /** Depth */
+      depth?: number | null;
+      /** Minute */
+      minute?: number | null;
+      /** Ref */
+      ref?: string | null;
     };
-    /** DiveMapPin */
+    /**
+     * DiveMapPin
+     * @description A note or mark at a spot; without ``kind`` it is a note.
+     *
+     *     A ``kind`` this version does not know is kept and shown as a note.
+     */
     'DiveMapPin-Output': {
+      /** Node */
+      node?: string | null;
+      edge?: components['schemas']['OverlayEdgeAnchor'] | null;
+      /** On */
+      on?: string[] | null;
       /** Id */
       id: string;
       /** X */
@@ -2373,8 +2551,22 @@ export interface components {
        * @default
        */
       note: string;
+      /** Kind */
+      kind?: string | null;
+      /** Depth */
+      depth?: number | null;
+      /** Minute */
+      minute?: number | null;
+      /** Ref */
+      ref?: string | null;
     };
-    /** DiveOut */
+    /**
+     * DiveOut
+     * @description A dive as its page shows it.
+     *
+     *     ``overlay`` says how ``map_annotation`` stands on its map. When the map was drawn anew since,
+     *     ``map`` is the old one, which the overlay belongs on.
+     */
     DiveOut: {
       /** Number */
       number: number;
@@ -2487,6 +2679,7 @@ export interface components {
        */
       annotation_dropped_legs: number;
       map: components['schemas']['SiteMapOut'] | null;
+      overlay?: components['schemas']['OverlayHelp'] | null;
       /** Prev Number */
       prev_number: number | null;
       /** Next Number */
@@ -2511,6 +2704,13 @@ export interface components {
        * @description The dive story as sanitised HTML.
        */
       readonly body_html: string;
+    };
+    /**
+     * DiveOverlayIn
+     * @description The overlay of a dive on its own; None takes it away.
+     */
+    DiveOverlayIn: {
+      map_annotation: components['schemas']['DiveMapAnnotation-Input'] | null;
     };
     /**
      * DivePatch
@@ -3305,6 +3505,70 @@ export interface components {
       /** Label Dy */
       label_dy?: number | null;
     };
+    /**
+     * MapChangeDive
+     * @description What saving a map does to one dive: its overlay on the map of now and on the new one.
+     */
+    MapChangeDive: {
+      /** Number */
+      number: number;
+      /** Title */
+      title: string;
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      /** Visibility */
+      visibility: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'as-drawn' | 'follows' | 'look';
+      /** Reason */
+      reason: string;
+      before: components['schemas']['PlacedOverlay'];
+      after: components['schemas']['PlacedOverlay'];
+    };
+    /**
+     * MapChangeOut
+     * @description What saving a map does to the dives drawn on it; nothing was saved.
+     *
+     *     ``follow`` dives need nothing, ``look`` dives need a look; those come first in ``dives``.
+     */
+    MapChangeOut: {
+      /** Follow */
+      follow: number;
+      /** Look */
+      look: number;
+      /** Dives */
+      dives: components['schemas']['MapChangeDive'][];
+    };
+    /**
+     * MapDiveOut
+     * @description A dive with an overlay on a map, and how that stands.
+     */
+    MapDiveOut: {
+      /** Number */
+      number: number;
+      /** Title */
+      title: string;
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      /** Visibility */
+      visibility: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'as-drawn' | 'follows' | 'look';
+      /** Reason */
+      reason: string;
+    };
     /** MapEdge */
     'MapEdge-Input': {
       /** From */
@@ -3355,6 +3619,16 @@ export interface components {
       from: string;
       /** To */
       to: string;
+    };
+    /**
+     * MapInUseOut
+     * @description Why a map cannot be deleted: the dives with an overlay on it.
+     */
+    MapInUseOut: {
+      /** Detail */
+      detail: string;
+      /** Dives */
+      dives: components['schemas']['MapDiveOut'][];
     };
     /**
      * MapLine
@@ -3764,6 +4038,8 @@ export interface components {
     /**
      * MapRef
      * @description One map a site page can show, from any of the three collections.
+     *
+     *     ``needs_look`` counts the dives whose overlay on a drawn map needs a look; the owner's alone.
      */
     MapRef: {
       /** Ref */
@@ -3787,6 +4063,8 @@ export interface components {
       /** Warning */
       warning: string | null;
       drawn: components['schemas']['SiteMapOut'] | null;
+      /** Needs Look */
+      needs_look?: number | null;
     };
     /**
      * MapSite
@@ -3881,6 +4159,25 @@ export interface components {
        * @default 0.5
        */
       opacity: number;
+    };
+    /**
+     * MapVersionOut
+     * @description One revision of a drawn map in the history; ``current`` marks the one in use.
+     */
+    MapVersionOut: {
+      /** Revision */
+      revision: number;
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      /** Author */
+      author: string | null;
+      /** Note */
+      note: string;
+      /** Current */
+      current: boolean;
     };
     /**
      * MarkdownPreviewIn
@@ -4006,6 +4303,149 @@ export interface components {
     NextDiveNumber: {
       /** Number */
       number: number;
+    };
+    /**
+     * OldMapOut
+     * @description As much of the map at an overlay's revision as placing the overlay needs; no names.
+     *
+     *     ``known`` is False when the revision could not be found any more. ``size`` counts the
+     *     stations, objects, lines and areas of the whole old map.
+     */
+    OldMapOut: {
+      /**
+       * Known
+       * @default true
+       */
+      known: boolean;
+      /**
+       * Size
+       * @default 0
+       */
+      size: number;
+      /** Renamed */
+      renamed: {
+        [key: string]: string;
+      };
+      /** Nodes */
+      nodes: components['schemas']['OldStation'][];
+      /** Edges */
+      edges: components['schemas']['MapEdgeRef'][];
+      /** Lines */
+      lines: components['schemas']['OldShape'][];
+      /** Areas */
+      areas: components['schemas']['OldShape'][];
+    };
+    /** OldPoint */
+    OldPoint: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+    };
+    /** OldShape */
+    OldShape: {
+      /** Id */
+      id: string;
+      /** Points */
+      points: components['schemas']['OldPoint'][];
+    };
+    /** OldStation */
+    OldStation: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+      /** Id */
+      id: string;
+    };
+    /**
+     * OverlayEdgeAnchor
+     * @description A spot on the line between two stations; ``at`` runs from 0 at ``from`` to 1 at ``to``.
+     */
+    OverlayEdgeAnchor: {
+      /** From */
+      from: string;
+      /** To */
+      to: string;
+      /** At */
+      at: number;
+    };
+    /**
+     * OverlayHelp
+     * @description How a dive's overlay stands on its map, with what the kit needs to place it.
+     *
+     *     ``was`` is None when the map did not change since. With ``old_map`` the map was drawn anew:
+     *     the dive comes with the map it was drawn on, or, where only the map of now is given, its
+     *     overlay does not belong on that.
+     */
+    OverlayHelp: {
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'as-drawn' | 'follows' | 'look';
+      /**
+       * Reason
+       * @default
+       */
+      reason: string;
+      was: components['schemas']['OldMapOut'] | null;
+      /**
+       * Old Map
+       * @default false
+       */
+      old_map: boolean;
+    };
+    /**
+     * OverlayLeg
+     * @description A leg that is not plain swimming: the one that starts at point ``at`` of its part.
+     *
+     *     ``kind`` is ``scooter`` or ``surface``; one this version does not know is kept.
+     */
+    OverlayLeg: {
+      /** At */
+      at: number;
+      /** Kind */
+      kind: string;
+    };
+    /**
+     * OverlayPart
+     * @description One unbroken piece of what was dived, as drawn, in swim order.
+     */
+    OverlayPart: {
+      /** Id */
+      id: string;
+      /** Points */
+      points: components['schemas']['OverlayPoint'][];
+      /** Legs */
+      legs?: components['schemas']['OverlayLeg'][] | null;
+      /** Closed */
+      closed?: boolean | null;
+    };
+    /**
+     * OverlayPoint
+     * @description A point of an overlay: where it was drawn, in map metres, and what it hangs on.
+     */
+    OverlayPoint: {
+      /** Node */
+      node?: string | null;
+      edge?: components['schemas']['OverlayEdgeAnchor'] | null;
+      /** On */
+      on?: string[] | null;
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+    };
+    /**
+     * OverlayTurn
+     * @description Where the dive turned: a point of a part, by its place in the list.
+     */
+    OverlayTurn: {
+      /** Part */
+      part: string;
+      /** Point */
+      point: number;
     };
     /**
      * PersonDetail
@@ -4138,6 +4578,81 @@ export interface components {
       current_revision: number;
       /** Stale */
       stale: boolean;
+    };
+    /** PlacedLeg */
+    PlacedLeg: {
+      /**
+       * How
+       * @enum {string}
+       */
+      how: 'follows' | 'drawn';
+      /** Source */
+      source: number;
+      /** Kind */
+      kind?: string | null;
+    };
+    /**
+     * PlacedOverlay
+     * @description An overlay on the map as it is now; ``reason`` says why it needs a look, else empty.
+     */
+    PlacedOverlay: {
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'as-drawn' | 'follows' | 'look';
+      /** Code */
+      code: ('anew' | 'gone' | 'differs' | 'unknown') | null;
+      /** Reason */
+      reason: string;
+      /** Parts */
+      parts: components['schemas']['PlacedPart'][];
+      /** Pins */
+      pins: components['schemas']['DiveMapPin-Output'][];
+      turn: components['schemas']['PlacedTurn'] | null;
+      moved: components['schemas']['Similarity'];
+    };
+    /**
+     * PlacedPart
+     * @description A piece to draw in one stroke: a leg runs from the point at its place to the next one.
+     */
+    PlacedPart: {
+      /** Id */
+      id: string;
+      /** Points */
+      points: components['schemas']['PlacedPoint'][];
+      /** Legs */
+      legs: components['schemas']['PlacedLeg'][];
+    };
+    /**
+     * PlacedPoint
+     * @description ``node`` is the station of the map of now, ``source`` the point of the overlay's part.
+     */
+    PlacedPoint: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+      /** Node */
+      node?: string | null;
+      /** Source */
+      source?: number | null;
+    };
+    /**
+     * PlacedTurn
+     * @description ``part`` and ``point`` say where in ``parts``; None for a turn that is off the route.
+     */
+    PlacedTurn: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+      /** Node */
+      node?: string | null;
+      /** Part */
+      part: number | null;
+      /** Point */
+      point: number | null;
     };
     /** Price */
     'Price-Input': {
@@ -4549,6 +5064,32 @@ export interface components {
       public_name: string | null;
     };
     /**
+     * Similarity
+     * @description ``x' = a*x - b*y + dx`` and ``y' = b*x + a*y + dy``: a move, turn and scale.
+     */
+    Similarity: {
+      /**
+       * A
+       * @default 1
+       */
+      a: number;
+      /**
+       * B
+       * @default 0
+       */
+      b: number;
+      /**
+       * Dx
+       * @default 0
+       */
+      dx: number;
+      /**
+       * Dy
+       * @default 0
+       */
+      dy: number;
+    };
+    /**
      * SiteDetail
      * @description A site page: the site, the dives the viewer may see there, and what surrounds it.
      */
@@ -4578,6 +5119,7 @@ export interface components {
       /** Title */
       title: string;
       annotation: components['schemas']['DiveMapAnnotation-Output'];
+      overlay?: components['schemas']['OverlayHelp'] | null;
     };
     /**
      * SiteFieldsOut
@@ -4790,7 +5332,13 @@ export interface components {
       origin: components['schemas']['MapOrigin'] | null;
       underlay: components['schemas']['MapUnderlay-Output'] | null;
     };
-    /** SiteMapIn */
+    /**
+     * SiteMapIn
+     * @description A drawing to save.
+     *
+     *     ``renamed_nodes`` (old id to new) names the stations that got another id with this change,
+     *     so that the overlays of the dives follow; it adds to the ones the map has.
+     */
     SiteMapIn: {
       data: components['schemas']['SiteMap'];
       /**
@@ -4798,6 +5346,10 @@ export interface components {
        * @default
        */
       note?: string;
+      /** Renamed Nodes */
+      renamed_nodes?: {
+        [key: string]: string;
+      };
     };
     /**
      * SiteMapOut
@@ -6304,6 +6856,41 @@ export interface operations {
       };
     };
   };
+  admin_save_overlay_api_v1_admin_dives__number__map_annotation_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        number: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DiveOverlayIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DiveAdminOut'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   admin_request_signatures_api_v1_admin_dives__number__sign_requests_post: {
     parameters: {
       query?: never;
@@ -7115,6 +7702,176 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MapInUseOut'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_preview_map_api_v1_admin_maps__map_id__changes_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        map_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SiteMapIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MapChangeOut'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_map_dives_api_v1_admin_maps__map_id__dives_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        map_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MapDiveOut'][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_map_versions_api_v1_admin_maps__map_id__versions_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        map_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MapVersionOut'][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_map_version_api_v1_admin_maps__map_id__versions__revision__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        map_id: string;
+        revision: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SiteMapOut'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  admin_restore_map_api_v1_admin_maps__map_id__versions__revision__restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        map_id: string;
+        revision: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SiteMapOut'];
+        };
       };
       /** @description Validation Error */
       422: {

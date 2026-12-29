@@ -79,6 +79,12 @@ describe('routeLine', () => {
     ).toBe('1320 m swum · turned at Roundabout · deepest 26 m at First Strike Run');
   });
 
+  it('does not break off where no station has a name', () => {
+    expect(routeLine(20, { turnedAt: null, deepest: { label: '', depth: 11 } })).toBe(
+      '20 m swum · deepest 11 m',
+    );
+  });
+
   it('skips missing parts', () => {
     expect(routeLine(0, { turnedAt: 'T1', deepest: null })).toBe('turned at T1');
     expect(routeLine(0, { turnedAt: null, deepest: null })).toBe('');

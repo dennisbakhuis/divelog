@@ -6,6 +6,7 @@
   import { mapFromCommons } from '#lib/core/dive/sharing.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { defaultTitle, mapSummary, normalizeSiteMap, routeKeys } from '#lib/core/dive/sitemap.js';
+  import { overlayView } from '#lib/core/dive/overlay-view.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import Tabs from '#lib/components/ui/Tabs.svelte';
 
@@ -33,28 +34,45 @@
 
   let current = $state(0);
   const active = $derived(maps[Math.min(current, maps.length - 1)]);
-  const drawn = $derived(active?.drawn ? normalizeSiteMap(active.drawn) : null);
+  const drawn = $derived(
+    active?.drawn ? { ...active.drawn, ...normalizeSiteMap(active.drawn) } : null,
+  );
   const fromCommons = $derived(!!active && mapFromCommons(active, origin));
 
   // Which dive's route to overlay: every dive together (the lines ever dived), one dive, or none.
   let shown = $state<'all' | 'none' | number>('all');
-  const dived = $derived(
-    active?.drawn ? routes.filter((r) => r.annotation.map_id === active.drawn?.id) : [],
-  );
+  const dived = $derived.by(() => {
+    if (!drawn) return [];
+    return routes
+      .filter((r) => r.annotation.map_id === drawn.id)
+      .map((r) => {
+        // Drawn on a map that was drawn anew since: it belongs on that one, not on this.
+        const elsewhere = !!r.overlay?.old_map;
+        const view = elsewhere ? null : overlayView(drawn, r.annotation, r.overlay?.was);
+        return { ...r, view };
+      });
+  });
   const selected = $derived(
     typeof shown === 'number' ? dived.find((r) => r.number === shown) : undefined,
   );
   const routeSet = $derived.by(() => {
     if (!dived.length || shown === 'none') return null;
-    if (selected) return routeKeys(selected.annotation);
-    return new Set(dived.flatMap((r) => [...routeKeys(r.annotation)]));
+    if (selected) return selected.view ? routeKeys(selected.view.shown) : null;
+    return new Set(dived.flatMap((r) => (r.view ? [...routeKeys(r.view.shown)] : [])));
   });
   // Every dive together overlays the free-drawn tracks too, not just the legs on the line.
   const tracks = $derived(
     selected || shown === 'none'
       ? []
       : dived
-          .map((r) => ({ path: r.annotation.path ?? [], turn: r.annotation.turn_at ?? null }))
+          .flatMap(({ view }) =>
+            view
+              ? [
+                  { path: view.shown.path, turn: view.shown.turn_at },
+                  ...view.pieces.map((piece) => ({ path: piece.points, turn: null })),
+                ]
+              : [],
+          )
           .filter((t) => t.path.length > 1),
   );
 
@@ -147,13 +165,21 @@
         map={drawn}
         title="{active.title} of {siteName}"
         route={routeSet}
-        legs={selected?.annotation.route ?? []}
-        path={selected?.annotation.path ?? []}
-        pathTurn={selected?.annotation.turn_at ?? null}
+        legs={selected?.view?.shown.route ?? []}
+        legPhase={selected?.view?.phases ?? null}
+        pieces={selected?.view?.pieces ?? []}
+        turnAt={selected?.view?.turnAt ?? null}
+        path={selected?.view?.shown.path ?? []}
+        pathTurn={selected?.view?.shown.turn_at ?? null}
         {tracks}
-        turn={selected?.annotation.turn ?? null}
-        pins={selected?.annotation.pins ?? []}
+        turn={selected?.view?.shown.turn ?? null}
+        pins={selected?.view?.shown.pins ?? []}
       />
+      {#if selected && !selected.view}
+        <p class="muted prose">
+          This dive was drawn on an older map. Open the dive to see its route on that one.
+        </p>
+      {/if}
       {#if selected?.annotation.note}<p class="muted prose">{selected.annotation.note}</p>{/if}
       <div class="foot">
         <MapLegend map={drawn} />

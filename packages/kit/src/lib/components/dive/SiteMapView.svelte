@@ -7,6 +7,8 @@
   import { createActing } from '#lib/components/map/frame/acting.svelte.js';
   import type { Act, EmptyDrag, Extra, Hit, Layer } from '#lib/core/map/act.js';
   import type { TextBox } from '#lib/core/map/hit.js';
+  import RoutePieces from './RoutePieces.svelte';
+  import type { RoutePiece } from '#lib/core/dive/overlay-view.js';
   import {
     depthLabel,
     edgeEndpoints,
@@ -96,6 +98,9 @@
     draft = [],
     route = null,
     legs = [],
+    legPhase = null,
+    pieces = [],
+    turnAt = null,
     path = [],
     pathTurn = null,
     tracks = [],
@@ -144,6 +149,12 @@
     route?: Set<string> | null;
     /** The legs in swim order, for direction arrows; a leg swum both ways gets two. */
     legs?: MapEdgeRef[];
+    /** The way in or out per leg, when the turn station alone does not tell. */
+    legPhase?: LegPhase[] | null;
+    /** Stretches of the dive that are not a whole line of the map. */
+    pieces?: RoutePiece[];
+    /** Where the dive turned, when that is not at a station. */
+    turnAt?: MapPoint | null;
     /** A free-drawn track (site maps), and the index of the point where the dive turned. */
     path?: MapPoint[];
     pathTurn?: number | null;
@@ -332,11 +343,12 @@
    */
   const zone = $derived.by(() => {
     if (editable) return null;
-    const single = legs.length > 0 || path.length > 1;
+    const single = legs.length > 0 || path.length > 1 || pieces.length > 0;
     const points: MapPoint[] = single
       ? [
           ...legs.flatMap((l) => map.nodes.filter((n) => n.id === l.from || n.id === l.to)),
           ...path,
+          ...pieces.flatMap((p) => p.points),
           ...pins,
         ]
       : [
@@ -1193,7 +1205,7 @@
     return line ? { kind: 'line' as const, shape: line } : null;
   });
 
-  const phases = $derived(legPhases(legs, turn));
+  const phases = $derived(legPhase ?? legPhases(legs, turn));
 
   /** How the dive used an edge: on the way in, out, or both, and one arrow per way and phase. */
   function travel(edge: MapEdge): {
@@ -1634,6 +1646,7 @@
       trace(`e:${edge.from}|${edge.to}`, [ends.a, ends.b], weight, true);
     }
     if (path.length > 1) trace('path', path, ROUTE_WEIGHT, false);
+    pieces.forEach((p, i) => trace(`p:${i}`, p.points, ROUTE_WEIGHT, false));
     tracks.forEach((t, i) => trace(`t:${i}`, t.path, 1, false));
     for (const line of map.lines)
       trace(`l:${line.id}`, line.points, LINE_WEIGHT[line.kind] ?? 1, true, line.closed);
@@ -1851,6 +1864,8 @@
       {/if}
     </g>
   {/if}
+
+  <RoutePieces {pieces} {turnAt} {k} />
 {/snippet}
 
 {#snippet icon(d: string)}

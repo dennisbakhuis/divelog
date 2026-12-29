@@ -273,6 +273,7 @@ export function isEmptyAnnotation(annotation: DiveMapAnnotation | null | undefin
   return (
     !annotation.route?.length &&
     !annotation.path?.length &&
+    !annotation.parts?.some((part) => part.points.length) &&
     !annotation.pins?.length &&
     !annotation.turn &&
     !(annotation.note ?? '').trim()

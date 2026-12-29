@@ -79,7 +79,8 @@ export function routeLine(metres: number, highlights: RouteHighlights): string {
   if (rounded > 0) parts.push(`${rounded} m swum`);
   if (highlights.turnedAt) parts.push(`turned at ${highlights.turnedAt}`);
   if (highlights.deepest) {
-    parts.push(`deepest ${formatDepth(highlights.deepest.depth)} at ${highlights.deepest.label}`);
+    const { depth, label } = highlights.deepest;
+    parts.push(`deepest ${formatDepth(depth)}${label ? ` at ${label}` : ''}`);
   }
   return parts.join(' · ');
 }

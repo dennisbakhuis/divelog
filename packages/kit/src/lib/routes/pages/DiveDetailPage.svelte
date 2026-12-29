@@ -29,20 +29,10 @@
   import Cartouche from '#lib/components/dive/Cartouche.svelte';
   import { glossaryEntry } from '#lib/components/dive/glossary.js';
   import Term from '#lib/components/dive/Term.svelte';
-  import {
-    defaultTitle,
-    fitAnnotation,
-    routeHighlights,
-    routeKeys,
-    routeLength,
-    normalizeSiteMap,
-  } from '#lib/core/dive/sitemap.js';
-  import {
-    buddyRawAddsNothing,
-    routeLine,
-    sameDepth,
-    typesRawAddsNothing,
-  } from '#lib/core/dive/dive-page.js';
+  import { defaultTitle, normalizeSiteMap, routeKeys } from '#lib/core/dive/sitemap.js';
+  import { overlaySentences } from '#lib/core/dive/overlay-text.js';
+  import { overlaySheet, overlayView } from '#lib/core/dive/overlay-view.js';
+  import { buddyRawAddsNothing, sameDepth, typesRawAddsNothing } from '#lib/core/dive/dive-page.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { followWithState, gotoWithState } from '#lib/components/dive/follow.js';
 
@@ -118,10 +108,16 @@
     );
   });
   /** Broken shapes are left out, as on the site page; the map's id and revision stay. */
-  const diveMap = $derived(dive.map ? { ...dive.map, ...normalizeSiteMap(dive.map) } : null);
-  const routeAnnotation = $derived(
-    dive.map_annotation && diveMap ? fitAnnotation(diveMap, dive.map_annotation) : null,
+  const diveMap = $derived.by(() => {
+    if (dive.map) return { ...dive.map, ...normalizeSiteMap(dive.map) };
+    return dive.map_annotation ? overlaySheet(dive.map_annotation, dive.site?.slug ?? '') : null;
+  });
+  const overlay = $derived(
+    dive.map_annotation && diveMap
+      ? overlayView(diveMap, dive.map_annotation, dive.overlay?.old_map ? null : dive.overlay?.was)
+      : null,
   );
+  const routeAnnotation = $derived(overlay?.shown ?? null);
   const drawnMap = $derived.by(() => {
     if (diveMap) return diveMap;
     const site = dive.site;
@@ -169,11 +165,7 @@
   const mapLine = $derived.by(() => {
     if (!diveMap) return '';
     if (!routeAnnotation) return 'No route marked';
-    const line = routeLine(
-      routeLength(diveMap, routeAnnotation),
-      routeHighlights(diveMap, routeAnnotation),
-    );
-    return line ? line.charAt(0).toUpperCase() + line.slice(1) : '';
+    return overlay ? overlaySentences(diveMap, overlay.placed).join(' ') : '';
   });
   const noRoute = $derived(!!diveMap && !routeAnnotation);
 
@@ -278,7 +270,12 @@
   <header class={['head', { 'has-bg': headerBg }]}>
     {#if headerBg?.kind === 'drawn' && drawnMap}
       <div class="head-bg drawn" aria-hidden="true">
-        <SiteMapThumb map={drawnMap} annotation={drawnAnnotation} />
+        <SiteMapThumb
+          map={drawnMap}
+          annotation={drawnAnnotation}
+          pieces={overlay?.pieces}
+          turnAt={overlay?.turnAt}
+        />
       </div>
     {:else if headerBg?.url}
       <div
@@ -387,7 +384,12 @@
           {#if drawnMap || locatorMap?.url || sitePhoto}
             <div class={['where-thumb', { drawn: !!drawnMap }]}>
               {#if drawnMap}
-                <SiteMapThumb map={drawnMap} annotation={drawnAnnotation} />
+                <SiteMapThumb
+                  map={drawnMap}
+                  annotation={drawnAnnotation}
+                  pieces={overlay?.pieces}
+                  turnAt={overlay?.turnAt}
+                />
               {:else if locatorMap?.url}
                 <img src={locatorMap.url} alt="Locator map of {site.name}" loading="lazy" />
               {:else if sitePhoto}
@@ -480,6 +482,11 @@
         </p>
       </div>
       {#if mapLine}<p class="map-summary dl-num">{mapLine}</p>{/if}
+      {#if dive.overlay?.old_map && dive.map}
+        <p class="map-note">
+          The map was drawn anew since. This is the one that the dive was drawn on.
+        </p>
+      {/if}
       <SiteMapView
         map={diveMap}
         title={routeAnnotation
@@ -487,6 +494,9 @@
           : `Map of ${dive.site?.name ?? 'the site'}`}
         route={routeAnnotation ? routeKeys(routeAnnotation) : null}
         legs={routeAnnotation?.route ?? []}
+        legPhase={overlay?.phases ?? null}
+        pieces={overlay?.pieces ?? []}
+        turnAt={overlay?.turnAt ?? null}
         path={routeAnnotation?.path ?? []}
         pathTurn={routeAnnotation?.turn_at ?? null}
         turn={routeAnnotation?.turn ?? null}
@@ -500,7 +510,7 @@
           variant="map"
         />
       {/if}
-      {#if routeAnnotation && (routeAnnotation.route.length || routeAnnotation.path.length)}
+      {#if routeAnnotation && (routeAnnotation.route.length || routeAnnotation.path.length || overlay?.pieces.length)}
         <p class="way-key">
           <span class="in">way in</span><span class="out">way out</span><span class="both">
             both ways

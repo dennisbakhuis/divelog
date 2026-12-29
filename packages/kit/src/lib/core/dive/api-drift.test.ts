@@ -9,6 +9,7 @@ import type {
   SiteMap,
   SiteMapOut,
 } from './sitemap.js';
+import type { OldMap, OverlayState, PlacedLeg } from './overlay.js';
 import type { BuddyNote, SignIn, SignPage, SignRequestsIn } from './types.js';
 
 type Schemas = components['schemas'];
@@ -19,6 +20,9 @@ describe('hand-written map types match the generated API schema', () => {
   it('reads what the API sends', () => {
     expectTypeOf<Schemas['SiteMapOut']>().toExtend<SiteMapOut>();
     expectTypeOf<Schemas['DiveMapAnnotation-Output']>().toExtend<DiveMapAnnotation>();
+    expectTypeOf<Schemas['OldMapOut']>().toExtend<OldMap>();
+    expectTypeOf<Schemas['PlacedOverlay']['state']>().toEqualTypeOf<OverlayState>();
+    expectTypeOf<Schemas['PlacedPart']['legs']>().toExtend<Omit<PlacedLeg, 'kind'>[]>();
     expectTypeOf<Schemas['MapNode-Output']>().toExtend<MapNode>();
     expectTypeOf<Schemas['MapEdge-Output']>().toExtend<MapEdge>();
     expectTypeOf<Schemas['MapArea-Output']>().toExtend<MapArea>();

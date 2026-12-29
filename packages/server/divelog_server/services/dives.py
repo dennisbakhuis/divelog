@@ -35,8 +35,9 @@ from divelog_server.schemas.dive import (
     TripOut,
     TripRef,
 )
-from divelog_server.schemas.sitemap import DiveMapAnnotation
+from divelog_server.schemas.sitemap import LOCATOR, DiveMapAnnotation
 from divelog_server.services import buddy_notes as notes_service
+from divelog_server.services import overlays
 from divelog_server.services import stats as stats_service
 from divelog_server.services.computer_import import free_profile_name
 from divelog_server.services.cylinders import sac_from_tanks, sac_rate, tank_volume_l
@@ -246,6 +247,7 @@ def map_ref(store: Store, site: SiteRecord, ref: str, owner: bool) -> MapRef | N
             collection="drawn",
             title=record.title or ("Stick map" if record.kind == "stickmap" else "Site map"),
             drawn=shown_map(store, record, owner),
+            needs_look=overlays.looks_per_map(store, record.site_id)[record.id] if owner else None,
         )
     if collection == "reference" and owner:
         entry = next((r for r in store.reference_maps if r.file == name), None)
@@ -592,11 +594,10 @@ def profile_out(
 
 
 def dive_map(store: Store, dive: DiveRecord, owner: bool) -> SiteMapOut | None:
-    """The map a dive is drawn on: the annotated one, else the site's default drawn map."""
-    if dive.map_annotation:
-        annotation = DiveMapAnnotation.model_validate(dive.map_annotation)
-        record = store.maps.get(annotation.map_id)
-        return shown_map(store, record, owner) if record else None
+    """The map a dive is drawn on: the one its overlay belongs on, else the site's default."""
+    standing = overlays.standing(store, dive)
+    if standing is not None:
+        return shown_map(store, standing.shown, owner) if standing.shown else None
     site = store.sites.get(dive.site) if dive.site else None
     if site is None:
         return None
@@ -681,9 +682,8 @@ def dive_out(
     setup = store.gear_setups.get(dive.gear_setup) if dive.gear_setup else None
     samples, meta = profile_out(store, dive)
     day_index, day_others = same_day(store, dive, owner)
-    annotation = (
-        DiveMapAnnotation.model_validate(dive.map_annotation) if dive.map_annotation else None
-    )
+    annotation = overlays.shown_annotation(store, dive, owner)
+    standing = overlays.standing(store, dive)
     stale, dropped = annotation_health(store, annotation)
     if dive.tanks:
         sac_l_min, sac_basis = sac_from_tanks(dive.tanks, dive.duration_min, dive.avg_depth_m)
@@ -762,6 +762,7 @@ def dive_out(
         annotation_stale=stale,
         annotation_dropped_legs=dropped,
         map=dive_map(store, dive, owner),
+        overlay=standing.help if standing else None,
         prev_number=prev_number,
         next_number=next_number,
         prev_site_name=neighbour_site_name(store, prev_number, owner),
@@ -809,6 +810,7 @@ def admin_list_item(store: Store, dive: DiveRecord) -> AdminDiveListItem:
         tags=dive.tags,
         attachments=len(visible_media(dive.media, owner=True)),
         visibility=dive.visibility,
+        needs_look=overlays.needs_look(store, dive),
     )
 
 
@@ -824,7 +826,7 @@ def annotation_health(store: Store, annotation: DiveMapAnnotation | None) -> tup
     tuple[bool, int]
         ``(annotation_stale, annotation_dropped_legs)``.
     """
-    if annotation is None:
+    if annotation is None or annotation.map_id == LOCATOR:
         return False, 0
     record = store.maps.get(annotation.map_id)
     if record is None:
@@ -858,9 +860,17 @@ class AnnotationError(ValueError):
 
 
 def clean_annotation(
-    store: Store, annotation: DiveMapAnnotation | None, site_id: str | None
+    store: Store,
+    annotation: DiveMapAnnotation | None,
+    site_id: str | None,
+    stored: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Follow renamed nodes, then drop route legs, turn and turn point the map does not have.
+    """The overlay to store for a dive at ``site_id``, checked against its map.
+
+    One that is the same as ``stored`` stays as it is, whatever its map did since: it follows
+    the map when it is shown. One with ``parts`` keeps those as sent, at the revision they were
+    drawn on. For an old one: follow renamed nodes, then drop route legs, turn and turn point
+    the map does not have.
 
     Legs stay in swim order and may repeat: an out-and-back swims a leg twice. The annotation
     moves to the map's revision only when every leg and the turn survived; otherwise it keeps
@@ -873,11 +883,17 @@ def clean_annotation(
     """
     if annotation is None:
         return None
+    if annotation.map_id == LOCATOR:
+        if annotation.locator is None:
+            raise AnnotationError("An overlay on the locator map needs its position")
+        return annotation.model_dump(by_alias=True, mode="json")
     record = store.maps.get(annotation.map_id)
     if record is None:
         raise AnnotationError("Map not found")
     if record.site_id != site_id:
         raise AnnotationError(f"Map {record.id} is not a map of the dive's site")
+    if stored is not None and _same_overlay(annotation, stored):
+        return stored
     current = renamed(record)
     node_ids = {n.id for n in record.nodes}
     edge_keys = {frozenset((e.from_, e.to)) for e in record.edges}
@@ -888,7 +904,7 @@ def clean_annotation(
     route = [leg for leg in legs if frozenset((leg.from_, leg.to)) in edge_keys]
     turn = current(annotation.turn) if annotation.turn is not None else None
     kept_turn = turn if turn in node_ids else None
-    intact = len(route) == len(legs) and kept_turn == turn
+    intact = len(route) == len(legs) and kept_turn == turn and annotation.parts is None
     cleaned = annotation.model_copy(
         update={
             "revision": record.revision if intact else min(annotation.revision, record.revision),
@@ -902,6 +918,13 @@ def clean_annotation(
         }
     )
     return cleaned.model_dump(by_alias=True, mode="json")
+
+
+def _same_overlay(annotation: DiveMapAnnotation, stored: dict[str, Any]) -> bool:
+    try:
+        return DiveMapAnnotation.model_validate(stored) == annotation
+    except ValueError:
+        return False
 
 
 def tank_out(tank: TankRecord) -> TankOut:
@@ -999,7 +1022,9 @@ def apply_dive_in(store: Store, dive: DiveRecord | None, data: DiveIn) -> DiveRe
         raise ValueError(f"Unknown site {data.site_id!r}")
     site = store.sites.get(data.site_id) if data.site_id else None
     payload["country"] = site.country if site else payload.get("country")
-    payload["map_annotation"] = clean_annotation(store, data.map_annotation, data.site_id)
+    payload["map_annotation"] = clean_annotation(
+        store, data.map_annotation, data.site_id, dive.map_annotation if dive else None
+    )
     payload["media"] = dive.media if dive else []
     payload["profiles"] = list(dive.profiles) if dive else []
     if data.profile is not None:
