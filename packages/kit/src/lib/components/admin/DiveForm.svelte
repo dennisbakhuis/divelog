@@ -1495,7 +1495,7 @@
               <!-- Unseen but in its place while "On the map" is open and shows the same button. -->
               <button
                 type="button"
-                class={['dl-btn dl-btn-ghost dl-btn-sm draw', { away: open.map }]}
+                class="dl-btn dl-btn-ghost dl-btn-sm draw"
                 onclick={() => routeEditor?.draw()}
               >
                 Draw on the map
@@ -2717,7 +2717,7 @@
     align-items: center;
     gap: var(--dl-space-2);
   }
-  .draw.away {
+  :global(form:has(details[open] #map)) .draw {
     visibility: hidden;
   }
   .save-bar {
