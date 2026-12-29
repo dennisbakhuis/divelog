@@ -101,3 +101,66 @@ def test_changed_maps_lists_new_and_edited_maps(tmp_path: Path) -> None:
     assert output.split() == ["fra-commons-only-1", "fra-commons-only-3"]
     code, output = run("maps", "changed", "--base", "nope", "--root", str(root))
     assert code == 1 and "unknown revision" in output
+
+
+def test_changed_lists_only_regular_files_with_map_ids(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build_commons(tmp_path / "commons")
+    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    identity = ["-c", "user.name=T", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "-C", str(root), *identity, "commit", "-qm", "Base"], check=True)
+    drawn = root / "maps" / "drawn"
+    (drawn / "fra-new-1.json").write_bytes(STICK.read_bytes())
+    for name in ("$(id).json", "a b.json", "-x.json", "fra-new-2\n.json"):
+        (drawn / name).write_bytes(STICK.read_bytes())
+    (drawn / "fra-link-1.json").symlink_to(STICK)
+
+    code, out = run("maps", "changed", "--base", "HEAD", "--root", str(root))
+
+    assert (code, out) == (0, "fra-new-1\n")
+    assert capsys.readouterr().err.count("skipped") == 5
+
+
+def test_render_reads_nothing_outside_the_checkout(tmp_path: Path) -> None:
+    root = tmp_path / "commons"
+    drawn = root / "maps" / "drawn"
+    drawn.mkdir(parents=True)
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"token": "hunter2"}')
+    (drawn / "fra-link-1.json").symlink_to(secret)
+    (tmp_path / "outside.json").write_bytes(STICK.read_bytes())
+    (root / "maps" / "elsewhere").symlink_to(tmp_path)
+    for spec in (
+        "fra-link-1",
+        str(drawn / "fra-link-1.json"),
+        str(root / "maps" / "elsewhere" / "outside.json"),
+        "../../../outside",
+    ):
+        code, out = run(
+            "maps", "render", spec, "--out", str(tmp_path / "a.png"), "--root", str(root)
+        )
+        assert code == 1 and "not a regular file" in out, (spec, out)
+        assert "hunter2" not in out
+    assert not (tmp_path / "a.png").exists()
+
+
+def test_render_errors_name_the_place_and_not_the_content(tmp_path: Path) -> None:
+    path = tmp_path / "broken.json"
+    write_json(path, {**read_json(STICK), "revision": "hunter2"})
+    code, out = run("maps", "render", str(path), "--out", str(tmp_path / "a.png"))
+    assert code == 1
+    assert "revision: " in out and "hunter2" not in out
+
+
+def test_render_takes_a_file_of_a_neighbouring_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn = tmp_path / "commons" / "maps" / "drawn"
+    drawn.mkdir(parents=True)
+    (drawn / "fra-new-1.json").write_bytes(STICK.read_bytes())
+    (tmp_path / "work").mkdir()
+    monkeypatch.chdir(tmp_path / "work")
+    code, out = run("maps", "render", "../commons/maps/drawn/fra-new-1.json", "--out", "a.png")
+    assert code == 0, out

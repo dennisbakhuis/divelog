@@ -8,16 +8,20 @@
   function src(a: Attachment, variant: string): string {
     return a.variants[variant] ?? a.url;
   }
+
+  function nameOf(a: Attachment, index: number): string {
+    return a.caption || a.original_name || `${index + 1} of ${items.length}`;
+  }
 </script>
 
 <div class={['gallery', { single: items.length === 1, scans: kind === 'scan' }]}>
-  {#each items as item (item.id)}
+  {#each items as item, index (item.id)}
     {#if item.mime.startsWith('image/')}
       <button
         type="button"
         class="thumb"
         onclick={() => (open = item)}
-        aria-label="Open {kind} {item.caption || item.original_name}"
+        aria-label="Open {kind} {nameOf(item, index)}"
       >
         <img
           src={src(item, kind === 'scan' ? 'w800' : 'thumb')}

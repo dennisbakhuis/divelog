@@ -14,6 +14,19 @@ unless a section says otherwise.
   S3 bucket too, after the new `index.json` is up. `--dry-run` lists them. It changes nothing
   when the log does not load cleanly or places no site, and needs `--remove-many` to remove more
   than half of the archives. A site whose id is not a plain name gets no archive.
+- A new commons installs the validator from this repository at the release tag of the server,
+  never by a package name alone. Its CI may only read, keeps no token and names each action by
+  commit. A commons made earlier needs the same change by hand.
+- The install lines in the README and in `docs/KIT.md` name this repository at a release tag.
+- The image is published by a job of its own that runs on `server-v*` tags only, and every
+  workflow action is named by commit.
+- `divelog maps changed` lists only regular files whose name is a map id, `maps render` reads
+  nothing outside the checkout and names the place of an error without the file's content.
+- The command line prints text of a commons with control characters as visible escapes.
+- The capture time and the file name of a photo are for the owner; visitors get `taken_at: null`
+  and an empty `original_name`, and `split` and `propose` leave both out of a commons. Files that
+  are not photos keep their name.
+
 - Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
   underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
   maps, also as `default_map`, the gas note and the site and area names as logged are the owner's

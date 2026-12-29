@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TextIO
 
 from divelog_server.core.config import get_settings
+from divelog_server.core.text import printable
 from divelog_server.store.commons_sync import PullError, resolve_commons
 from divelog_server.store.proposals import (
     AdoptError,
@@ -81,15 +82,15 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
     try:
         result = run_propose(options, dry_run=args.dry_run)
     except ProposeError as exc:
-        print(exc, file=out)
+        print(printable(exc), file=out)
         return 1
     for line in render_plan(result.plan):
-        print(line, file=out)
+        print(printable(line), file=out)
     if args.dry_run:
         print("dry run: nothing written", file=out)
         return 0
     for warning in result.warnings:
-        print(warning, file=out)
+        print(printable(warning), file=out)
     if result.problems:
         print(
             f"the proposal does not validate; branch {options.branch_name} is checked out "
@@ -97,7 +98,7 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
             file=out,
         )
         for problem in result.problems:
-            print(problem, file=out)
+            print(printable(problem), file=out)
         return 1
     back = f", back on {result.returned_to}" if result.returned_to else ""
     print(f"committed {result.head} on {options.branch_name}{back}", file=out)
@@ -115,7 +116,7 @@ def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
     try:
         commons = resolve_commons(log_root, args.commons)
     except PullError as exc:
-        print(exc, file=out)
+        print(printable(exc), file=out)
         return 1
     store = load_merged(log_root, commons)
     site_ids = adoptable(store, log_name(log_root)) if args.all else [args.site_id]
@@ -127,7 +128,7 @@ def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
         try:
             result = adopt_site(store, site_id, keep_maps=args.keep_maps)
         except AdoptError as exc:
-            print(exc, file=out)
+            print(printable(exc), file=out)
             code = 1
             continue
         if not result.already and is_git_repo(log_root):
@@ -139,5 +140,5 @@ def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
             result.problems.append(f"origin is {store.site_origin.get(site_id)} after adopting")
             code = 1
         for line in render_adopt(result):
-            print(line, file=out)
+            print(printable(line), file=out)
     return code

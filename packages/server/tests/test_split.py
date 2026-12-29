@@ -1,5 +1,7 @@
+import re
 import subprocess
 from datetime import date
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -318,7 +320,15 @@ def test_commons_manifest_and_fixed_files(result: SplitResult, to: Path) -> None
     )
     assert yaml.safe_load((to / "redirects.yaml").read_text()) == {}
     workflow = (to / ".github" / "workflows" / "validate.yml").read_text()
-    assert "uvx --from divelog-server divelog validate --kind sites ." in workflow
+    source = f"git+https://github.com/dennisbakhuis/divelog@v{version('divelog-server')}"
+    source += "#subdirectory=packages/server"
+    assert f'DIVELOG: "{source}"' in workflow
+    assert 'uvx --from "$DIVELOG" divelog validate --kind sites .' in workflow
+    assert f'uvx --from "{source}" divelog validate' in (to / "README.md").read_text()
+    assert yaml.safe_load(workflow)["permissions"] == {"contents": "read"}
+    assert "persist-credentials: false" in workflow
+    actions = re.findall(r"uses: (\S+)", workflow)
+    assert actions and all(re.search(r"@[0-9a-f]{40}$", a) for a in actions)
 
 
 def test_commons_is_one_git_commit(result: SplitResult, to: Path) -> None:
@@ -461,3 +471,18 @@ def test_plan_counts_before_writing(log: Path, to: Path) -> None:
     assert plan.dives_resolved == {1, 2, 3, 4}
     assert plan.annotations_resolved == {1, 2, 4}
     assert not to.exists()
+
+
+def test_a_shared_photo_keeps_its_time_and_file_name_at_home(log: Path, to: Path) -> None:
+    site_path = log / "sites" / "nld-zeelandbrug.md"
+    site_meta, site_body = read_markdown(site_path)
+    for media in site_meta["media"]:
+        media["taken_at"] = "2026-10-24T10:15:30"
+        media["original_name"] = "IMG_20261024_101530.jpg"
+    write_markdown(site_path, site_meta, site_body)
+
+    assert run_split(options(log, to)).problems == []
+
+    shared = (to / "sites" / "nld-zeelandbrug.md").read_text()
+    assert "zb-cc" in shared
+    assert "taken_at" not in shared and "20261024" not in shared and "10:15" not in shared

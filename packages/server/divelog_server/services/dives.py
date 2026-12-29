@@ -63,7 +63,12 @@ NEARBY_LIMIT = 6
 # ── media ──────────────────────────────────────────────────────────────────
 
 
-def attachment_out(media: MediaRef) -> AttachmentOut:
+def attachment_out(media: MediaRef, *, owner: bool = True) -> AttachmentOut:
+    """An attachment as the API gives it; capture time and photo file name only to the ``owner``.
+
+    A photo can be of another day than the public dives, so its time would tell a visitor
+    more than the log does. Cameras and phones put that time in the file name too.
+    """
     return AttachmentOut(
         id=media.id,
         kind=media.kind,
@@ -75,8 +80,8 @@ def attachment_out(media: MediaRef) -> AttachmentOut:
         credit=media.credit,
         sort=media.sort,
         public=media.public,
-        taken_at=media.taken_at,
-        original_name=media.original_name,
+        taken_at=media.taken_at if owner else None,
+        original_name=media.original_name if owner or not media.mime.startswith("image/") else "",
         url=media_url(media.key),
         variants={name: media_url(variant_key(media.key, name)) for name in media.variants},
         licence=media.licence,
@@ -431,7 +436,7 @@ def site_out(store: Store, site: SiteRecord, owner: bool) -> SiteOut:
         last_dive=max((d.date for d in dives), default=None),
         maps=site_maps(store, site, owner),
         default_map=default_map,
-        attachments=[attachment_out(m) for m in visible_media(site.media, owner)],
+        attachments=[attachment_out(m, owner=owner) for m in visible_media(site.media, owner)],
         prices=site.prices,
         sources=site.sources,
         verified=site.verified,
@@ -748,7 +753,7 @@ def dive_out(
         notes_nl=dive.notes_nl,
         visibility=dive.visibility,
         buddies=dive_buddies(store, dive, owner),
-        attachments=[attachment_out(m) for m in visible_media(dive.media, owner)],
+        attachments=[attachment_out(m, owner=owner) for m in visible_media(dive.media, owner)],
         cover_attachment_id=dive.cover,
         computer=dive.computer,
         profile=samples,

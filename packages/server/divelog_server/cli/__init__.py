@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from divelog_server.cli import commons as commons_cli
 from divelog_server.cli import sites_propose
 from divelog_server.core.config import get_settings
+from divelog_server.core.text import printable
 from divelog_server.store.commons_sync import PullError, resolve_commons
 from divelog_server.store.manifest import (
     Manifest,
@@ -151,7 +152,7 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
 def print_problems(problems: list[Problem], out: TextIO, strict: bool = False) -> int:
     """Print each problem as ``path: message``; 1 when there are errors (or, strict, any)."""
     for problem in problems:
-        print(problem, file=out)
+        print(printable(problem), file=out)
     failing = problems if strict else errors(problems)
     return 1 if failing else 0
 
@@ -174,7 +175,7 @@ def cmd_validate(
     try:
         manifest = read_manifest(root)
     except ValueError as exc:
-        print(f"divelog.yaml: {exc}", file=out)
+        print(printable(f"divelog.yaml: {exc}"), file=out)
         return 1
     kind = kind or (manifest.kind if manifest else "log")
     if kind == "sites":
@@ -183,7 +184,7 @@ def cmd_validate(
         try:
             commons_root = resolve_commons(root, commons, required=False)
         except PullError as exc:
-            print(exc, file=out)
+            print(printable(exc), file=out)
             return 1
         problems = validate_log(root, commons_root)
     code = print_problems(problems, out, strict)
@@ -263,7 +264,7 @@ def cmd_status(log_root: Path, out: TextIO, commons: Path | None = None) -> int:
     try:
         commons_root = resolve_commons(log_root, commons, required=False)
     except PullError as exc:
-        print(exc, file=out)
+        print(printable(exc), file=out)
         return 1
     store = Store(log_root, commons=CommonsSource(commons_root) if commons_root else None)
     store.load()
@@ -282,7 +283,7 @@ def cmd_status(log_root: Path, out: TextIO, commons: Path | None = None) -> int:
                 stale += 1
                 flag = "stale"
         revision = store.sites[site_id].revision
-        print(f"{site_id:<36} {origin:<8} {revision:>4}  {pinned:<9} {flag}", file=out)
+        print(f"{printable(site_id):<36} {origin:<8} {revision:>4}  {pinned:<9} {flag}", file=out)
     counts = ", ".join(f"{origins[o]} {o}" for o in ("log", "commons", "fork"))
     print(f"{len(store.sites)} sites: {counts}; {stale} stale", file=out)
     return 0
