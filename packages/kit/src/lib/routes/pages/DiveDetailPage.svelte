@@ -26,6 +26,7 @@
   import MapSheet from '#lib/components/dive/MapSheet.svelte';
   import { overlayShapes } from '#lib/core/map/sheet.js';
   import SiteAttribution from '#lib/components/dive/SiteAttribution.svelte';
+  import { markText } from '#lib/core/dive/marks.js';
   import { mapCredit, mapFromCommons } from '#lib/core/dive/sharing.js';
   import DetailTop from '#lib/components/dive/DetailTop.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
@@ -542,7 +543,7 @@
       {#if routeAnnotation?.note}<p class="map-note">{routeAnnotation.note}</p>{/if}
       {#if routeAnnotation?.pins.length}
         <ol class="pin-list">
-          {#each routeAnnotation.pins as pin (pin.id)}<li>{pin.note || '—'}</li>{/each}
+          {#each routeAnnotation.pins as pin (pin.id)}<li>{markText(pin) || '—'}</li>{/each}
         </ol>
       {/if}
       <MapList map={diveMap} dive={overlay?.placed ?? null} />

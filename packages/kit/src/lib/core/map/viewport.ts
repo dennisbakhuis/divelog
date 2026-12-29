@@ -130,14 +130,14 @@ type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
 /**
  * The view that frames `target` inside `frame` (both in the same units), centred and as large as
- * fits, but never smaller than the identity and never past `maxZoom`.
+ * fits, but never smaller than `minZoom` (the identity) and never past `maxZoom`.
  */
-export function fitView(frame: Box, target: Box, maxZoom = MAX_ZOOM): View {
+export function fitView(frame: Box, target: Box, maxZoom = MAX_ZOOM, minZoom = 1): View {
   const tw = Math.max(target.maxX - target.minX, 1e-9);
   const th = Math.max(target.maxY - target.minY, 1e-9);
   const fw = frame.maxX - frame.minX;
   const fh = frame.maxY - frame.minY;
-  const s = Math.min(maxZoom, Math.max(1, Math.min(fw / tw, fh / th)));
+  const s = Math.min(maxZoom, Math.max(minZoom, Math.min(fw / tw, fh / th)));
   const cx = (target.minX + target.maxX) / 2;
   const cy = (target.minY + target.maxY) / 2;
   const fx = (frame.minX + frame.maxX) / 2;

@@ -262,6 +262,25 @@ describe('OverlayEditor on a site map', () => {
     ed.destroy();
   });
 
+  it('stops saying that points are left out when the first map is chosen again', () => {
+    const cave = { ...CAVE, id: 'cave', title: 'Cave' };
+    const far = {
+      ...drawn({ a: [0, 0], z: [0, -900] }, ['a-z'], 'stickmap'),
+      id: 'far',
+      title: 'Far',
+    };
+    const ed = editor([cave, far]);
+    ed.press('Cave');
+    ed.at(300, 0, node('d'));
+    ed.press('More');
+    ed.press('Far');
+    expect(ed.dialog().textContent).toContain('left out');
+    ed.press('More');
+    ed.press('Cave');
+    expect(ed.dialog().textContent).not.toContain('left out');
+    ed.destroy();
+  });
+
   it('lets go of the selection with a tap on nothing and adds nothing', () => {
     const ed = editor([lake]);
     ed.press('Mark');
@@ -377,6 +396,32 @@ describe('OverlayEditor saving', () => {
     again.press('Discard');
     expect(again.button('Save').disabled).toBe(true);
     again.destroy();
+  });
+
+  it('says Saved after a cleared drawing was saved', async () => {
+    const stored = {
+      map_id: 'lake',
+      revision: 3,
+      route: [],
+      turn: null,
+      pins: [{ id: 'p1', x: 1, y: 1, note: '' }],
+      path: [],
+      turn_at: null,
+      note: '',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_: string, init?: RequestInit) =>
+        answer(200, { map_annotation: init?.method === 'PUT' ? null : stored }),
+      ),
+    );
+    const ed = editor([lake], { saves: true, number: 7, value: stored });
+    ed.at(1, 1, { on: 'pin', id: 'p1' });
+    key('Delete');
+    ed.press('Save');
+    await settle();
+    expect(ed.dialog().querySelector('.bar [role="status"]')!.textContent).toBe('Saved');
+    ed.destroy();
   });
 
   it('does not call a change still open in the dive form a change from elsewhere', () => {

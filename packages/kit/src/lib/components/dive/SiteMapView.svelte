@@ -314,7 +314,7 @@
     if (untrack(() => held?.width === clientWidth)) return;
     untrack(() => {
       hold();
-      user = opening ? fitView(box, opening) : IDENTITY;
+      user = opening ? fitView(box, opening, undefined, leastZoom) : IDENTITY;
     });
   });
   // The frame got lower: what is selected stays in sight. With the height back, so is the view.
@@ -341,8 +341,6 @@
     });
   });
   const width = $derived(box.maxX - box.minX);
-  /** An editor starts small and may need room: it zooms out until some 2 km are in view. */
-  const leastZoom = $derived(steady ? Math.min(MIN_ZOOM, width / 2000) : MIN_ZOOM);
   const height = $derived(box.maxY - box.minY);
   /**
    * Where the dive happened, in map units: the route and track of one dive, or else the drawn
@@ -380,10 +378,29 @@
     const half = (size: number) => Math.max(least, size) / 2 + least * 0.3;
     const w = half(found.maxX - found.minX);
     const h = half(found.maxY - found.minY);
-    return { minX: cx - w, minY: cy - h, maxX: cx + w, maxY: cy + h };
+    return {
+      minX: cx - w,
+      minY: cy - h,
+      maxX: cx + w,
+      maxY: cy + h,
+      dive: single || pins.length ? found : null,
+    };
   });
   // The opening view, framing the dive zone; reset returns here.
-  const home = $derived(zone ? fitView(box, zone, 8) : IDENTITY);
+  const home = $derived.by(() => {
+    if (!zone) return IDENTITY;
+    const near = fitView(box, zone, 8);
+    // A dive that goes past the drawing is shown whole, smaller than the drawing alone would be.
+    const seen = (x: number, y: number) => {
+      const at = { x: near.a * x + near.e, y: near.d * y + near.f };
+      return at.x >= box.minX && at.x <= box.maxX && at.y >= box.minY && at.y <= box.maxY;
+    };
+    const { dive } = zone;
+    const whole = !dive || (seen(dive.minX, dive.minY) && seen(dive.maxX, dive.maxY));
+    return whole ? near : fitView(box, zone, 8, 0);
+  });
+  /** An editor starts small and may need room: it zooms out until some 2 km are in view. */
+  const leastZoom = $derived(Math.min(MIN_ZOOM, steady ? width / 2000 : home.a));
   let shownHeight = 0;
   const view = $derived(multiply(user, home));
   function setView(next: View) {

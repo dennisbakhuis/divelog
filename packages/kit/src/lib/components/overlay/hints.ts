@@ -8,8 +8,8 @@ export type HintState =
   | { at: 'choose-map' }
   | { at: 'locator' }
   | { at: 'route-none'; cave: boolean }
-  | { at: 'route-first'; metres: number; deepest: number | null }
-  | { at: 'route-on'; cave: boolean; metres: number }
+  | { at: 'route-first'; metres: number; deepest: number | null; turned: boolean }
+  | { at: 'route-on'; cave: boolean; metres: number; turned: boolean }
   | { at: 'route-missed' }
   | { at: 'route-free' }
   | { at: 'route-followed'; what: string }
@@ -57,11 +57,15 @@ export function hintFor(state: HintState, touch: boolean): Hint {
         : { text: `${Tap} along the way you swam, or hold and draw.` };
     case 'route-first': {
       const deep = state.deepest === null ? '' : `, deepest ${formatDepth(state.deepest)}`;
-      return { text: `${metresOf(state.metres)} in${deep}. ${Tap} on, or say where you turned.` };
+      return state.turned
+        ? { text: `${metresOf(state.metres)} in${deep}, and back. ${Tap} on if you swam on.` }
+        : { text: `${metresOf(state.metres)} in${deep}. ${Tap} on, or say where you turned.` };
     }
     case 'route-on':
       return state.cave
-        ? { text: `${metresOf(state.metres)}. ${Tap} on, or say where you turned.` }
+        ? {
+            text: `${metresOf(state.metres)}. ${Tap} on${state.turned ? '' : ', or say where you turned'}.`,
+          }
         : {
             text: `${metresOf(state.metres)}. ${Tap} on. ${Tap} the start to close the round.`,
           };

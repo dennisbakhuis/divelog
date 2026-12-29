@@ -209,6 +209,8 @@
   let signedOut = $state(false);
   let offline = $state(false);
   let saving = $state(false);
+  /** An empty drawing was stored just now: that is saved too. */
+  let emptied = $state(false);
   let lookAt = $state('');
   let anew = $state(false);
   let ghost = $state.raw<MapPoint[][]>([]);
@@ -219,7 +221,7 @@
   function start() {
     restored = conflict = notice = null;
     failure = lookAt = '';
-    signedOut = offline = anew = false;
+    signedOut = offline = anew = emptied = false;
     ghost = [];
     drawnOn = {};
     panelOf = null;
@@ -348,6 +350,7 @@
     saving = false;
     if (out.type === 'saved') {
       base = out.overlay;
+      emptied = !out.overlay;
       conflict = restored = null;
       desk.kept(out.overlay, sent, out.map, out.mapFailed);
       keep();
@@ -386,6 +389,7 @@
     panelOf = null;
     dives = null;
     if (target.id === desk.map?.id) return;
+    notice = null;
     const from = desk.draw ? { map: desk.shownMap!, overlay: desk.draw.overlay } : null;
     if (from) drawnOn[from.map.id] = desk.draw!;
     const before = drawnOn[target.id];
@@ -620,7 +624,7 @@
     if (offline) return `No connection, kept on this ${kept}`;
     if (!saves) return 'Goes with the dive when you save it';
     if (dirty) return 'Not saved yet';
-    return desk.stored ? 'Saved' : 'Nothing drawn yet';
+    return desk.stored || emptied ? 'Saved' : 'Nothing drawn yet';
   });
 
   const clock = (at: number) =>

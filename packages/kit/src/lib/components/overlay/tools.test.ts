@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SiteMapOut } from '#lib/core/dive/sitemap.js';
-import { CAVE, LAKE, drag, node, stroke, tap, tapNode } from './__fixtures__/overlay.js';
+import { CAVE, LAKE, drag, drawn, node, stroke, tap, tapNode } from './__fixtures__/overlay.js';
 import { hintFor } from './hints.js';
 import { OverlayState } from './state.svelte.js';
 import { mark } from './tools/mark.js';
@@ -38,6 +38,7 @@ describe('Route on a cave map', () => {
     expect(words()).toBe('200 m in, deepest 10 m. Tap on, or say where you turned.');
     turnedHere(desk);
     expect(desk.overlay.turned).toEqual({ part: desk.parts[0].id, point: 2 });
+    expect(words()).toBe('200 m in, deepest 10 m, and back. Tap on if you swam on.');
   });
 
   it('starts where was tapped after Start here', () => {
@@ -249,5 +250,37 @@ describe('OverlayState', () => {
     expect(desk.result).toBeNull();
     desk.undo();
     expect(desk.result).toBe(stored);
+  });
+});
+
+describe('Another passage of a loop', () => {
+  const LOOP = drawn(
+    { a: [0, 0], u: [30, -20], b: [60, 0], l1: [15, 25], l2: [45, 25], c: [100, 0] },
+    ['a-u', 'u-b', 'a-l1', 'l1-l2', 'l2-b', 'b-c'],
+  );
+
+  it.each([0, 1, 2])('leads the route over it without a detour, pulled at leg %i', (leg) => {
+    on(LOOP);
+    for (const id of ['l1', 'l2', 'b', 'c']) route.act(tapNode(LOOP, id), desk);
+    expect(path()).toEqual(['a', 'l1', 'l2', 'b', 'c']);
+    desk.use('select');
+    const part = `part:${desk.parts[0].id}`;
+    select.act(tap(30, 25, { on: 'extra', id: part, at: leg + 0.5 }), desk);
+    const mid = { on: 'mid', of: 'extra', id: part, index: leg } as const;
+    select.act(drag('start', mid, 30, 25), desk);
+    select.act(drag('end', mid, 30, -20, 0, -45), desk);
+    expect(path()).toEqual(['a', 'u', 'b', 'c']);
+  });
+
+  it('goes into a dead end and back when it is pulled there', () => {
+    on(CAVE);
+    route.act(tapNode(CAVE, 'd'), desk);
+    desk.use('select');
+    const part = `part:${desk.parts[0].id}`;
+    select.act(tap(150, 0, { on: 'extra', id: part, at: 1.5 }), desk);
+    const mid = { on: 'mid', of: 'extra', id: part, index: 1 } as const;
+    select.act(drag('start', mid, 150, 0), desk);
+    select.act(drag('end', mid, 100, 100, -50, 100), desk);
+    expect(path()).toEqual(['a', 'b', 'e', 'b', 'c', 'd']);
   });
 });

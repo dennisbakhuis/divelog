@@ -88,6 +88,12 @@ export function knownMark(kind: string | null | undefined): MarkKind {
   return BY_KIND.get(kind ?? '')?.kind ?? 'note';
 }
 
+/** What a mark says to a reader: what it is, and its text; a plain note is its text alone. */
+export function markText(pin: { kind?: string | null; note: string }): string {
+  const kind = knownMark(pin.kind);
+  return [kind === 'note' ? '' : markLabel(kind), pin.note.trim()].filter(Boolean).join(': ');
+}
+
 export function markLabel(kind: string | null | undefined): string {
   return BY_KIND.get(knownMark(kind))!.label;
 }

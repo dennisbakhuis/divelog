@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { knownMark, MARK_GROUPS, MARK_KINDS, markLabel } from './marks.js';
+import { knownMark, MARK_GROUPS, MARK_KINDS, markLabel, markText } from './marks.js';
 import {
   findChoices,
   guessKind,
@@ -61,6 +61,11 @@ describe('kinds of objects', () => {
     expect(knownMark('teleport')).toBe('note');
     expect(knownMark(null)).toBe('note');
     expect(markLabel('scooter_left')).toBe('Scooter left');
+    expect(markText({ kind: 'scooter_left', note: '' })).toBe('Scooter left');
+    expect(markText({ kind: 'scooter_left', note: 'on the rope' })).toBe(
+      'Scooter left: on the rope',
+    );
+    expect(markText({ note: 'a pike' })).toBe('a pike');
   });
 });
 

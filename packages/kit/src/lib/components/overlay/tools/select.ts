@@ -24,6 +24,7 @@ import {
   updatePin,
   type DiveMapAnnotation,
   type MapPoint,
+  type SiteMapOut,
 } from '#lib/core/dive/sitemap.js';
 import type { Act, Extra, Hit } from '#lib/core/map/act.js';
 import { chosenHandles, kindAt, legsOnLine, ringOf } from '../handles.js';
@@ -278,6 +279,59 @@ function moved(
   return movePoint(map, base, part.id, index, spot);
 }
 
+const samePlace = (a: OverlayPoint, b: OverlayPoint) => distance(a, b) < 0.01;
+
+/** How many points further a pulled route looks for the place to leave for the other passage. */
+const SEEK = 12;
+
+/**
+ * The way between two points of a part led past a spot. Where that way would come back over the
+ * route, the route is left or met earlier: another passage, no detour. Where the diver turned
+ * round nothing is cut off, and a spot in a dead end is there and back.
+ */
+function otherWay(
+  map: SiteMapOut,
+  base: DiveMapAnnotation,
+  part: OverlayPart,
+  from: number,
+  to: number,
+  spot: OverlayPoint,
+): DiveMapAnnotation {
+  const old = part.points;
+  const turned = base.turned?.part === part.id ? base.turned.point : -1;
+  const back = (points: OverlayPoint[], at: number) =>
+    at > 0 && at < points.length - 1 && samePlace(points[at - 1], points[at + 1]);
+  const free = (at: number) => at > 0 && at < old.length - 1 && at !== turned && !back(old, at);
+  const led = (from: number, to: number) => {
+    for (;;) {
+      const next = replaceBetween(map, base, part.id, from, to, [spot]);
+      const points = next.parts?.find((p) => p.id === part.id)?.points ?? [];
+      const met = to + points.length - old.length;
+      if (free(to) && back(points, met)) to++;
+      else if (free(from) && back(points, from)) from--;
+      else {
+        const spur = points.some(
+          (p, i) => i > from && i < met && samePlace(p, spot) && back(points, i),
+        );
+        return { next, spur };
+      }
+    }
+  };
+  if (part.closed) return replaceBetween(map, base, part.id, from, to, [spot]);
+  const first = led(from, to);
+  const deadEnd = map.edges.filter((e) => e.from === spot.node || e.to === spot.node).length < 2;
+  if (!first.spur || (spot.node && deadEnd)) return first.next;
+  for (let n = 1, at = from; n <= SEEK && free(at); n++) {
+    const found = led(--at, to);
+    if (!found.spur) return found.next;
+  }
+  for (let n = 1, at = to; n <= SEEK && free(at); n++) {
+    const found = led(from, ++at);
+    if (!found.spur) return found.next;
+  }
+  return first.next;
+}
+
 /** A leg pulled at its middle: a bend, or in a cave another passage. */
 function pulled(
   state: OverlayState,
@@ -290,7 +344,7 @@ function pulled(
     const handles = handlesFor(state, part);
     const from = handles.findLast((h) => h <= leg) ?? 0;
     const to = handles.find((h) => h > leg) ?? (part.closed ? part.points.length : leg + 1);
-    return replaceBetween(state.shownMap!, base, part.id, from, to, [spot]);
+    return otherWay(state.shownMap!, base, part, from, to, spot);
   }
   return addPoint(base, part.id, leg, spot);
 }

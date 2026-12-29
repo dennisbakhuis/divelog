@@ -467,6 +467,56 @@ describe('SiteMapView labels and opening view', () => {
     unmount(app);
   });
 
+  /** Where a place of the map is in the frame, both in the units of the viewBox. */
+  function inside(target: HTMLElement, x: number, y: number): boolean {
+    const [left, top, width, height] = target
+      .querySelector('svg.sitemap')!
+      .getAttribute('viewBox')!
+      .split(' ')
+      .map(Number);
+    const [a, , , d, e, f] = target
+      .querySelector('g.view')!
+      .getAttribute('transform')!
+      .match(/-?[\d.]+(e-?\d+)?/g)!
+      .map(Number);
+    const at = { x: a * x + e, y: d * y + f };
+    return at.x >= left && at.x <= left + width && at.y >= top && at.y <= top + height;
+  }
+
+  it('shows a dive whole that goes past the drawing, on its page and in the editor', () => {
+    const small: SiteMap = { ...lake, nodes: [named('a', 0, 0, 'Bus')], lines: [] };
+    const pins = [
+      { id: 'p1', x: 0, y: 0, note: 'in' },
+      { id: 'p2', x: 300, y: 150, note: 'far' },
+    ];
+    const page = document.createElement('div');
+    const shown = mount(SiteMapView, { target: page, props: { map: small, pins } });
+    flushSync();
+    expect(inside(page, 0, 0)).toBe(true);
+    expect(inside(page, 300, 150)).toBe(true);
+    unmount(shown);
+
+    const size = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const desk = document.createElement('div');
+    const editor = mount(SiteMapView, {
+      target: desk,
+      props: {
+        map: small,
+        pins,
+        editable: true,
+        steady: true,
+        opening: { minX: -20, minY: -20, maxX: 320, maxY: 170 },
+      },
+    });
+    flushSync();
+    expect(inside(desk, 0, 0)).toBe(true);
+    expect(inside(desk, 300, 150)).toBe(true);
+    unmount(editor);
+    size.mockRestore();
+    high.mockRestore();
+  });
+
   it('shows the whole drawing in the editor', () => {
     const target = document.createElement('div');
     const app = mount(SiteMapView, { target, props: { map: lake, editable: true } });
