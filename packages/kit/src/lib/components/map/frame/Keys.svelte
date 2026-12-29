@@ -36,7 +36,6 @@
   const overlayLetters: Row[] = [
     ['V R N', 'Select, Route, Mark'],
     ['F, P, T', 'Free line, New part, Turned here'],
-    ['M', 'Ruler'],
   ];
   const own = $derived(overlay ? overlayLetters : mapLetters);
 </script>
