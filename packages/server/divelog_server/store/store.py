@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from divelog_server.services.storage import REPO_PREFIX, media_base
+from divelog_server.services.storage import REPO_PREFIX, media_keys
 from divelog_server.store.files import read_json, remove, write_json, write_markdown
 from divelog_server.store.git import GitRepo
 from divelog_server.store.loader import Loader
@@ -367,11 +367,11 @@ class Store(LogRepo):
         that is shown has it, unless any record keeps it private.
         """
         self.media_owner[media.id] = owner
-        base = media_base(media.key)
-        if not media.public:
-            self.media_hidden.add(base)
-        listed = self.media_public.get(base, False) or shown
-        self.media_public[base] = listed and base not in self.media_hidden
+        for key in media_keys(media.key):
+            if not media.public:
+                self.media_hidden.add(key)
+            listed = self.media_public.get(key, False) or shown
+            self.media_public[key] = listed and key not in self.media_hidden
 
     def _log_media(self, site: SiteRecord) -> list[MediaRef]:
         """The files of a site that the log itself attached: not those of its commons record."""
@@ -382,7 +382,7 @@ class Store(LogRepo):
         return [m for m in site.media if m.id not in theirs]
 
     def _manifest_hidden(self) -> set[str]:
-        """The media bases of the log's own files that ``media/manifest.json`` marks private."""
+        """The keys of the log's own files that ``media/manifest.json`` marks private."""
         try:
             manifest = MediaManifest(read_json(self.root / MEDIA_MANIFEST))
         except FileNotFoundError:
@@ -391,9 +391,10 @@ class Store(LogRepo):
             logger.warning("store: %s could not be read: %s", MEDIA_MANIFEST, exc)
             return set()
         return {
-            media_base(REPO_PREFIX + path)
+            key
             for path, entry in manifest.entries.items()
             if entry.get("public") is False
+            for key in media_keys(REPO_PREFIX + path)
         }
 
     def repo_file_public(self, relative: str) -> bool:
@@ -401,10 +402,10 @@ class Store(LogRepo):
 
         A sketch is public; a file under ``media`` is when a record that visitors see has it.
         """
-        base = media_base(REPO_PREFIX + relative)
+        key = REPO_PREFIX + relative
         if relative.startswith("media/"):
-            return self.media_public.get(base, False)
-        return base not in self.media_hidden
+            return self.media_public.get(key, False)
+        return key not in self.media_hidden
 
     def next_dive_number(self) -> int:
         """One past the highest dive number."""
