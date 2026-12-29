@@ -6,6 +6,7 @@ old one. The owner can also take a buddy's link to pass it on themselves. The li
 dive as visitors see it (a private one too) and signs once; the owner gets a mail when it does.
 """
 
+import hmac
 import logging
 import secrets
 from dataclasses import dataclass, field
@@ -13,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from divelog_server.core.config import get_settings
-from divelog_server.schemas.dive import DiveOut
+from divelog_server.schemas.dive import AttachmentOut, DiveOut
 from divelog_server.schemas.signing import (
     Signer,
     SignIn,
@@ -321,7 +322,11 @@ class _Link:
 
 
 def _resolve(store: Store, state: AuthState, token: str) -> _Link:
-    invite = state.sign_invites.get(hash_token(token))
+    return _fitting(store, state.sign_invites.get(hash_token(token)))
+
+
+def _fitting(store: Store, invite: SignInvite | None) -> _Link:
+    """The invite with its dive and buddy while its link works; else :class:`SignLinkGone`."""
     if invite is None or invite.expires_at <= _now():
         raise SignLinkGone("This sign link has expired")
     dive = store.dives.get(invite.dive)
@@ -331,6 +336,36 @@ def _resolve(store: Store, state: AuthState, token: str) -> _Link:
     if invite.person not in dive.people:
         raise SignLinkGone("This sign link has expired")
     return _Link(invite=invite, dive=dive, person=person)
+
+
+def photo_pass(token_hash: str) -> str:
+    """The key in the photo addresses of a sign page.
+
+    It is derived from the stored hash of the link's token, so it stops with the link, and it
+    opens photos only: neither the link nor the right to sign follows from it.
+    """
+    return hash_token(f"photos:{token_hash}")
+
+
+def dive_of_photo_pass(store: Store, state: AuthState, given: str) -> DiveRecord | None:
+    """The dive whose photos ``given`` opens, or None once its sign link stopped working."""
+    for token_hash, invite in list(state.sign_invites.items()):
+        if hmac.compare_digest(photo_pass(token_hash).encode(), given.encode()):
+            try:
+                return _fitting(store, invite).dive
+            except SignLinkGone:
+                return None
+    return None
+
+
+def _with_pass(attachment: AttachmentOut, key: str) -> AttachmentOut:
+    """The attachment with addresses that open for the holder of the sign link."""
+    return attachment.model_copy(
+        update={
+            "url": f"{attachment.url}?view={key}",
+            "variants": {n: f"{url}?view={key}" for n, url in attachment.variants.items()},
+        }
+    )
 
 
 def page_dive(store: Store, dive: DiveRecord) -> DiveOut:
@@ -350,12 +385,16 @@ def sign_page(store: Store, state: AuthState, token: str) -> SignPageOut:
     link = _resolve(store, state, token)
     note = notes_service.note_of(link.dive, link.person.id)
     used = link.invite.used_at is not None or note is not None
+    dive = page_dive(store, link.dive)
+    if link.dive.visibility != "public":
+        key = photo_pass(hash_token(token))
+        dive.attachments = [_with_pass(a, key) for a in dive.attachments]
     return SignPageOut(
         state="used" if used else "open",
         signer=Signer(slug=link.person.slug, first_name=link.person.first_name),
         expires_at=link.invite.expires_at,
         note=notes_service.note_out(store, note) if note else None,
-        dive=page_dive(store, link.dive),
+        dive=dive,
     )
 
 

@@ -315,6 +315,7 @@ async def test_the_owners_photo_wins_from_a_commons_photo_with_its_id(
     shown = {m.id: m.key for m in store.sites[COMMONS_SITE].media}
     assert shown["mine"] == "2026/09/mine.jpg" and len(shown) == 2
     assert any("photo mine has the id of a commons photo" in e for e in store.errors)
+    assert store.media_public["2026/09/mine"]
     record = store.sites[COMMONS_SITE].model_copy(deep=True, update={"notes": "Cold."})
     await store.save_site(record, "Note")
     saved = read_markdown(store.site_path(COMMONS_SITE))[0]

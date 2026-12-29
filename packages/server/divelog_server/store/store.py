@@ -20,8 +20,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from divelog_server.services.storage import media_base
-from divelog_server.store.files import remove, write_json, write_markdown
+from divelog_server.services.storage import REPO_PREFIX, media_base
+from divelog_server.store.files import read_json, remove, write_json, write_markdown
 from divelog_server.store.git import GitRepo
 from divelog_server.store.loader import Loader
 from divelog_server.store.log_repo import (
@@ -33,6 +33,7 @@ from divelog_server.store.log_repo import (
     profile_depths,
     spark_depths,
 )
+from divelog_server.store.manifest import MEDIA_MANIFEST, MediaManifest
 from divelog_server.store.models import (
     MediaRef,
     PinState,
@@ -309,6 +310,7 @@ class Store(LogRepo):
         self.person_by_slug: dict[str, str] = {}
         self.media_owner: dict[str, tuple[str, str | int]] = {}
         self.media_public: dict[str, bool] = {}
+        self.media_hidden: set[str] = self._manifest_hidden()
         self.sorted_numbers: list[int] = sorted(self.dives)
         for number in self.sorted_numbers:
             dive = self.dives[number]
@@ -317,17 +319,21 @@ class Store(LogRepo):
             for person_id in dive.people:
                 self.dives_by_person[person_id].append(number)
             for media in dive.media:
-                self._index_media(media, ("dive", number))
+                self._index_media(media, ("dive", number), dive.visibility == "public")
         for site in self.sites.values():
-            for media in site.media:
+            for media in self._log_media(site):
                 self._index_media(media, ("site", site.site_id))
         for person in self.people.values():
             self.person_by_slug.setdefault(person.slug, person.id)
             for media in person.media:
-                self._index_media(media, ("person", person.id))
+                self._index_media(media, ("person", person.id), person.display != "hidden")
         for item in self.gear_items.values():
             for media in item.media:
                 self._index_media(media, ("gear", item.id))
+        for site_id, base in (self.commons.sites if self.commons else {}).items():
+            if self.site_origin.get(site_id) == "commons":
+                for media in base.media:
+                    self.media_owner.setdefault(media.id, ("site", site_id))
         for record in sorted(self.maps.values(), key=lambda m: (m.sort, m.id)):
             self.maps_by_site[record.site_id].append(record.id)
         self._index_trips()
@@ -379,23 +385,66 @@ class Store(LogRepo):
         used = {s.region for s in self.listed_sites().values() if s.region}
         return sorted(r for r in self.regions if r in used or r in self.log_sites.regions)
 
-    def _index_media(self, media: MediaRef, owner: tuple[str, str | int]) -> None:
+    def _index_media(
+        self, media: MediaRef, owner: tuple[str, str | int], shown: bool = True
+    ) -> None:
+        """Note who has ``media`` and whether its file is public.
+
+        ``shown`` says whether visitors see the record itself. A file is public when a record
+        that is shown has it, unless any record keeps it private.
+        """
         self.media_owner[media.id] = owner
         base = media_base(media.key)
-        self.media_public[base] = self.media_public.get(base, True) and media.public
+        if not media.public:
+            self.media_hidden.add(base)
+        listed = self.media_public.get(base, False) or shown
+        self.media_public[base] = listed and base not in self.media_hidden
+
+    def _log_media(self, site: SiteRecord) -> list[MediaRef]:
+        """The files of a site that the log itself attached: not those of its commons record."""
+        if self.commons is None or self.site_origin.get(site.site_id) != "commons":
+            return site.media
+        base = self.commons.sites.get(site.site_id)
+        theirs = {(m.id, m.key) for m in base.media} if base else set()
+        return [m for m in site.media if (m.id, m.key) not in theirs]
+
+    def _manifest_hidden(self) -> set[str]:
+        """The media bases of the log's own files that ``media/manifest.json`` marks private."""
+        try:
+            manifest = MediaManifest(read_json(self.root / MEDIA_MANIFEST))
+        except FileNotFoundError:
+            return set()
+        except (OSError, ValueError) as exc:
+            logger.warning("store: %s could not be read: %s", MEDIA_MANIFEST, exc)
+            return set()
+        return {
+            media_base(REPO_PREFIX + path)
+            for path, entry in manifest.entries.items()
+            if entry.get("public") is False
+        }
+
+    def repo_file_public(self, relative: str) -> bool:
+        """Whether visitors may have a file of the log repository's publishable directories.
+
+        A sketch is public; a file under ``media`` is when a record that visitors see has it.
+        """
+        base = media_base(REPO_PREFIX + relative)
+        if relative.startswith("media/"):
+            return self.media_public.get(base, False)
+        return base not in self.media_hidden
 
     def next_dive_number(self) -> int:
         """One past the highest dive number."""
         return (self.sorted_numbers[-1] if self.sorted_numbers else 0) + 1
 
     def media_referrers(self, key: str) -> list[tuple[str, str | int]]:
-        """Every record that points at a storage key; shared scan pages have two."""
+        """Every record of the log that points at a storage key; shared scan pages have two."""
         owners: list[tuple[str, str | int]] = []
         for dive in self.dives.values():
             if any(m.key == key for m in dive.media):
                 owners.append(("dive", dive.number))
         for site in self.sites.values():
-            if any(m.key == key for m in site.media):
+            if any(m.key == key for m in self._log_media(site)):
                 owners.append(("site", site.site_id))
         for person in self.people.values():
             if any(m.key == key for m in person.media):
