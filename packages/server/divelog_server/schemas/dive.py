@@ -48,7 +48,8 @@ AttachmentKind = Literal["photo", "scan", "map", "avatar", "video", "export"]
 class SiteMapOut(SiteMap):
     """A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first.
 
-    ``from_commons`` marks a shared map: it cannot be changed here, only copied.
+    ``from_commons`` marks a shared map: it cannot be changed here, only copied. Visitors get
+    no ``underlay``, and no ``origin`` when the site is ``region_only``.
     """
 
     id: str

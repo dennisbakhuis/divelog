@@ -199,8 +199,26 @@ def site_map_out(store: Store, record: SiteMapRecord) -> SiteMapOut:
     )
 
 
-def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
-    """Resolve a ``collection:name`` reference to something a page can show."""
+def shown_map(store: Store, record: SiteMapRecord, owner: bool) -> SiteMapOut:
+    """A drawn map as the viewer gets it.
+
+    Visitors get no tracing underlay, and no origin for a ``region_only`` site.
+    """
+    out = site_map_out(store, record)
+    if owner:
+        return out
+    hidden: dict[str, None] = {"underlay": None}
+    site = store.sites.get(record.site_id)
+    if site is None or site.location_visibility == "region_only":
+        hidden["origin"] = None
+    return out.model_copy(update=hidden)
+
+
+def map_ref(store: Store, site: SiteRecord, ref: str, owner: bool) -> MapRef | None:
+    """Resolve a ``collection:name`` reference to something the viewer's page can show.
+
+    Reference maps resolve for the owner only.
+    """
     collection, _, name = ref.partition(":")
     if collection == "seed":
         if name not in store.seed_maps:
@@ -220,9 +238,9 @@ def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
             ref=ref,
             collection="drawn",
             title=record.title or ("Stick map" if record.kind == "stickmap" else "Site map"),
-            drawn=site_map_out(store, record),
+            drawn=shown_map(store, record, owner),
         )
-    if collection == "reference":
+    if collection == "reference" and owner:
         entry = next((r for r in store.reference_maps if r.file == name), None)
         if entry is None:
             return None
@@ -238,8 +256,8 @@ def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
     return None
 
 
-def site_maps(store: Store, site: SiteRecord) -> list[MapRef]:
-    """Public maps of a site: drawn first, then seed sketches."""
+def site_maps(store: Store, site: SiteRecord, owner: bool) -> list[MapRef]:
+    """The maps of a site the viewer may see: drawn first, then the others it lists."""
     refs: list[str] = [f"drawn:{m}" for m in store.maps_by_site.get(site.site_id, [])]
     refs += [r for r in site.maps if not r.startswith("drawn:")]
     seen: set[str] = set()
@@ -248,7 +266,7 @@ def site_maps(store: Store, site: SiteRecord) -> list[MapRef]:
         if ref in seen:
             continue
         seen.add(ref)
-        resolved = map_ref(store, site, ref)
+        resolved = map_ref(store, site, ref, owner)
         if resolved is None:
             continue
         out.append(resolved)
@@ -370,13 +388,16 @@ def site_out(store: Store, site: SiteRecord, owner: bool) -> SiteOut:
     private = None
     if owner:
         reference = [
-            r for ref in site.reference_maps if (r := map_ref(store, site, ref)) is not None
+            r for ref in site.reference_maps if (r := map_ref(store, site, ref, owner)) is not None
         ]
         private = SitePrivate(
             notes=site.notes,
             reference_maps=reference,
             pin=store.site_pin_state(site.site_id),
         )
+    default_map = site.default_map
+    if not owner and default_map and default_map.startswith("reference:"):
+        default_map = None
     return SiteOut(
         id=site.site_id,
         slug=site.site_id,
@@ -406,13 +427,13 @@ def site_out(store: Store, site: SiteRecord, owner: bool) -> SiteOut:
         dives=len(dives),
         first_dive=min((d.date for d in dives), default=None),
         last_dive=max((d.date for d in dives), default=None),
-        maps=site_maps(store, site),
-        default_map=site.default_map,
+        maps=site_maps(store, site, owner),
+        default_map=default_map,
         attachments=[attachment_out(m) for m in visible_media(site.media, owner)],
         prices=site.prices,
         sources=site.sources,
         verified=site.verified,
-        geo_source=site.geo_source,
+        geo_source=None if hidden else site.geo_source,
         origin=store.site_origin.get(site.site_id, "log"),
         attribution=site_attribution(store, site),
         revision=site.revision,
@@ -453,10 +474,10 @@ def search_text(store: Store, dive: DiveRecord, owner: bool) -> str:
     parts: list[str | None] = [
         f"#{dive.number}",
         dive.title,
-        site.name if site else dive.site_name_raw,
+        site.name if site else None,
         site.full_name if site else None,
         " ".join(site.aliases) if site else None,
-        site.area if site else dive.area_raw,
+        site.area if site else None,
         site.system if site else None,
         country_name(site.country if site else dive.country),
         region.name if region else None,
@@ -467,7 +488,6 @@ def search_text(store: Store, dive: DiveRecord, owner: bool) -> str:
         dive.types_raw,
         dive.gas,
         " ".join(gases_of(dive)),
-        dive.gas_raw,
         dive.mode,
         dive.suit,
         dive.course,
@@ -479,6 +499,9 @@ def search_text(store: Store, dive: DiveRecord, owner: bool) -> str:
             " ".join(p.full_name for p in dive_people(store, dive)),
             dive.buddy_raw,
             dive.operator,
+            dive.gas_raw,
+            None if site else dive.site_name_raw,
+            None if site else dive.area_raw,
         ]
     seen: set[str] = set()
     tokens: list[str] = []
@@ -561,12 +584,12 @@ def profile_out(
     return [ProfileSample.model_validate(r) for r in rows], meta
 
 
-def dive_map(store: Store, dive: DiveRecord) -> SiteMapOut | None:
+def dive_map(store: Store, dive: DiveRecord, owner: bool) -> SiteMapOut | None:
     """The map a dive is drawn on: the annotated one, else the site's default drawn map."""
     if dive.map_annotation:
         annotation = DiveMapAnnotation.model_validate(dive.map_annotation)
         record = store.maps.get(annotation.map_id)
-        return site_map_out(store, record) if record else None
+        return shown_map(store, record, owner) if record else None
     site = store.sites.get(dive.site) if dive.site else None
     if site is None:
         return None
@@ -574,7 +597,7 @@ def dive_map(store: Store, dive: DiveRecord) -> SiteMapOut | None:
     if not drawn:
         return None
     preferred = next((m for m in drawn if f"drawn:{m.id}" == site.default_map), None)
-    return site_map_out(store, preferred or min(drawn, key=lambda m: m.sort))
+    return shown_map(store, preferred or min(drawn, key=lambda m: m.sort), owner)
 
 
 def neighbours(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, int | None]:
@@ -607,10 +630,15 @@ def dive_site_name(store: Store, dive: DiveRecord) -> str | None:
     return site.name if site else dive.site_name_raw
 
 
-def neighbour_site_name(store: Store, number: int | None) -> str | None:
+def shown_site_name(store: Store, dive: DiveRecord, owner: bool) -> str | None:
+    """The site name the viewer gets; the name as logged is the owner's alone."""
+    return dive_site_name(store, dive) if owner or dive.site in store.sites else None
+
+
+def neighbour_site_name(store: Store, number: int | None, owner: bool) -> str | None:
     """Site name of the dive numbered ``number``, when there is one."""
     dive = store.dives.get(number) if number is not None else None
-    return dive_site_name(store, dive) if dive else None
+    return shown_site_name(store, dive, owner) if dive else None
 
 
 def same_day(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, list[SameDayDive]]:
@@ -624,7 +652,7 @@ def same_day(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, l
     others = [
         SameDayDive(
             number=d.number,
-            site_name=dive_site_name(store, d),
+            site_name=shown_site_name(store, d, owner),
             time_in=d.time_in,
         )
         for d in day
@@ -696,7 +724,7 @@ def dive_out(
         o2_pct=dive.o2_pct,
         o2_measured_pct=dive.o2_measured_pct,
         he_pct=dive.he_pct,
-        gas_raw=dive.gas_raw,
+        gas_raw=dive.gas_raw if owner else None,
         mode=dive.mode,
         suit=dive.suit,
         weights_kg=dive.weights_kg,
@@ -726,11 +754,11 @@ def dive_out(
         map_annotation=annotation,
         annotation_stale=stale,
         annotation_dropped_legs=dropped,
-        map=dive_map(store, dive),
+        map=dive_map(store, dive, owner),
         prev_number=prev_number,
         next_number=next_number,
-        prev_site_name=neighbour_site_name(store, prev_number),
-        next_site_name=neighbour_site_name(store, next_number),
+        prev_site_name=neighbour_site_name(store, prev_number, owner),
+        next_site_name=neighbour_site_name(store, next_number, owner),
         site_dive_index=site_dive_index(store, dive, owner),
         day_index=day_index,
         same_day=day_others,

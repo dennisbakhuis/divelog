@@ -5,6 +5,10 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
+  underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
+  maps, also as `default_map`, the gas note and the site and area names as logged are the owner's
+  alone, in the search text too.
 - Server: a stored file that no record points at, such as the raw file of an import, is served to
   the owner only. It was open to anyone with its address. Map tiles stay public.
 - An uploaded map starts private, in the kit and in the API, because it is often someone else's
