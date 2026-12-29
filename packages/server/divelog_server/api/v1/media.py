@@ -31,14 +31,19 @@ ORIGINAL_EXTENSIONS = ("jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG")
 
 
 @router.get("/media/repo/{path:path}", include_in_schema=False)
-async def serve_repo_file(path: str, store: StoreDep) -> Response:
-    """A publishable file straight from the data repository: sketches, images."""
+async def serve_repo_file(path: str, store: StoreDep, owner: OptionalOwnerDep) -> Response:
+    """A file straight from the data repository: sketches, and the photos marked public.
+
+    The owner also gets the other photos.
+    """
     file = store.public_file(path)
+    cache = REPO_CACHE
+    if file is None and owner is not None:
+        file = store.public_file(path, owner=True)
+        cache = PRIVATE
     if file is None:
         raise HTTPException(status_code=404)
-    return FileResponse(
-        file, media_type=guess_content_type(path), headers={"Cache-Control": REPO_CACHE}
-    )
+    return FileResponse(file, media_type=guess_content_type(path), headers={"Cache-Control": cache})
 
 
 def commons_etag(store: Store, path: str, file: Path) -> str:

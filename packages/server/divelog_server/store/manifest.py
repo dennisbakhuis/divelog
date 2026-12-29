@@ -13,6 +13,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from divelog_server.core.config import get_settings
+from divelog_server.store.files import parse_yaml
 
 MANIFEST_FILE = "divelog.yaml"
 MEDIA_MANIFEST = "media/manifest.json"
@@ -71,7 +72,7 @@ def read_manifest(root: Path) -> Manifest | None:
     if not path.is_file():
         return None
     try:
-        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        payload = parse_yaml(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise ValueError(f"{MANIFEST_FILE}: {exc}") from exc
     if not isinstance(payload, dict):

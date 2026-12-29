@@ -1,7 +1,8 @@
 """Generic readers that turn a repository folder into validated records.
 
 A file that fails to parse or validate is reported in ``errors`` and skipped, never fatal; the
-same loader serves the personal log and the site commons.
+same loader serves the personal log and the site commons. Only regular files are read, never
+the target of a link.
 """
 
 import subprocess
@@ -10,7 +11,9 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from divelog_server.store.files import read_json, read_markdown
+from divelog_server.store.files import check_plain, read_json, read_markdown, regular_file
+
+MAX_RECORD_BYTES = 5_000_000
 
 
 class Loader:
@@ -22,11 +25,23 @@ class Loader:
         The repository checkout.
     label
         Prefix for error messages, so errors of a second repository can be told apart.
+    max_bytes
+        A larger file is reported and skipped.
+    names_match
+        Also skip a record whose id is not the name of its file.
     """
 
-    def __init__(self, root: Path, label: str = "") -> None:
+    def __init__(
+        self,
+        root: Path,
+        label: str = "",
+        max_bytes: int = MAX_RECORD_BYTES,
+        names_match: bool = False,
+    ) -> None:
         self.root = root
         self.label = label
+        self.max_bytes = max_bytes
+        self.names_match = names_match
         self.errors: list[str] = []
 
     def where(self, path: Path) -> str:
@@ -37,6 +52,33 @@ class Loader:
         """Record a problem with one file."""
         self.errors.append(f"{self.where(path)}: {message}")
 
+    def _check_file(self, path: Path) -> None:
+        if regular_file(self.root, path.relative_to(self.root).as_posix()) is None:
+            raise ValueError("not a regular file, skipped")
+        if path.stat().st_size > self.max_bytes:
+            raise ValueError(f"larger than {self.max_bytes // 1000} kB, skipped")
+
+    def read_markdown(self, path: Path) -> tuple[dict[str, Any], str]:
+        """Frontmatter and body of a regular file of a sane size with plain values."""
+        self._check_file(path)
+        meta, body = read_markdown(path)
+        check_plain(meta)
+        return meta, body
+
+    def read_json(self, path: Path) -> Any:
+        """The content of a regular JSON file of a sane size with plain values."""
+        self._check_file(path)
+        payload = read_json(path)
+        check_plain(payload)
+        return payload
+
+    def names_file(self, path: Path, record_id: Any) -> bool:
+        """Whether ``path`` may hold the record ``record_id``; a mismatch is recorded."""
+        if not self.names_match or path.stem == str(record_id):
+            return True
+        self.error(path, f"file name does not match id {record_id!r}")
+        return False
+
     def markdown_files(self, folder: str) -> list[tuple[Path, dict[str, Any]]]:
         """Every ``*.md`` in ``folder`` (READMEs skipped) as ``(path, frontmatter + body_md)``."""
         found: list[tuple[Path, dict[str, Any]]] = []
@@ -44,7 +86,7 @@ class Loader:
             if path.stem.upper() == "README":
                 continue
             try:
-                meta, body = read_markdown(path)
+                meta, body = self.read_markdown(path)
             except Exception as exc:
                 self.errors.append(f"{self.where(path)}: {exc}")
                 continue
@@ -56,7 +98,7 @@ class Loader:
         records: dict[Any, T] = {}
         for path, payload in self.markdown_files(folder):
             record = self.validate(path, model, payload)
-            if record is not None:
+            if record is not None and self.names_file(path, getattr(record, key)):
                 records[getattr(record, key)] = record
         return records
 
@@ -65,12 +107,12 @@ class Loader:
         records: dict[Any, T] = {}
         for path in sorted((self.root / folder).glob("*.json")):
             try:
-                payload = read_json(path)
+                payload = self.read_json(path)
             except Exception as exc:
                 self.errors.append(f"{self.where(path)}: {exc}")
                 continue
             record = self.validate(path, model, payload)
-            if record is not None:
+            if record is not None and self.names_file(path, getattr(record, key)):
                 records[getattr(record, key)] = record
         return records
 
@@ -79,7 +121,11 @@ class Loader:
         path = self.root / relative
         if not path.exists():
             return []
-        items = read_json(path)
+        try:
+            items = self.read_json(path)
+        except Exception as exc:
+            self.error(path, str(exc))
+            return []
         result: list[T] = []
         for item in items if isinstance(items, list) else []:
             record = self.validate(path, model, item)

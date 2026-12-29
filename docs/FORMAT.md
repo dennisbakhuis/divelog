@@ -279,6 +279,21 @@ accepted and `public` must be true:
 Structured site data is ODbL 1.0, descriptions and map artwork CC BY-SA 4.0, photos keep their
 own licence from the media manifest. A log repository is private and needs no licence.
 
+## What a server reads
+
+A file that breaks a rule is reported to the owner and skipped; the rest loads. In both
+repositories only regular files are read, never the target of a symbolic link, up to 5 MB each.
+YAML has no anchors and aliases. Numbers are finite and fit 64 bits, `lat` and `lon` are on the
+globe. Ids of sites, regions and maps have letters, digits, `_`, `-` and `.`, and do not start
+with `-` or `.`.
+
+From a commons a server also skips a record over 500 kB or in a file that does not have its id as
+name, a photo whose key is not `repo:media/...`, and a drawn map with a personal id or of a site
+the commons does not have. When a photo of your own has the id of a commons photo, yours is shown.
+
+A photo in the `media/` folder of a log is for visitors when `media/manifest.json` or a record
+that names it says it is public, and neither says it is not. The owner sees all of them.
+
 ## Validating the commons
 
 `divelog validate --kind sites <root>` prints `path: message` per problem. Errors fail the run;
@@ -291,6 +306,9 @@ Rules on the tree as it is:
 - references: regions, drawn and seed maps, photos (`repo:`/`commons:` files), map sites and
   underlays resolve inside the commons. `redirects.yaml` (`old: new`) points at existing sites
   in one step and never redirects a live id.
+- files: no symbolic links; only photos (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`) in
+  `media/` and `.json` or `.svg` in `maps/seed/`; a record is at most 500 kB. Images in a text
+  are files under `/media/`.
 - provenance: `lat`/`lon` need a `geo_source`; a body over 400 characters needs `sources`.
 - licences: every media file has a `media/manifest.json` entry with an allowlisted licence and
   `public: true`; no `reference:` maps or underlays; no personal (`notes`, `prices`,

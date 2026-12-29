@@ -75,7 +75,8 @@ the Subsurface id stay home; a first-person body or summary is held back and rep
 a neutral one on the branch), the site's drawn maps renumbered `<site>-<n>` with `copied_from`
 (underlays that do not resolve in the commons, such as `reference:` scans, are dropped;
 `--skip-map <id>` keeps a map out), and the public photos with an allowlisted licence, with
-their `media/manifest.json` entries. A fork lands as the next commons revision with an
+their `media/manifest.json` entries. A `region_only` site goes with its position rounded to two
+decimals, without its access point and without the `origin` of its maps. A fork lands as the next commons revision with an
 "Updated from <log>'s fork" changelog entry. The validator runs (`--no-validate` skips it); on
 a failure the branch stays checked out for fixing and the command exits 1. On success it
 commits "Propose <site-id>: <name>" with a sign-off, switches back and prints the next steps:
@@ -97,6 +98,11 @@ divelog commons pull --log ~/divelog-data            # --ref <sha> pins another 
 divelog sites adopt fra-ressel --log ~/divelog-data   # --keep-maps keeps the personal maps
 divelog sites adopt --all --log ~/divelog-data        # every site this log proposed
 ```
+
+`adopt` takes a map or photo out of the log only when the commons has the same drawing or file;
+otherwise it keeps yours and says so. The exact position of a `region_only` site moves to your
+private notes. `--all` leaves out a site whose facts the commons changed since; have a look and
+adopt it by name.
 
 Both commit the log ("Pin the commons at <sha>", "Adopt <site-id> from the commons"). A running
 server offers the pull as `POST /api/v1/admin/commons/pull` (with `COMMONS_GIT_ENABLED=true`)

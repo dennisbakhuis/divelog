@@ -328,8 +328,8 @@ def test_commons_is_one_git_commit(result: SplitResult, to: Path) -> None:
     assert log_lines == ["Tester|Initial import from log"]
 
 
-def test_report_tables(result: SplitResult, to: Path) -> None:
-    report = (to / "IMPORT-REPORT.md").read_text()
+def test_report_tables(result: SplitResult, log: Path) -> None:
+    report = (log / "IMPORT-REPORT.md").read_text()
     assert "| fra-ressel | overlay (first person in body) | kept |" in report
     assert "| fra-ressel-1 | fra-ressel-p1 |" in report
     assert "| secret | id does not match" in report
@@ -337,8 +337,8 @@ def test_report_tables(result: SplitResult, to: Path) -> None:
     assert "Dive annotations updated: 2." in report
 
 
-def test_report_contains_no_personal_text(result: SplitResult, to: Path) -> None:
-    report = (to / "IMPORT-REPORT.md").read_text()
+def test_report_contains_no_personal_text(result: SplitResult, log: Path) -> None:
+    report = (log / "IMPORT-REPORT.md").read_text()
     for text in ("I dived it", "learned sidemount", "My favourite", "Owner note"):
         assert text not in report
 

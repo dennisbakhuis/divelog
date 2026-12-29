@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from divelog_server.services.storage import media_base
+from divelog_server.services.storage import REPO_PREFIX, media_base
 from divelog_server.store.files import remove, write_json, write_markdown
 from divelog_server.store.git import GitRepo
 from divelog_server.store.loader import Loader
@@ -47,6 +47,7 @@ from divelog_server.store.overlay import (
     overlay_for,
     overlay_frontmatter,
     overlay_is_empty,
+    photo_clashes,
 )
 from divelog_server.store.site_search import SiteIndex
 from divelog_server.store.sources import PUBLIC_REPO_DIRS, CommonsSource, LogSiteSource
@@ -158,9 +159,32 @@ class Store(LogRepo):
         """The log file of a drawn map."""
         return self.log_sites.map_path(map_id)
 
-    def public_file(self, relative: str) -> Path | None:
-        """A file under one of the publishable directories of the log repository, or None."""
+    def public_file(self, relative: str, owner: bool = False) -> Path | None:
+        """A publishable file of the log repository, or None.
+
+        A photo is for visitors only when the media manifest or a record that names it marks it
+        public and neither marks it private; the ``owner`` sees every one.
+        """
+        if not owner and relative.startswith("media/") and not self._photo_is_public(relative):
+            return None
         return self.log_sites.public_file(relative)
+
+    def _photo_is_public(self, relative: str) -> bool:
+        photos = self.log_sites.photos
+        if photos is None:
+            return False
+        key = REPO_PREFIX + relative
+        records = (self.dives, self.sites, self.people, self.gear_items)
+        marks = [
+            media.public
+            for collection in records
+            for record in collection.values()
+            for media in record.media
+            if media.key == key
+        ]
+        if relative in photos:
+            marks.append(photos[relative])
+        return bool(marks) and all(marks)
 
     def commons_file(self, relative: str) -> Path | None:
         """A file under one of the publishable directories of the commons, or None."""
@@ -227,6 +251,11 @@ class Store(LogRepo):
             if site_id not in sites:
                 sites[site_id] = merge_site(base, overlays.get(site_id))
                 origin[site_id] = "commons"
+                for photo in sorted(photo_clashes(base, overlays.get(site_id))):
+                    errors.append(
+                        f"sites/{site_id}.md: photo {photo} has the id of a commons photo; "
+                        "only your own is shown"
+                    )
         for site_id in sorted(sites):
             pin = pin_state(
                 origin[site_id], sites[site_id], base_sites.get(site_id), overlays.get(site_id)
@@ -246,6 +275,9 @@ class Store(LogRepo):
             if map_id in base_maps:
                 status.append(f"map {map_id} shadows the commons record")
             map_origin[map_id] = "log"
+        for map_id, drawn in sorted(self.log_sites.maps.items()):
+            if drawn.site_id not in sites and drawn.site_id not in self.dangling_sites:
+                errors.append(f"maps/drawn/{map_id}.json: site {drawn.site_id} does not exist")
         self.sites = sites
         self.site_origin = origin
         self._commons_index = None
@@ -532,11 +564,16 @@ class Store(LogRepo):
             return self.sites[site_id]
 
     async def delete_site(self, site_id: str, message: str) -> None:
-        """Remove the log file of a site.
+        """Remove the log file of a site, and the drawn maps of a ``log`` site with it.
 
         A ``commons`` site loses its overlay only; a ``fork`` falls back to the commons record.
+        Both keep their personal maps, as the site stays.
         """
         async with self.lock:
+            if self.site_origin.get(site_id) == "log":
+                for map_id in [i for i, m in self.log_sites.maps.items() if m.site_id == site_id]:
+                    remove(self.map_path(map_id))
+                    del self.log_sites.maps[map_id]
             remove(self.site_path(site_id))
             self.log_sites.sites.pop(site_id, None)
             self.log_sites.overlays.pop(site_id, None)

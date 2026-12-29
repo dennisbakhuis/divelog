@@ -3,9 +3,12 @@
 ``propose`` copies a ``log`` site or a ``fork`` into a branch of a commons checkout: the
 objective record (personal fields stripped, a first-person body or summary held back), its
 drawn maps renumbered into the commons namespace with ``copied_from``, and the photos whose
-licence allows it. It never changes the log. ``adopt`` runs after the proposal was merged and
+licence allows it. A site that hides its position goes with a rounded one. It never changes the
+log. ``adopt`` runs after the proposal was merged and
 pulled: the full log record becomes an overlay pinned at the commons revision, and the personal
 maps that now live in the commons are dropped with every dive annotation pointed at the copies.
+What a commons record says about the log is only a hint: a map or photo leaves the log when the
+commons really holds the same one.
 """
 
 import re
@@ -17,7 +20,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from divelog_server.store.files import read_json, read_markdown, remove, write_json, write_markdown
+from divelog_server.store.files import (
+    read_json,
+    read_markdown,
+    regular_file,
+    remove,
+    write_json,
+    write_markdown,
+)
 from divelog_server.store.log_repo import frontmatter
 from divelog_server.store.manifest import (
     MEDIA_MANIFEST,
@@ -34,7 +44,10 @@ from divelog_server.store.models import (
     SiteRecord,
 )
 from divelog_server.store.overlay import (
+    OBJECTIVE_FIELDS,
+    coarse_position,
     merge_site,
+    notes_with_position,
     objective_changes,
     overlay_for,
     overlay_frontmatter,
@@ -45,9 +58,11 @@ from divelog_server.store.split import compact_media, generated_summary, summary
 from divelog_server.store.store import Store
 from divelog_server.store.validate import (
     LONG_BODY,
+    MAP_GEOMETRY,
     SAFE_UNDERLAYS,
     Problem,
     errors,
+    find_links,
     first_person,
     first_person_lines,
     validate_commons,
@@ -284,7 +299,10 @@ def plan_propose(options: ProposeOptions) -> ProposePlan:
         else:
             plan.warnings.append(f"region {source.region} exists in neither repository")
 
-    payload = source.model_dump(mode="json", include=set(SiteCore.model_fields))
+    public = coarse_position(source)
+    if public != source:
+        plan.notes.append("the site hides its position: rounded, access point left out")
+    payload = public.model_dump(mode="json", include=set(SiteCore.model_fields))
     payload.update(
         maps=maps,
         default_map=default[0] if default else None,
@@ -350,6 +368,9 @@ def _plan_maps(plan: ProposePlan, store: Store, commons: CommonsSource) -> dict[
         if underlay and not _underlay_resolves(plan, underlay, store, commons):
             payload.pop("underlay", None)
             note = f"underlay {underlay} dropped"
+        hidden = store.log_sites.sites[site_id].location_visibility == "region_only"
+        if hidden and payload.pop("origin", None):
+            note = "; ".join(filter(None, [note, "origin left out, the site hides its position"]))
         if first_person(payload.get("notes")):
             payload["notes"] = ""
             note = "; ".join(filter(None, [note, "first-person notes left out"]))
@@ -450,7 +471,7 @@ def _plan_photos(plan: ProposePlan, store: Store, record: SiteRecord) -> list[Me
             reason = f"licence {licence_text!r} not allowlisted" if licence_text else "no licence"
             plan.skipped_photos.append((media.id, reason))
             continue
-        source = _photo_file(options, media.key, repo_path)
+        source = photo_file(options.log_root, options.media_root, media.key)
         if source is None:
             plan.skipped_photos.append((media.id, "file not found"))
             continue
@@ -485,14 +506,13 @@ def repo_photo_path(key: str) -> str | None:
     return None
 
 
-def _photo_file(options: ProposeOptions, key: str, repo_path: str | None) -> Path | None:
-    if repo_path and (options.log_root / repo_path).is_file():
-        return options.log_root / repo_path
-    if options.media_root and not key.startswith(REPO_PREFIX):
-        path = options.media_root / key
-        if ".." not in key and path.is_file():
-            return path
-    return None
+def photo_file(log_root: Path, media_root: Path | None, key: str) -> Path | None:
+    """The file of a photo in the log or the local media store, never one outside them."""
+    repo_path = repo_photo_path(key)
+    found = regular_file(log_root, repo_path) if repo_path else None
+    if found is None and media_root and not key.startswith(REPO_PREFIX):
+        found = regular_file(media_root, key)
+    return found
 
 
 def _photo_target(
@@ -605,6 +625,9 @@ def run_propose(options: ProposeOptions, *, dry_run: bool = False) -> ProposeRes
     commons = options.commons
     if not (commons / "divelog.yaml").is_file() and not (commons / "sites").is_dir():
         raise ProposeError(f"{commons} is not a commons checkout")
+    links = find_links(commons)
+    if links:
+        raise ProposeError(f"{commons} has symbolic links, remove them first: {', '.join(links)}")
     plan = plan_propose(options)
     if dry_run:
         return ProposeResult(plan)
@@ -711,9 +734,12 @@ class AdoptResult:
     overlay: bool = False
     maps_removed: dict[str, str] = field(default_factory=dict)
     maps_renamed: dict[str, str] = field(default_factory=dict)
+    maps_kept: dict[str, str] = field(default_factory=dict)
     dives: list[int] = field(default_factory=list)
     photos_removed: list[str] = field(default_factory=list)
+    photos_kept: list[str] = field(default_factory=list)
     from_commons: list[str] = field(default_factory=list)
+    differs: list[str] = field(default_factory=list)
     base_revision: int = 0
     committed: bool = False
     problems: list[str] = field(default_factory=list)
@@ -726,8 +752,18 @@ def load_merged(log_root: Path, commons_root: Path) -> Store:
     return store
 
 
-def copied_maps(store: Store, site_id: str) -> dict[str, SiteMapRecord]:
-    """Log map id → the commons map copied from it, for the drawn maps of one site."""
+def _drawing(record: SiteMapRecord) -> dict[str, Any]:
+    return record.model_dump(mode="json", by_alias=True, include={"kind", *MAP_GEOMETRY})
+
+
+def is_copy(copy: SiteMapRecord, personal: SiteMapRecord) -> bool:
+    """Whether a commons map holds the same drawing as the log map it says it was copied from."""
+    same_revision = copy.copied_from == f"{personal.id}@{personal.revision}"
+    return same_revision and _drawing(copy) == _drawing(personal)
+
+
+def claimed_maps(store: Store, site_id: str) -> dict[str, SiteMapRecord]:
+    """Log map id → a commons map that names it in ``copied_from``, preferring a true copy."""
     assert store.commons is not None
     found: dict[str, SiteMapRecord] = {}
     for record in store.commons.maps.values():
@@ -735,9 +771,20 @@ def copied_maps(store: Store, site_id: str) -> dict[str, SiteMapRecord]:
             continue
         old = record.copied_from.rpartition("@")[0]
         personal = store.log_sites.maps.get(old)
-        if personal is not None and personal.site_id == site_id:
+        if personal is None or personal.site_id != site_id:
+            continue
+        if old not in found or is_copy(record, personal):
             found[old] = record
     return found
+
+
+def copied_maps(store: Store, site_id: str) -> dict[str, SiteMapRecord]:
+    """Log map id → the commons map that is a copy of it, for the drawn maps of one site."""
+    return {
+        old: record
+        for old, record in claimed_maps(store, site_id).items()
+        if is_copy(record, store.log_sites.maps[old])
+    }
 
 
 def adoptable(store: Store, name: str) -> list[str]:
@@ -755,10 +802,20 @@ def adoptable(store: Store, name: str) -> list[str]:
     return found
 
 
-def adopt_site(store: Store, site_id: str, *, keep_maps: bool = False) -> AdoptResult:
+def adopt_site(
+    store: Store,
+    site_id: str,
+    *,
+    keep_maps: bool = False,
+    media_root: Path | None = None,
+    only_unchanged: bool = False,
+) -> AdoptResult:
     """Turn the full log record of ``site_id`` into an overlay on its commons record.
 
     Writes the log files; the caller commits. ``store`` must be loaded with the commons.
+    Personal maps and photos leave the log only when the commons has the same drawing or file;
+    uploaded photos are looked up in ``media_root``. With ``only_unchanged`` nothing is written
+    when objective fields differ from what this log would propose; ``differs`` names them.
 
     Raises
     ------
@@ -779,7 +836,13 @@ def adopt_site(store: Store, site_id: str, *, keep_maps: bool = False) -> AdoptR
         return result
     record = record.model_copy(deep=True)
     base = merge_site(base_record, None)
-    matches = copied_maps(store, site_id)
+    if only_unchanged:
+        changed = objective_changes(coarse_position(record), base)
+        result.differs = [name for name in changed if name in OBJECTIVE_FIELDS]
+        if result.differs:
+            return result
+    claims = claimed_maps(store, site_id)
+    matches = claims if keep_maps else copied_maps(store, site_id)
     renames: dict[str, tuple[str, int | None]] = {}
     if keep_maps:
         taken = set(store.maps)
@@ -803,12 +866,14 @@ def adopt_site(store: Store, site_id: str, *, keep_maps: bool = False) -> AdoptR
             renames[old] = (copy.id, copy.revision)
             remove(store.map_path(old))
             result.maps_removed[old] = copy.id
+        result.maps_kept = {old: c.id for old, c in claims.items() if old not in matches}
     record.maps = _dedupe(_renamed_ref(r, renames) for r in record.maps)
     if record.default_map:
         record.default_map = _renamed_ref(record.default_map, renames)
     result.dives = _rewrite_annotations(store, renames)
     result.from_commons = [n for n in objective_changes(record, base) if n != "media"]
-    result.photos_removed = _drop_copied_photos(store, record, base)
+    _drop_copied_photos(store, record, base, media_root, result)
+    record.notes = notes_with_position(record, base)
     extras = dict(record.model_extra or {})
     overlay = overlay_for(record, base)
     payload = {**extras, **overlay.model_dump(mode="json")}
@@ -858,19 +923,37 @@ def _rewrite_annotations(store: Store, renames: dict[str, tuple[str, int | None]
     return changed
 
 
-def _drop_copied_photos(store: Store, record: SiteRecord, base: SiteRecord) -> list[str]:
-    """Remove log copies of photos that now live in the commons under the same path."""
+def _drop_copied_photos(
+    store: Store,
+    record: SiteRecord,
+    base: SiteRecord,
+    media_root: Path | None,
+    result: AdoptResult,
+) -> None:
+    """Take the photos the commons really has out of ``record``, and their copies out of the log.
+
+    A photo whose id the commons uses for another file stays, and so does one that cannot be
+    compared.
+    """
     in_commons = {m.id: m.key for m in base.media}
     manifest_path = store.root / MEDIA_MANIFEST
     if not manifest_path.is_file():
         manifest = MediaManifest()
     else:
         manifest = MediaManifest(read_json(manifest_path))
-    removed: list[str] = []
-    for media in record.media:
+    removed = result.photos_removed
+    for media in list(record.media):
         commons_key = in_commons.get(media.id)
+        if commons_key is None or commons_key == media.key:
+            continue
+        theirs = store.commons_file(commons_key.removeprefix(COMMONS_PREFIX))
+        ours = photo_file(store.root, media_root, media.key)
+        if theirs is None or ours is None or theirs.read_bytes() != ours.read_bytes():
+            result.photos_kept.append(media.id)
+            continue
+        record.media.remove(media)
         path = repo_photo_path(media.key)
-        if commons_key is None or path is None or not media.key.startswith(REPO_PREFIX):
+        if path is None or media.key != REPO_PREFIX + path:
             continue
         if commons_key != COMMONS_PREFIX + path:
             continue
@@ -882,23 +965,31 @@ def _drop_copied_photos(store: Store, record: SiteRecord, base: SiteRecord) -> l
         removed.append(path)
     if removed and manifest_path.is_file():
         write_json(manifest_path, manifest.payload)
-    return removed
 
 
 def render_adopt(result: AdoptResult) -> list[str]:
     """What an adoption changed, as lines of text."""
     if result.already:
         return [f"{result.site_id}: already a commons site, nothing to adopt"]
+    if result.differs:
+        return [
+            f"{result.site_id}: not adopted, the commons differs from your own record in "
+            f"{', '.join(result.differs)}; check it, then run adopt {result.site_id}"
+        ]
     what = "overlay written" if result.overlay else "no personal material left, file removed"
     lines = [f"adopt {result.site_id}: {what}, pinned at commons revision {result.base_revision}"]
     for old, new in sorted(result.maps_removed.items()):
         lines.append(f"  map {old} removed, the commons has it as {new}")
     for old, new in sorted(result.maps_renamed.items()):
         lines.append(f"  map {old} kept as personal map {new}")
+    for old, new in sorted(result.maps_kept.items()):
+        lines.append(f"  map {old} stays personal: {new} in the commons is not the same drawing")
     if result.dives:
         lines.append(f"  dive annotations rewritten: {', '.join(str(n) for n in result.dives)}")
     for path in result.photos_removed:
         lines.append(f"  photo {path} removed, it lives in the commons")
+    for media_id in result.photos_kept:
+        lines.append(f"  photo {media_id} stays: the commons has another file, or none to compare")
     if result.from_commons:
         lines.append(f"  taken from the commons record: {', '.join(result.from_commons)}")
     lines += [f"  problem: {p}" for p in result.problems]

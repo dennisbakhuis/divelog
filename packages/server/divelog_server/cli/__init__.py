@@ -34,6 +34,7 @@ from divelog_server.store.models import (
 from divelog_server.store.sources import CommonsSource
 from divelog_server.store.split import (
     MAP_RIGHTS,
+    REPORT,
     SplitError,
     SplitOptions,
     render_report,
@@ -254,7 +255,7 @@ def cmd_split(options: SplitOptions, dry_run: bool, out: TextIO) -> int:
             + (f", commons at {result.head}" if result.head else ""),
             file=out,
         )
-        print(f"report: {options.to / 'IMPORT-REPORT.md'}", file=out)
+        print(f"report: {options.log_root / REPORT}", file=out)
     return 0
 
 

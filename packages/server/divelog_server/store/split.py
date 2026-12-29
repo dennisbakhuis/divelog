@@ -4,8 +4,10 @@ Every site of the log becomes a commons core at revision 1 plus, when anything p
 an overlay ``sites/<id>.md`` with ``extends: commons``. Prose in the first person, drawn maps
 traced over third-party surveys and photos without an allowlisted public licence stay in the
 log. Personal maps are renamed ``<site>-p<n>`` everywhere they are referenced, dive annotations
-included. Sites that cannot pass the commons rules (id, coordinates without ``geo_source``,
-unknown region) stay personal ``log`` sites and are listed in the report.
+included. A site that hides its position goes to the commons with a rounded one; the exact
+position moves to the private notes in the log. Sites that cannot pass the commons rules (id,
+coordinates without ``geo_source``, unknown region) stay personal ``log`` sites and are listed in
+the report.
 
 The plan is computed in memory first (:func:`plan_split`); :func:`run_split` writes the commons,
 validates it before the log is touched, commits it, rewrites the log and loads the result.
@@ -23,7 +25,14 @@ from typing import Any, Literal
 
 from divelog_server.store import commons_files
 from divelog_server.store.countries import COUNTRIES
-from divelog_server.store.files import read_json, read_markdown, remove, write_json, write_markdown
+from divelog_server.store.files import (
+    read_json,
+    read_markdown,
+    regular_file,
+    remove,
+    write_json,
+    write_markdown,
+)
 from divelog_server.store.loader import git_head
 from divelog_server.store.log_repo import frontmatter
 from divelog_server.store.manifest import (
@@ -42,7 +51,13 @@ from divelog_server.store.models import (
     SiteOverlayRecord,
     SiteRecord,
 )
-from divelog_server.store.overlay import PERSONAL_FIELDS, overlay_frontmatter, overlay_is_empty
+from divelog_server.store.overlay import (
+    PERSONAL_FIELDS,
+    coarse_position,
+    notes_with_position,
+    overlay_frontmatter,
+    overlay_is_empty,
+)
 from divelog_server.store.slug import SITE_ID
 from divelog_server.store.sources import REPO_PREFIX, CommonsSource
 from divelog_server.store.store import Store
@@ -60,6 +75,7 @@ MAP_RIGHTS: tuple[MapRights, ...] = ("underlay", "stick-personal", "all-personal
 IMPORT_NOTE = "Imported from the personal log"
 MIN_SUMMARY_WORDS = 6
 COMMONS_NAME = "divelog-sites"
+REPORT = "IMPORT-REPORT.md"
 TYPE_LABELS = {"sea": "Dive site", "ocean": "Dive site", "shore": "Shore dive"}
 
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -345,6 +361,9 @@ def _plan_maps(
             )
             continue
         personal, reason = map_rights(record, options.map_rights, options.keep_personal)
+        hidden = exportable[record.site_id].location_visibility == "region_only"
+        if not personal and hidden and record.origin is not None:
+            personal, reason = True, "the site hides its position, the map shows it"
         decision = MapDecision(record.id, record.site_id, record.kind, underlay, personal, reason)
         plan.maps.append(decision)
         if personal:
@@ -448,7 +467,9 @@ def _plan_site(
     entry = ChangeEntry(
         revision=1, date=plan.options.today, author=plan.options.author, note=IMPORT_NOTE
     )
-    core_payload = record.model_dump(mode="json", include=set(SiteCore.model_fields))
+    core_payload = coarse_position(record).model_dump(
+        mode="json", include=set(SiteCore.model_fields)
+    )
     core_payload.update(
         maps=core_maps,
         default_map=core_default,
@@ -468,6 +489,7 @@ def _plan_site(
         "site_id": site_id,
         "extends": "commons",
         "base_revision": 1,
+        "notes": notes_with_position(record, coarse_position(record)),
         "summary_override": summary_override,
         "default_map": personal_default,
         "maps": personal_maps,
@@ -489,7 +511,7 @@ def _commons_photo(plan: SplitPlan, media: MediaRef) -> str | None:
     if entry is None or entry.get("public") is not True:
         return None
     licence = normalise_licence(entry.get("licence"))
-    if licence is None or not (plan.options.log_root / path).is_file():
+    if licence is None or regular_file(plan.options.log_root, path) is None:
         return None
     plan.photos[path] = {**entry, "licence": licence}
     return path
@@ -533,7 +555,6 @@ def write_commons(plan: SplitPlan, target: Path) -> None:
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    (target / "IMPORT-REPORT.md").write_text(render_report(plan), encoding="utf-8")
 
 
 def compact_media(meta: dict[str, Any]) -> dict[str, Any]:
@@ -553,8 +574,12 @@ def _copy(source: Path, target: Path) -> None:
 
 
 def rewrite_log(plan: SplitPlan, commons_ref: str | None) -> None:
-    """Turn the log into overlays on the commons written from ``plan``."""
+    """Turn the log into overlays on the commons written from ``plan``, with the report.
+
+    The report stays in the log: it names personal maps, their sources and private dives.
+    """
     log = plan.options.log_root
+    (log / REPORT).write_text(render_report(plan), encoding="utf-8")
     for site_id, overlay in plan.overlays.items():
         path = log / "sites" / f"{site_id}.md"
         if overlay_is_empty(overlay):
