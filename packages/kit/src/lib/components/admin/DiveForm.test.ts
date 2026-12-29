@@ -15,6 +15,7 @@ vi.mock('#lib/core/ui/focus.js', async (actual) => {
 import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 import { page } from '$app/state';
 import { reveal } from '#lib/core/ui/focus.js';
+import { registerLiveRegion } from '#lib/core/ui/announce.js';
 import { toast } from '#lib/components/stores/toast.svelte.js';
 import DiveForm from './DiveForm.svelte';
 import { writeFlag } from '#lib/core/admin/remembered-flag.js';
@@ -2154,7 +2155,26 @@ describe('DiveForm e-mail address of a buddy', () => {
     vi.mocked(reveal).mockClear();
     saveButton(target).click();
     await settle();
-    expect(reveal).toHaveBeenCalledWith(field.closest('.address'), bar(target));
+    expect(reveal).toHaveBeenCalledWith(field.closest('.dl-field'), bar(target));
+    unmount(app);
+  });
+
+  it('brings a refused address by the Save button in sight, with the message there already', async () => {
+    fakeFetch(routes);
+    const { target, app } = newDive();
+    await settle();
+    button(target, 'Add address for Robin').click();
+    const field = input(bar(target));
+    type(field, 'robin at home');
+    let message = '';
+    vi.mocked(reveal).mockClear();
+    vi.mocked(reveal).mockImplementationOnce(() => {
+      message = bar(target).querySelector(':scope > .error')?.textContent ?? '';
+    });
+    saveButton(target).click();
+    await settle();
+    expect(reveal).toHaveBeenCalledWith(field.closest('.dl-field'), null);
+    expect(message).toBe('Dive not saved: check the e-mail address for Robin.');
     unmount(app);
   });
 
@@ -2284,6 +2304,8 @@ describe('DiveForm sign link to pass on', () => {
   };
 
   it('hands the clipboard the link within the tap, for a buddy without an address', async () => {
+    const said: string[] = [];
+    const silence = registerLiveRegion(({ text }) => said.push(text));
     const calls = fakeFetch({ [LINK]: made });
     const write = vi.fn(async (items: FakeItem[]) => void (await items[0].data['text/plain']));
     clipboard(write);
@@ -2301,10 +2323,9 @@ describe('DiveForm sign link to pass on', () => {
       target.querySelector('.save-bar'),
     );
     expect(panel(target).textContent).toContain('Copied. Send it to Robin yourself.');
-    expect(show).toHaveBeenCalledWith({
-      kind: 'success',
-      message: 'Link for Robin copied; no mail was sent',
-    });
+    expect(said).toEqual(['Link for Robin copied; no mail was sent']);
+    expect(show).not.toHaveBeenCalled();
+    silence();
     expect(target.querySelector('.save-bar .unsaved')).toBeNull();
     expectKeptPrivate();
     unmount(app);

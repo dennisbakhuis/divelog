@@ -477,3 +477,10 @@ def test_the_samples_of_one_dive_are_bounded(
     export = shearwater_cloud.open_export(cloud_db(tmp_path, [pnf_log(), later]))
     with pytest.raises(ValueError, match="one dive"):
         list(export.dives())
+
+
+@pytest.mark.parametrize("data", [b"", b" \n"])
+async def test_an_empty_file_is_called_empty(owner_client: AsyncClient, data: bytes) -> None:
+    response = await import_subsurface(owner_client, data)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Could not parse export: Document is empty"

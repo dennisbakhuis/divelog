@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reveal, watchFocus } from './focus.js';
+import { landOn, reveal, watchFocus } from './focus.js';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -87,9 +87,78 @@ describe('reveal', () => {
     viewport.height = 450;
     viewport.dispatchEvent(new Event('resize'));
     expect(scrollBy).toHaveBeenLastCalledWith({ top: 58 });
-    scrollBy.mockClear();
     vi.advanceTimersByTime(1000);
+    scrollBy.mockClear();
     viewport.dispatchEvent(new Event('resize'));
     expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('looks once more when the keyboard is open, unless the owner took over', () => {
+    vi.useFakeTimers();
+    for (const [acts, moves] of [
+      [false, 1],
+      [true, 0],
+    ] as const) {
+      scrollBy.mockClear();
+      box(el, 100, 200);
+      reveal(el);
+      box(el, 850, 900);
+      if (acts) window.dispatchEvent(new Event('touchstart'));
+      vi.advanceTimersByTime(1000);
+      expect(scrollBy).toHaveBeenCalledTimes(moves);
+    }
+  });
+
+  it('needs no room for an admin bar that lies above the visible part', () => {
+    viewport.offsetTop = 200;
+    viewport.height = 400;
+    box(el, 210, 300);
+    reveal(el);
+    expect(scrollBy).not.toHaveBeenCalled();
+    box(el, 580, 620);
+    reveal(el);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: 28 });
+  });
+});
+
+describe('landOn', () => {
+  it('lands again when the admin bar grows, until the owner scrolls', async () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    const land = vi.fn();
+    el.scrollIntoView = land;
+    const barGrows = async (px: number) => {
+      document.documentElement.style.setProperty('--dl-admin-bar-h', `${px}px`);
+      await Promise.resolve();
+    };
+    landOn(el);
+    expect(land.mock.calls).toEqual([[{ block: 'start' }]]);
+    await barGrows(163);
+    expect(land).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('touchstart'));
+    await barGrows(200);
+    expect(land).toHaveBeenCalledTimes(2);
+  });
+
+  it('lands again when something above it loads', () => {
+    let resized = () => {};
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe = observe;
+        disconnect() {}
+      },
+    );
+    const el = document.body.appendChild(document.createElement('div'));
+    const land = vi.fn();
+    el.scrollIntoView = land;
+    landOn(el);
+    expect(observe).toHaveBeenCalledWith(document.body);
+    resized();
+    expect(land).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('touchstart'));
   });
 });

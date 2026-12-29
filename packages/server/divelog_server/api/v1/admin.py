@@ -255,12 +255,10 @@ async def admin_update_dive(
 async def admin_delete_dive(number: int, store: StoreDep, state: StateDep) -> None:
     """Delete a dive, its files no other record uses, and the invites to sign it."""
     dive = _dive_or_404(store, number)
-    storage = get_storage()
-    for media in dive.media:
-        if len(store.media_referrers(media.key)) == 1:
-            await _delete_files(storage, media)
+    files = list(dive.media)
     await store.delete_dive(number, f"Delete dive #{number}")
     await signing.follow_dive(state, dive, None)
+    await _delete_unused(store, files)
 
 
 @router.patch("/dives/{number}", response_model=DiveAdminOut)
@@ -484,13 +482,12 @@ async def admin_order_site_attachments(
 async def admin_upload_avatar(
     person_id: str, store: StoreDep, file: UploadFile = File(...)
 ) -> AttachmentOut:
-    person = _person_or_404(store, person_id)
-    storage = get_storage()
-    for old in [m for m in person.media if m.kind == "avatar"]:
-        await _delete_files(storage, old)
+    _person_or_404(store, person_id)
     media = await _store_upload(file, "avatar", True, image_only=True)
+    old: list[MediaRef] = []
 
     def change(person: PersonRecord) -> PersonRecord:
+        old.extend(m for m in person.media if m.kind == "avatar")
         person.media = [*(m for m in person.media if m.kind != "avatar"), media]
         person.avatar = media.id
         return person
@@ -498,8 +495,12 @@ async def admin_upload_avatar(
     try:
         await store.update_person(person_id, change, f"Set avatar for {person_id}")
     except KeyError:
-        await _delete_files(storage, media)
+        await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Person not found") from None
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
+    await _delete_unused(store, old)
     return dive_service.attachment_out(media)
 
 
@@ -514,19 +515,22 @@ async def admin_upload_gear_photo(
     item = store.gear_items.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Gear item not found")
-    storage = get_storage()
-    for old in list(item.media):
-        await _delete_files(storage, old)
     media = await _store_upload(file, "photo", True, image_only=True)
+    old: list[MediaRef] = []
 
     def change(gear: Gear) -> None:
+        old.extend(gear.items[item_id].media)
         gear.items[item_id].media = [media]
 
     try:
         await store.update_gear(change, f"Set photo for gear item {item_id}")
     except KeyError:
-        await _delete_files(storage, media)
+        await _delete_unused(store, [media])
         raise HTTPException(status_code=404, detail="Gear item not found") from None
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
+    await _delete_unused(store, old)
     return dive_service.attachment_out(media)
 
 
@@ -603,8 +607,7 @@ async def admin_delete_attachment(media_id: str, store: StoreDep) -> None:
             record.avatar = None
 
     await _update_owner(store, owner, change, f"Remove attachment from {owner[0]} {owner[1]}")
-    if not store.media_referrers(media.key):
-        await _delete_files(get_storage(), media)
+    await _delete_unused(store, [media])
 
 
 def _media_or_404(store: Store, media_id: str) -> tuple[tuple[str, str | int], MediaRef]:
@@ -718,6 +721,13 @@ async def _store_upload(
         variants=variants,
         original_name=(file.filename or "")[:255],
     )
+
+
+async def _delete_unused(store: Store, files: list[MediaRef]) -> None:
+    """Delete the files that no saved record has any more; call it once the record is saved."""
+    for media in files:
+        if not store.media_referrers(media.key):
+            await _delete_files(get_storage(), media)
 
 
 async def _delete_files(storage: Storage, media: MediaRef) -> None:
@@ -1277,11 +1287,9 @@ async def admin_delete_person(person_id: str, store: StoreDep) -> None:
     dives = dive_service.person_dive_count(store, person_id)
     if dives:
         raise HTTPException(status_code=409, detail=f"Still named on {_count(dives, 'dive')}")
-    storage = get_storage()
-    for media in person.media:
-        if len(store.media_referrers(media.key)) == 1:
-            await _delete_files(storage, media)
+    files = list(person.media)
     await store.delete_person(person_id, f"Delete person {person_id}")
+    await _delete_unused(store, files)
 
 
 @router.post("/people", response_model=PersonPrivate, status_code=status.HTTP_201_CREATED)

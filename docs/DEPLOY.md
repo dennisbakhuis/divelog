@@ -112,6 +112,27 @@ client is the web container, whose `X-Forwarded-*` headers carry the visitor's a
 scheme. Every server variable, with its default, is listed in
 [`packages/server/.env.example`](../packages/server/.env.example).
 
+### Memory for photos
+
+A photo takes far more memory while it is processed than its file has bytes. `PHOTO_MEMORY_MB`
+says how much one photo may take on top of the server itself; photos are processed one at a time,
+and a larger one is refused with the advice to save it as JPEG or make it smaller. The default of
+130 is for a container limited to 256 MB. With a larger limit, raise it by the same amount.
+
+About how large a photo may be, in megapixels:
+
+| `PHOTO_MEMORY_MB` | Container | JPEG | Progressive JPEG | PNG | HEIC | WebP |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 130 (default) | 256 MB | 46 | 14 | 11 | 14 | 5 |
+| 260 | 384 MB | 177 | 31 | 31 | 38 | 14 |
+| 390 | 512 MB | 177 | 49 | 51 | 63 | 24 |
+
+A JPEG that does not fit at its full size is decoded at half of it: with the default that happens
+above 13 megapixels, so the stored photo of 14 to 23 megapixels is 2200 to 2800 pixels long
+instead of 3200. The size of the file counts too, so a very detailed photo has to be a little
+smaller than the table says. A progressive JPEG with the usual colour subsampling may be larger,
+and a PNG with transparency must be smaller (7 by default).
+
 ## First start
 
 ```sh

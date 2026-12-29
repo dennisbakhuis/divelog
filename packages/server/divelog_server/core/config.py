@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     S3_SECRET_KEY: str = ""
     S3_REGION: str = "us-east-1"
     MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
+    PHOTO_MEMORY_MB: int = 130
 
     BACKEND_SMTP_HOST: str = "localhost"
     BACKEND_SMTP_PORT: int = 1325

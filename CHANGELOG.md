@@ -135,9 +135,18 @@ unless a section says otherwise.
 - Server: the tile index and the tiles leave out an area with a site that became `region_only`
   after they were built, until `divelog tiles` has run again.
 - Server: with an S3 bucket, files and byte ranges are passed on in small parts, not read whole.
-- Server: photos are processed one at a time, with much less memory for a large JPEG. A photo of
-  more than 50 megapixels is refused. The comment in a JPEG is removed with the other metadata.
-- Server: a commons photo that was replaced no longer shows in its old sizes, and a commons record
+- Server: photos are processed one at a time and take less than half the memory. One that would
+  take more than `PHOTO_MEMORY_MB` (new, 130 by default, for a container of 256 MB) is refused
+  with the advice to save it as JPEG or make it smaller; docs/DEPLOY.md says what fits. A JPEG
+  that does not fit at its full size is decoded at half of it first. The comment in a JPEG is
+  removed with the other metadata.
+- `divelog media upload` names a photo it cannot process, goes on with the others and ends with
+  exit code 1.
+- Server: a new avatar or gear photo that is refused leaves the old one in place and no file
+  behind, and files are deleted only after the record without them is saved. The sign links of a
+  deleted dive end also when its files cannot be deleted.
+- Server: a commons photo that was replaced no longer shows in its old sizes, one that failed
+  on a full disk or a lack of memory is tried again at the next request, and a commons record
   cannot change who sees a file of the log or have it deleted.
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
