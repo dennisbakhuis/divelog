@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from httpx import AsyncClient, Response
 
 from divelog_server.api.v1 import admin
+from divelog_server.core import body_limit
 from divelog_server.core.body_limit import (
     OWNER_BODY_BYTES,
     PUBLIC_BODY_BYTES,
@@ -153,6 +154,7 @@ async def test_the_owners_upload_over_the_limit_is_taken_in_before_the_answer(
     assert body.taken == size
 
 
+@pytest.mark.usefixtures("store")
 async def test_two_uploads_are_received_at_a_time(
     owner_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,6 +173,46 @@ async def test_two_uploads_are_received_at_a_time(
     answers = await asyncio.gather(*(owner_client.post(UPLOAD, files=files) for _ in range(6)))
     assert [answer.status_code for answer in answers] == [400] * 6
     assert most == 2
+
+
+@pytest.mark.usefixtures("store")
+async def test_a_stalled_upload_gives_its_place_to_the_next(
+    owner_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(body_limit, "SILENT_SECONDS", 0.1)
+    never = asyncio.Event()
+
+    async def stalled() -> AsyncIterator[bytes]:
+        yield b"--x\r\n"
+        await never.wait()
+
+    async def send() -> Response:
+        return await owner_client.post(UPLOAD, content=stalled(), headers=FORM)
+
+    stuck = [asyncio.create_task(send()) for _ in range(body_limit.UPLOADS_AT_ONCE)]
+    await asyncio.sleep(0.02)
+    files = {"file": ("a.txt", b"x")}
+    async with asyncio.timeout(5):
+        assert (await owner_client.post(UPLOAD, files=files)).status_code == 201
+        answers = await asyncio.gather(*stuck)
+    assert [answer.status_code for answer in answers] == [408] * len(stuck)
+    assert answers[0].json() == {"detail": body_limit.STOPPED}
+
+
+async def test_a_slow_upload_that_keeps_coming_is_taken(
+    owner_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(body_limit, "SILENT_SECONDS", 0.2)
+    head = b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n'
+
+    async def slow() -> AsyncIterator[bytes]:
+        yield head
+        for _ in range(6):
+            await asyncio.sleep(0.05)
+            yield b"x"
+        yield b"\r\n--x--\r\n"
+
+    assert (await owner_client.post(UPLOAD, content=slow(), headers=FORM)).status_code == 201
 
 
 async def test_the_owners_json_has_its_own_limit(owner_client: AsyncClient) -> None:
