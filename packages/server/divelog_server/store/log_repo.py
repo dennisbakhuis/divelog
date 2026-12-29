@@ -195,7 +195,15 @@ class LogRepo:
         return None
 
     def save_profile(self, name: str, payload: dict[str, Any]) -> str:
-        """Write a profile file and return the repository-relative path."""
+        """Write a profile file and return the repository-relative path.
+
+        Raises
+        ------
+        ValueError
+            ``name`` is not a plain file name.
+        """
+        if Path(name).name != name:
+            raise ValueError(f"not a profile file name: {name!r}")
         relative = f"profiles/{name}"
         write_json(self.root / relative, payload)
         return relative
@@ -208,6 +216,25 @@ class LogRepo:
         """Write a dive, removing the old file when its number changed."""
         async with self.lock:
             await self._write_dive(record, message, previous_number)
+
+    async def add_dive(
+        self, build: Callable[[], DiveRecord], message: Callable[[DiveRecord], str]
+    ) -> DiveRecord:
+        """Write the new dive ``build`` returns, which is called under the lock.
+
+        ``build`` chooses or checks the number there, so two requests never write one number.
+
+        Raises
+        ------
+        KeyError
+            The number is taken.
+        """
+        async with self.lock:
+            record = build()
+            if record.number in self.dives:
+                raise KeyError(record.number)
+            await self._write_dive(record, message(record), None)
+            return record
 
     async def update_dive(
         self, number: int, change: Callable[[DiveRecord], DiveRecord], message: str

@@ -16,10 +16,10 @@ from divelog_server.api.v1.public import region_out
 from divelog_server.core.config import get_settings
 from divelog_server.core.deps import StateDep, StoreDep, require_owner
 from divelog_server.importers.dive_match import Choice, match_dive, parse_choices
-from divelog_server.importers.shearwater import parse_shearwater
+from divelog_server.importers.shearwater import ShearwaterDive, parse_shearwater
 from divelog_server.importers.shearwater_cloud import CloudDive, open_export
 from divelog_server.importers.site_match import MATCH_RADIUS_M, match_site
-from divelog_server.importers.subsurface import gas_for, parse_subsurface
+from divelog_server.importers.subsurface import DraftDive, gas_for, parse_subsurface
 from divelog_server.schemas.admin import (
     AdminDivePage,
     DiveSort,
@@ -41,6 +41,7 @@ from divelog_server.schemas.dive import (
     DiveAdminOut,
     DiveIn,
     DivePatch,
+    ImportDiveOut,
     ImportMatchDive,
     ImportMatchOut,
     ImportRecordOut,
@@ -135,10 +136,12 @@ async def admin_next_number(store: StoreDep) -> NextDiveNumber:
 
 @router.post("/dives", response_model=DiveAdminOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_dive(body: DiveIn, store: StoreDep, state: StateDep) -> DiveAdminOut:
-    if body.number in store.dives:
-        raise HTTPException(status_code=409, detail=f"Dive #{body.number} already exists")
-    record = _apply_dive(store, None, body)
-    await store.save_dive(record, f"Add dive #{record.number}")
+    def build() -> DiveRecord:
+        if body.number in store.dives:
+            raise HTTPException(status_code=409, detail=f"Dive #{body.number} already exists")
+        return _apply_dive(store, None, body)
+
+    record = await store.add_dive(build, lambda dive: f"Add dive #{dive.number}")
     return _admin_out(store, state, record)
 
 
@@ -1455,6 +1458,9 @@ async def admin_import_subsurface(
     decides. By default a dive that shares only the number becomes a new draft and one that
     shares only the start is left out, so nothing is attached unasked.
 
+    A new site is public with its position, like any other; the file's notes about it are kept
+    as owner-only notes.
+
     With ``dry_run=true`` nothing is stored or written: the result says which dives would be
     created (with the numbers they would get) or updated, and which sites would be created.
     """
@@ -1509,7 +1515,7 @@ async def admin_import_subsurface(
                 lat=draft_site.lat,
                 lon=draft_site.lon,
                 subsurface_uuid=uuid or None,
-                body_md=draft_site.description,
+                notes=draft_site.description or None,
             )
             if not dry_run:
                 resolved = await store.save_site(resolved, f"Import site {site_id}")
@@ -1572,14 +1578,15 @@ async def admin_import_subsurface(
                 )
             if choice == "attach":
                 if not dry_run:
-                    name = f"import_{match.number:05d}.json"
-                    match.profiles = [
-                        store.save_profile(
-                            name, {"source": draft.computer, "samples": draft.samples}
+                    try:
+                        await store.update_dive(
+                            match.number,
+                            _attach_samples(store, draft, import_id),
+                            f"Attach imported profile to dive #{match.number}",
                         )
-                    ]
-                    match.import_id = import_id
-                    await store.save_dive(match, f"Attach imported profile to dive #{match.number}")
+                    except KeyError:
+                        skipped += 1
+                        continue
                 attached.add(match.number)
                 updated.append(match.number)
             if choice == "skip":
@@ -1591,17 +1598,20 @@ async def admin_import_subsurface(
         dive_number = draft.number if free and draft.number else number
         number = max(number, dive_number + 1)
         taken.add(dive_number)
-        created.append(dive_number)
         if dry_run:
+            created.append(dive_number)
             continue
 
         people: list[str] = []
-        for name in draft.buddies:
+        for name in filter(None, (" ".join(raw.split()) for raw in draft.buddies)):
             person = store.person_by_name(name)
             if person is None:
                 first, _, last = name.partition(" ")
+                person_id = person_file_id(first, last or None) or f"person_{uuid4().hex[:8]}"
+                person = store.people.get(person_id)
+            if person is None:
                 person = PersonRecord(
-                    id=person_file_id(first, last or None),
+                    id=person_id,
                     slug=unique_slug(store, first, None),
                     first_name=first,
                     last_name=last or None,
@@ -1610,37 +1620,9 @@ async def admin_import_subsurface(
             people.append(person.id)
 
         site = sites_by_uuid.get(draft.site_uuid or "")
-        profiles: list[str] = []
-        if draft.samples:
-            name = f"import_{dive_number:05d}.json"
-            profiles = [
-                store.save_profile(name, {"source": draft.computer, "samples": draft.samples})
-            ]
-        dive = DiveRecord(
-            number=dive_number,
-            date=draft.date,
-            time_in=draft.time_in.strftime("%H:%M") if draft.time_in else None,
-            duration_min=max(draft.duration_min, 1),
-            max_depth_m=draft.max_depth_m,
-            avg_depth_m=draft.avg_depth_m,
-            water_temp_c=draft.water_temp_c,
-            air_temp_c=draft.air_temp_c,
-            site=site.site_id if site else None,
-            country=site.country if site else None,
-            people=people,
-            tags=draft.tags,
-            gas=gas_for(draft.o2_pct, draft.he_pct),
-            o2_pct=draft.o2_pct,
-            he_pct=draft.he_pct,
-            suit=draft.suit,
-            weights_kg=draft.weights_kg,
-            rating=draft.rating,
-            profiles=profiles,
-            visibility="draft",
-            import_id=import_id,
-            body_md=draft.notes,
-        )
-        await store.save_dive(dive, f"Import dive #{dive.number} as draft")
+        build = _draft_builder(store, draft, site, people, import_id)
+        drafted = await store.add_dive(build, lambda dive: f"Import dive #{dive.number} as draft")
+        created.append(drafted.number)
 
     dates = [d.date for d in log.dives]
     report = ImportResult(
@@ -1675,6 +1657,80 @@ async def admin_import_subsurface(
     return report
 
 
+def _save_samples(store: Store, draft: DraftDive, number: int) -> str:
+    """Write the samples of a Subsurface dive to a profile file of its own."""
+    name = computer_import.free_profile_name(store, f"import_{number:05d}")
+    return store.save_profile(name, {"source": draft.computer, "samples": draft.samples})
+
+
+def _draft_builder(
+    store: Store,
+    draft: DraftDive,
+    site: SiteRecord | None,
+    people: list[str],
+    import_id: str,
+) -> Callable[[], DiveRecord]:
+    """The draft of a Subsurface dive, numbered as it is written: the file's number if free."""
+
+    def build() -> DiveRecord:
+        number = draft.number
+        if not number or number in store.dives:
+            number = store.next_dive_number()
+        return DiveRecord(
+            number=number,
+            date=draft.date,
+            time_in=draft.time_in.strftime("%H:%M") if draft.time_in else None,
+            duration_min=max(draft.duration_min, 1),
+            max_depth_m=draft.max_depth_m,
+            avg_depth_m=draft.avg_depth_m,
+            water_temp_c=draft.water_temp_c,
+            air_temp_c=draft.air_temp_c,
+            site=site.site_id if site else None,
+            country=site.country if site else None,
+            people=people,
+            tags=draft.tags,
+            gas=gas_for(draft.o2_pct, draft.he_pct),
+            o2_pct=draft.o2_pct,
+            he_pct=draft.he_pct,
+            suit=draft.suit,
+            weights_kg=draft.weights_kg,
+            rating=draft.rating,
+            profiles=[_save_samples(store, draft, number)] if draft.samples else [],
+            visibility="draft",
+            import_id=import_id,
+            body_md=draft.notes,
+        )
+
+    return build
+
+
+def _attach_samples(
+    store: Store, draft: DraftDive, import_id: str
+) -> Callable[[DiveRecord], DiveRecord]:
+    """The change that gives a logged dive the samples of a Subsurface dive."""
+
+    def change(dive: DiveRecord) -> DiveRecord:
+        dive.profiles.append(_save_samples(store, draft, dive.number))
+        dive.import_id = import_id
+        return dive
+
+    return change
+
+
+async def _read_perdix(file: UploadFile) -> tuple[bytes, ShearwaterDive]:
+    """One uploaded export and its dive, read from the start of the file."""
+    await file.seek(0)
+    data = await file.read()
+    if len(data) > get_settings().MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"{file.filename}: file too large")
+    try:
+        return data, parse_shearwater(data)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"{file.filename}: could not parse export: {exc}"
+        ) from exc
+
+
 @router.post("/import/shearwater", response_model=ImportResult)
 async def admin_import_shearwater(
     store: StoreDep, files: list[UploadFile] = File(...), dry_run: bool = False
@@ -1694,31 +1750,28 @@ async def admin_import_shearwater(
     first_key: str | None = None
     profiles = computer_import.Profiles(store)
     for file in files:
-        data = await file.read()
-        if len(data) > get_settings().MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail=f"{file.filename}: file too large")
-        try:
-            computer = parse_shearwater(data)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=400, detail=f"{file.filename}: could not parse export: {exc}"
-            ) from exc
+        await _read_perdix(file)
+    for file in files:
+        data, computer = await _read_perdix(file)
         dates.append(computer.start.date())
         match = computer_import.classify(store, computer, serial=None, profiles=profiles)
         key = f"imports/{computer_import.import_month()}/{import_id}-{computer.number}.xml"
         if not dry_run:
             first_key = first_key or key
-        profile_name = f"perdix_{computer.serial}_{computer.number}.json"
-        number = await computer_import.apply(
-            store,
-            computer,
-            [(key, data)],
-            match,
-            import_id=import_id,
-            profile_name=profile_name,
-            dry_run=dry_run,
-            planned=planned,
-        )
+        try:
+            number = await computer_import.apply(
+                store,
+                computer,
+                [(key, data)],
+                match,
+                import_id=import_id,
+                profile_name=_perdix_profile_name(store, computer),
+                dry_run=dry_run,
+                planned=planned,
+            )
+        except KeyError:
+            skipped += 1
+            continue
         if match.status == "have":
             skipped += 1
         elif match.status == "attach":
@@ -1830,20 +1883,25 @@ async def admin_import_shearwater_cloud(
         raw = list(zip(keys, [blob for member in members for blob in member.blobs], strict=True))
         computer_start = unit.dive.start - offset
         flags = [_clock_flag(clock_offset_min, computer_start)] if clock_offset_min else []
-        number = await computer_import.apply(
-            store,
-            unit.dive,
-            raw,
-            unit.match,
-            import_id=import_id,
-            profile_name=_cloud_profile_name(store, head.computer_no),
-            dry_run=dry_run,
-            planned=planned,
-            content_type="application/octet-stream",
-            label=head.model or "Shearwater",
-            flags=flags,
-            fill_empty=True,
-        )
+        try:
+            number = await computer_import.apply(
+                store,
+                unit.dive if dry_run else unit.full(entries),
+                raw,
+                unit.match,
+                import_id=import_id,
+                profile_name=_cloud_profile_name(store, head.computer_no),
+                dry_run=dry_run,
+                planned=planned,
+                content_type="application/octet-stream",
+                label=head.model or "Shearwater",
+                flags=flags,
+                fill_empty=True,
+            )
+        except KeyError:
+            skipped += 1
+            _clear_dive_number(rows, unit)
+            continue
         if unit.part:
             rows[unit.head].parts[unit.part - 1].dive_number = number
         if unit.part <= 1:
@@ -1893,7 +1951,7 @@ async def admin_import_shearwater_cloud(
 
 def _cloud_dives(data: bytes) -> list[CloudDive]:
     """Every dive of a Shearwater Cloud export; raises ValueError for an unusable file."""
-    return list(open_export(data).dives())
+    return list(open_export(data).dives(samples=False))
 
 
 def _dive_numbers(only: str | None) -> set[int] | None:
@@ -1912,19 +1970,29 @@ def _clock_flag(offset_min: int, computer_start: datetime | None) -> str:
     return f"time corrected by {sign}{' '.join(parts)}{was}"
 
 
+def _perdix_profile_name(store: Store, computer: ShearwaterDive) -> Callable[[int], str]:
+    """Profile names after the computer, ``perdix_<serial>_<number>.json``."""
+    stem = f"perdix_{computer.serial}_{computer.number}"
+    return lambda _number: computer_import.free_profile_name(store, stem)
+
+
 def _cloud_profile_name(store: Store, computer_no: int) -> Callable[[int], str]:
     """Profile names after the log dive, ``profile_00674.json``, or with the computer number."""
 
     def name(number: int) -> str:
         stem = f"profile_{number:05d}"
-        candidates = [stem, f"{stem}_{computer_no}"]
-        candidates += [f"{stem}_{computer_no}_{k}" for k in range(2, 100)]
-        for candidate in candidates:
-            if not (store.root / "profiles" / f"{candidate}.json").exists():
-                return f"{candidate}.json"
-        return f"{stem}_{computer_no}_{uuid4().hex[:6]}.json"
+        return computer_import.free_profile_name(store, stem, str(computer_no))
 
     return name
+
+
+def _clear_dive_number(rows: list[ImportDiveOut], unit: cloud_import.Unit) -> None:
+    """Take the log dive off the rows of a unit that was not written."""
+    if unit.part:
+        rows[unit.head].parts[unit.part - 1].dive_number = None
+    if unit.part <= 1:
+        for index in unit.indices:
+            rows[index].dive_number = None
 
 
 @router.get("/imports", response_model=list[ImportRecordOut])

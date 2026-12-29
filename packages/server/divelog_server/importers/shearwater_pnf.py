@@ -31,6 +31,7 @@ SURFACE_M = 0.3
 BREAK_MIN_S = 60
 BREAK_MERGE_S = 180
 BREAK_MARGIN_S = 180
+MAX_LOG_BYTES = 4 * 1024 * 1024
 MODELS = {
     3: "Petrel 2",
     5: "Perdix",
@@ -63,7 +64,8 @@ def unwrap(blob: bytes) -> bytes:
     Raises
     ------
     ValueError
-        When the gzip stream is corrupt, cut short or not the announced length.
+        When the gzip stream is corrupt, cut short, not the announced length or inflates past
+        ``MAX_LOG_BYTES``.
     """
     if blob[4:6] == GZIP_MAGIC:
         body = _gunzip(blob[4:])
@@ -80,9 +82,11 @@ def _gunzip(stream: bytes) -> bytes:
     """Decompress one gzip member, ignoring the zero padding Shearwater Cloud appends."""
     inflater = zlib.decompressobj(wbits=31)
     try:
-        body = inflater.decompress(stream)
+        body = inflater.decompress(stream, MAX_LOG_BYTES + 1)
     except zlib.error as exc:
         raise ValueError(f"corrupt gzip stream in PNF log: {exc}") from exc
+    if len(body) > MAX_LOG_BYTES:
+        raise ValueError(f"PNF log is over {MAX_LOG_BYTES // 1_048_576} MB")
     if not inflater.eof:
         raise ValueError("truncated gzip stream in PNF log")
     return body

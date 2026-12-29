@@ -2,6 +2,7 @@
 
 import bisect
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -37,6 +38,7 @@ from divelog_server.schemas.dive import (
 from divelog_server.schemas.sitemap import DiveMapAnnotation
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import stats as stats_service
+from divelog_server.services.computer_import import free_profile_name
 from divelog_server.services.cylinders import sac_from_tanks, sac_rate, tank_volume_l
 from divelog_server.services.profile import profile_stats
 from divelog_server.services.storage import media_url, variant_key
@@ -997,12 +999,33 @@ def apply_dive_in(store: Store, dive: DiveRecord | None, data: DiveIn) -> DiveRe
     payload["profiles"] = list(dive.profiles) if dive else []
     if data.profile is not None:
         samples = [s.model_dump(exclude_none=True) for s in data.profile]
-        name = f"manual_{data.number:05d}.json"
+        name = _manual_profile_name(store, dive, data.number)
         relative = store.save_profile(name, {"source": "manual", "samples": samples})
         payload["profiles"] = [relative]
     record = DiveRecord.model_validate(payload)
     record.body_md = data.body_md
     return record
+
+
+def _manual_profile_name(store: Store, dive: DiveRecord | None, number: int) -> str:
+    """The dive's own ``manual_<number>`` file, else a name no file has yet.
+
+    A renumbered dive keeps its profile path, so the name of a number can be another dive's.
+    """
+    stem = f"manual_{number:05d}"
+    own = re.compile(rf"profiles/({stem}(_\d+)?\.json)")
+    if dive is not None:
+        others = {
+            path
+            for other in store.dives.values()
+            if other.number != dive.number
+            for path in other.profiles
+        }
+        for path in dive.profiles:
+            found = own.fullmatch(path)
+            if found and path not in others:
+                return found[1]
+    return free_profile_name(store, stem)
 
 
 def setup_dive_counts(store: Store) -> dict[str, int]:

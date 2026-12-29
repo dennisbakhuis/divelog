@@ -11,7 +11,22 @@ from datetime import date, datetime, time
 
 from lxml import etree
 
+from divelog_server.importers.shearwater import (
+    MAX_DEPTH_M,
+    MAX_NUMBER,
+    MAX_SECONDS,
+    MAX_TEMP_C,
+    MIN_DEPTH_M,
+    MIN_TEMP_C,
+    bounded,
+)
+from divelog_server.importers.xml_stream import read_records
+
 _NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
+MAX_DIVES = 20_000
+MAX_SITES = 20_000
+MAX_KEPT_SAMPLES = 1_000_000
+MAX_WORDS = 50
 
 
 @dataclass
@@ -42,8 +57,16 @@ class DraftDive:
     he_pct: int | None = None
     suit: str | None = None
     weights_kg: float | None = None
-    samples: list[dict[str, float | int]] = field(default_factory=list)
+    points: list[tuple[int, float, float | None]] = field(default_factory=list)
     computer: str = ""
+
+    @property
+    def samples(self) -> list[dict[str, float | int]]:
+        """The kept points as the rows a profile file stores; tuples take far less memory."""
+        return [
+            {"t": t, "d": d} if temp is None else {"t": t, "d": d, "temp": temp}
+            for t, d, temp in self.points
+        ]
 
     @property
     def starts_at(self) -> datetime:
@@ -56,11 +79,17 @@ class SubsurfaceLog:
     dives: list[DraftDive]
 
 
-def _num(raw: str | None) -> float | None:
+def _num(raw: str | None, low: float, high: float) -> float | None:
     if not raw:
         return None
     match = _NUMBER_RE.search(raw)
-    return float(match.group()) if match else None
+    return bounded(match.group(), low, high) if match else None
+
+
+def _bounded_time(value: float, high: int) -> int:
+    if not 0 <= value <= high:
+        raise ValueError("unreadable time")
+    return int(value)
 
 
 def _minutes(raw: str | None) -> int:
@@ -70,8 +99,9 @@ def _minutes(raw: str | None) -> int:
     head = raw.split()[0]
     if ":" in head:
         mins, secs = head.split(":", 1)
-        return int(mins) + (1 if int(secs or 0) >= 30 else 0)
-    return int(float(head))
+        total = int(mins) + (1 if int(secs or 0) >= 30 else 0)
+        return _bounded_time(total, MAX_SECONDS // 60)
+    return _bounded_time(float(head), MAX_SECONDS // 60)
 
 
 def _seconds(raw: str | None) -> int:
@@ -80,8 +110,8 @@ def _seconds(raw: str | None) -> int:
     head = raw.split()[0]
     if ":" in head:
         mins, secs = head.split(":", 1)
-        return int(mins) * 60 + int(secs or 0)
-    return int(float(head)) * 60
+        return _bounded_time(int(mins) * 60 + int(secs or 0), MAX_SECONDS)
+    return _bounded_time(float(head) * 60, MAX_SECONDS)
 
 
 def _text(el: etree._Element | None) -> str:
@@ -89,91 +119,109 @@ def _text(el: etree._Element | None) -> str:
 
 
 def parse_subsurface(data: bytes) -> SubsurfaceLog:
-    root = etree.fromstring(data, parser=etree.XMLParser(resolve_entities=False, no_network=True))
-
+    """Parse an export; raises ValueError or an XML error for one that cannot be read."""
     sites: dict[str, DraftSite] = {}
-    for site in root.iter("site"):
-        uuid = site.get("uuid") or ""
-        lat = lon = None
-        gps = site.get("gps")
-        if gps:
-            parts = gps.split()
-            if len(parts) == 2:
-                lat, lon = float(parts[0]), float(parts[1])
-        sites[uuid] = DraftSite(
-            uuid=uuid,
-            name=site.get("name") or "Unnamed site",
-            lat=lat,
-            lon=lon,
-            description=_text(site.find("notes")),
-        )
-
     dives: list[DraftDive] = []
-    for dive in root.iter("dive"):
-        raw_date = dive.get("date")
-        if not raw_date:
-            continue
-        dive_date = date.fromisoformat(raw_date)
-        raw_time = dive.get("time")
-        time_in = time.fromisoformat(raw_time) if raw_time else None
+    kept = 0
 
-        depth = dive.find("depth")
-        if depth is None:
-            depth = dive.find("divecomputer/depth")
-        temp = dive.find("divecomputer/temperature")
-        if temp is None:
-            temp = dive.find("temperature")
-        cylinder = dive.find("cylinder")
-        computer = dive.find("divecomputer")
-        weights = dive.find("weightsystem")
+    def take(element: etree._Element) -> None:
+        nonlocal kept
+        if element.tag == "site":
+            if len(sites) >= MAX_SITES:
+                raise ValueError("too many dive sites in export")
+            site = _site(element)
+            sites[site.uuid] = site
+            return
+        dive = _dive(element)
+        if dive is None:
+            return
+        kept += len(dive.points)
+        if len(dives) >= MAX_DIVES or kept > MAX_KEPT_SAMPLES:
+            raise ValueError("too many dives in export; export fewer at a time")
+        dives.append(dive)
 
-        samples: list[dict[str, float | int]] = []
-        if computer is not None:
-            for s in computer.iter("sample"):
-                d = _num(s.get("depth"))
-                if d is None:
-                    continue
-                sample: dict[str, float | int] = {"t": _seconds(s.get("time")), "d": d}
-                t = _num(s.get("temp"))
-                if t is not None:
-                    sample["temp"] = t
-                samples.append(sample)
-
-        tags = [t.strip() for t in (dive.get("tags") or "").split(",") if t.strip()]
-        rating = int(dive.get("rating") or 0) or None
-        o2 = _num(cylinder.get("o2")) if cylinder is not None else None
-        he = _num(cylinder.get("he")) if cylinder is not None else None
-
-        dives.append(
-            DraftDive(
-                number=int(raw_number) if (raw_number := dive.get("number")) else None,
-                date=dive_date,
-                time_in=time_in,
-                duration_min=_minutes(dive.get("duration")),
-                max_depth_m=(_num(depth.get("max")) if depth is not None else None) or 0.0,
-                avg_depth_m=_num(depth.get("mean")) if depth is not None else None,
-                water_temp_c=_num(temp.get("water")) if temp is not None else None,
-                air_temp_c=_num(temp.get("air")) if temp is not None else None,
-                site_uuid=dive.get("divesiteid"),
-                buddies=[b for b in re.split(r",\s*", _text(dive.find("buddy"))) if b],
-                tags=tags,
-                notes=_text(dive.find("notes")),
-                rating=rating,
-                o2_pct=round(o2) if o2 is not None else None,
-                he_pct=round(he) if he is not None else None,
-                suit=_text(dive.find("suit")) or None,
-                weights_kg=_num(weights.get("weight")) if weights is not None else None,
-                samples=downsample(samples),
-                computer=computer.get("model", "") if computer is not None else "",
-            )
-        )
-
+    read_records(data, {"site", "dive"}, take)
     return SubsurfaceLog(sites=sites, dives=dives)
 
 
-def downsample(
-    samples: list[dict[str, float | int]], max_points: int = 240
-) -> list[dict[str, float | int]]:
+def _site(site: etree._Element) -> DraftSite:
+    """One ``<site>``; coordinates off the globe are left out."""
+    lat = lon = None
+    gps = site.get("gps")
+    if gps:
+        parts = gps.split()
+        if len(parts) == 2:
+            lat, lon = bounded(parts[0], -90, 90), bounded(parts[1], -180, 180)
+            if lat is None or lon is None:
+                lat = lon = None
+    return DraftSite(
+        uuid=site.get("uuid") or "",
+        name=site.get("name") or "Unnamed site",
+        lat=lat,
+        lon=lon,
+        description=_text(site.find("notes")),
+    )
+
+
+def _dive(dive: etree._Element) -> DraftDive | None:
+    """One ``<dive>``, or None without a date."""
+    raw_date = dive.get("date")
+    if not raw_date:
+        return None
+    raw_time = dive.get("time")
+
+    depth = dive.find("depth")
+    if depth is None:
+        depth = dive.find("divecomputer/depth")
+    temp = dive.find("divecomputer/temperature")
+    if temp is None:
+        temp = dive.find("temperature")
+    cylinder = dive.find("cylinder")
+    computer = dive.find("divecomputer")
+    weights = dive.find("weightsystem")
+
+    points: list[tuple[int, float, float | None]] = []
+    if computer is not None:
+        for s in computer.iter("sample"):
+            d = _num(s.get("depth"), MIN_DEPTH_M, MAX_DEPTH_M)
+            if d is None:
+                continue
+            warmth = _num(s.get("temp"), MIN_TEMP_C, MAX_TEMP_C)
+            points.append((_seconds(s.get("time")), d, warmth))
+
+    tags = [t.strip() for t in (dive.get("tags") or "").split(",") if t.strip()]
+    rating = bounded(dive.get("rating") or None, 1, 5)
+    o2 = _num(cylinder.get("o2"), 0, 100) if cylinder is not None else None
+    he = _num(cylinder.get("he"), 0, 100) if cylinder is not None else None
+    number = bounded(dive.get("number") or None, 1, MAX_NUMBER)
+
+    def measured(el: etree._Element | None, name: str, low: float, high: float) -> float | None:
+        return _num(el.get(name), low, high) if el is not None else None
+
+    return DraftDive(
+        number=int(number) if number is not None else None,
+        date=date.fromisoformat(raw_date),
+        time_in=time.fromisoformat(raw_time) if raw_time else None,
+        duration_min=_minutes(dive.get("duration")),
+        max_depth_m=measured(depth, "max", 0, MAX_DEPTH_M) or 0.0,
+        avg_depth_m=measured(depth, "mean", 0, MAX_DEPTH_M),
+        water_temp_c=measured(temp, "water", MIN_TEMP_C, MAX_TEMP_C),
+        air_temp_c=measured(temp, "air", MIN_TEMP_C, MAX_TEMP_C),
+        site_uuid=dive.get("divesiteid"),
+        buddies=[b for b in re.split(r",\s*", _text(dive.find("buddy"))) if b][:MAX_WORDS],
+        tags=tags[:MAX_WORDS],
+        notes=_text(dive.find("notes")),
+        rating=int(rating) if rating is not None else None,
+        o2_pct=round(o2) if o2 is not None else None,
+        he_pct=round(he) if he is not None else None,
+        suit=_text(dive.find("suit")) or None,
+        weights_kg=measured(weights, "weight", 0, 500),
+        points=downsample(points),
+        computer=computer.get("model", "") if computer is not None else "",
+    )
+
+
+def downsample[Sample](samples: list[Sample], max_points: int = 240) -> list[Sample]:
     """Keep at most `max_points` evenly spaced samples; the chart needs no more."""
     if len(samples) <= max_points:
         return samples

@@ -22,6 +22,16 @@ unless a section says otherwise.
   and does not apply JSON that has them.
 - Kit: Open Graph cards are drawn once and only a few at a time (503 above that), and region
   panels are kept.
+- Server imports: an import writes over no profile file and no person that is there, and an
+  attached profile is added to the dive as it is at that moment. A new dive site from a
+  Subsurface file keeps the file's notes as owner-only notes. Computer serials must be letters and
+  digits, impossible numbers are left out, and very large or unusual files are refused (XML with
+  a document type declaration, a dive of more than 500,000 samples, a log over 4 MB). The Cloud preview keeps no samples, so a
+  long dive history stays importable.
+- Server: a new dive takes its number as it is written, so two requests cannot write one number;
+  a drawn profile no longer replaces the file of a renumbered dive. A Shearwater import reads all
+  files before it writes, and skips a dive deleted meanwhile instead of stopping. A missing water
+  temperature is left out instead of stored as 0 °C.
 - Server: a stored file that no record points at, such as the raw file of an import, is served to
   the owner only. It was open to anyone with its address. Map tiles stay public.
 - An uploaded map starts private, in the kit and in the API, because it is often someone else's
