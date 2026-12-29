@@ -20,11 +20,11 @@
     restore?: boolean;
   } = $props();
 
-  const opener = document.activeElement;
+  const opener = typeof document === 'undefined' ? null : document.activeElement;
   let section = $state<HTMLElement>();
 
   onDestroy(() => {
-    if (!restore) return;
+    if (!restore || typeof document === 'undefined') return;
     const now = document.activeElement;
     if (now && now !== document.body && !section?.contains(now)) return;
     const back =
