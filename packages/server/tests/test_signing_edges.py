@@ -562,6 +562,30 @@ async def test_a_link_does_not_go_to_a_dive_that_moved_in_with_another_time(
     assert (await client.get(f"{SIGN}/{token_of(mails[0])}")).status_code == 410
 
 
+@pytest.mark.parametrize("minutes", [45, 46])
+async def test_a_link_does_not_go_to_a_dive_put_in_at_its_number(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    mails: list[Mail],
+    minutes: int,
+) -> None:
+    def change(dive: DiveRecord) -> DiveRecord:
+        dive.time_in, dive.duration_min = "10:00", 45
+        return dive
+
+    await store.update_dive(1, change, "Time")
+    token = await invited(owner_client, store, mails)
+    text = store.dive_path(1).read_text()
+    moved = text.replace("number: 1\n", "number: 70\n").replace("10:00", "10:05")
+    store.dive_path(70).write_text(moved)
+    put_in = text.replace("10:00", "08:00").replace("duration_min: 45", f"duration_min: {minutes}")
+    store.dive_path(1).write_text(put_in)
+    await store.reload()
+    assert store.dives[1].duration_min == minutes and store.dives[70].time_in == "10:05"
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+
+
 async def test_signing_goes_on_when_the_dive_is_renumbered_meanwhile(
     owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
 ) -> None:

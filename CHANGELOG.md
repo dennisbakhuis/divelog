@@ -69,9 +69,13 @@ unless a section says otherwise.
   person or site has the number or id by then. After a load that failed, the next write reads the
   log again first, and is refused when that fails too. Whether a person, site or region is still
   used is checked at the moment it is deleted.
-- Server: a rebase or merge that was cut off when the server stopped is undone at the next start.
-  Commits made on top of it go back on the branch, and what was checked out stays under
-  `refs/divelog/saved`. Writes no longer wait while a pull fetches.
+- Server: a rebase or merge that was cut off when the server stopped is undone at the next start,
+  and a pull is finished, of the log and of the commons. Commits made on top of a rebase go back
+  on the branch, and every file as it was, also changed by hand, stays under
+  `refs/divelog/saved`. A lock file that cannot be removed is reported and does not stop the
+  start. Writes no longer wait while a pull fetches.
+- Kit: when the server refuses a new site or dive for another reason than a taken id or number,
+  the form shows that reason.
 - Server: every change of a dive, site, person, trip, region, map, gear item or attachment is made
   to the record as it is at that moment, so an upload or a form no longer undoes a change saved
   while it was busy. Publishing several drafts skips one that was deleted or changed meanwhile.

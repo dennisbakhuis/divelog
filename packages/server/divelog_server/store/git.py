@@ -12,11 +12,13 @@ is running is pushed by that same background task before it ends.
 When a rebase or a pull brings in commits made elsewhere, :attr:`GitRepo.on_incoming` runs
 before the lock is released, so that no writer works on records from before them.
 
-A server that is stopped halfway can leave a rebase unfinished. :meth:`GitRepo.settle` undoes
-that at the next start, before the files are read.
+A server that is stopped halfway can leave a rebase or a fast-forward unfinished, with files cut
+off. A marker in the git folder tells, and :meth:`GitRepo.settle` repairs it at the next start,
+before the files are read.
 """
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -25,8 +27,12 @@ import shutil
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+from divelog_server.store.files import write_text
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +42,26 @@ LOCK_SECONDS = 5
 SAVED_REFS = "refs/divelog/saved"
 SYSTEM_KNOWN_HOSTS = Path("/etc/ssh/ssh_known_hosts")
 
+MARKER = "divelog-update"
+
 Incoming = Callable[[frozenset[str] | None], Awaitable[None]]
 """Called with the paths that commits from elsewhere changed; None when git cannot tell."""
+
+
+@dataclass(frozen=True)
+class _Update:
+    """An update of the files: the branch, its commit before, and the commit to go to."""
+
+    branch: str
+    before: str
+    target: str
+
+
+def _read_marker(path: Path) -> _Update | None:
+    try:
+        return _Update(**json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 class GitRepo:
@@ -128,72 +152,194 @@ class GitRepo:
         out, _ = await proc.communicate()
         return proc.returncode or 0, out.decode(errors="replace").strip()
 
-    def _run_now(self, *args: str) -> tuple[int, str]:
+    def _run_now(self, *args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
         done = subprocess.run(
             ["git", "-C", str(self.root), *args],
             capture_output=True,
             text=True,
             errors="replace",
-            env=self._env(),
+            env=self._env() | (env or {}),
             check=False,
         )
         return done.returncode, (done.stdout or done.stderr).strip()
 
-    def settle(self) -> None:
-        """Undo a rebase or merge that a stopped server left halfway; call it before a load.
-
-        The branch is checked out again as it was before. Commits made on the unfinished rebase
-        are put back on the branch, and what was checked out stays under ``refs/divelog/saved``.
-        Lock files of git that stay for some seconds belong to no running command and go too.
-        """
-        if not self.enabled:
-            return
+    def _git_dir(self) -> Path | None:
         code, out = self._run_now("rev-parse", "--absolute-git-dir")
-        if code != 0:
+        return Path(out) if code == 0 else None
+
+    def settle(self) -> None:
+        """Repair what a command that was cut off left halfway; call it before a load.
+
+        A rebase or merge is undone, commits made on top of the rebase are put back on the
+        branch, and a fast-forward (see :meth:`_move`) is finished. What was checked out stays
+        under ``refs/divelog/saved``; without that nothing is changed. Lock files of git that
+        stay for some seconds belong to no running command and go too.
+        """
+        git_dir = self._git_dir() if self.enabled else None
+        if git_dir is None:
             return
-        git_dir = Path(out)
         self._clear_locks(git_dir)
-        rebase = next((d for d in _REBASE_DIRS if (git_dir / d).is_dir()), None)
-        if rebase is not None:
-            self._undo_rebase(git_dir / rebase)
-        elif (git_dir / "MERGE_HEAD").exists():
-            saved = self._save()
-            code, _ = self._run_now("merge", "--abort")
-            if code != 0:
-                self._run_now("reset", "--merge")
-            logger.warning("git: undid an unfinished merge%s", saved)
+        marker = git_dir / MARKER
+        update = _read_marker(marker)
+        rebase = next((git_dir / d for d in _REBASE_DIRS if (git_dir / d).is_dir()), None)
+        merging = (git_dir / "MERGE_HEAD").exists()
+        if rebase or merging or (update and not self._finished(update)):
+            branch = self._rebased_branch(rebase) if rebase else (update or self._here()).branch
+            self._repair(marker, branch, update, rebase, merging)
+        elif update:
+            self._unmark(marker)
         code, _ = self._run_now("symbolic-ref", "--quiet", "HEAD")
         if code != 0 and not self.readonly:
             self._fail("git has no branch checked out", "no branch is checked out")
 
+    def _repair(
+        self,
+        marker: Path,
+        branch: str | None,
+        update: _Update | None,
+        rebase: Path | None,
+        merging: bool,
+    ) -> None:
+        if not branch:
+            self._fail("git: a command that was cut off stays halfway", "its branch is unknown")
+            return
+        ref = self._save(marker.parent)
+        if ref is None:
+            self._fail("git: a command that was cut off stays halfway", "nothing could be saved")
+            return
+        _, tip = self._run_now("rev-parse", f"refs/heads/{branch}")
+        target = tip
+        if update and self._run_now("merge-base", "--is-ancestor", tip, update.target)[0] == 0:
+            target = update.target
+        if not self._mark(marker, _Update(branch, tip, target)):
+            return
+        if rebase is not None:
+            self._undo_rebase(rebase, branch)
+        elif merging:
+            self._run_now("merge", "--abort")
+        if rebase is None:
+            self._run_now("symbolic-ref", "HEAD", f"refs/heads/{branch}")
+            code, out = self._run_now("reset", "--hard", "--quiet", target)
+        else:
+            code, out = int(self._here().branch != branch), "the branch cannot be checked out"
+        self._drop_leftovers(update.target if update else self._here().target)
+        if code != 0:
+            self._fail("git: a command that was cut off could not be repaired", out)
+            return
+        logger.warning("git: %s is whole again; what was checked out is kept as %s", branch, ref)
+        self._unmark(marker)
+
+    def _drop_leftovers(self, upstream: str) -> None:
+        """Remove new files that came out of ``upstream`` before the command was cut off."""
+        _, new = self._run_now("ls-files", "--others", "--exclude-standard", "-z")
+        added = ("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z")
+        _, theirs = self._run_now(*added, "HEAD", upstream)
+        for name in {*new.split("\0")} & {*theirs.split("\0")} - {""}:
+            with suppress(OSError):
+                (self.root / name).unlink()
+
+    def _here(self) -> _Update:
+        _, branch = self._run_now("symbolic-ref", "--quiet", "--short", "HEAD")
+        _, head = self._run_now("rev-parse", "HEAD")
+        code, target = self._run_now("rev-parse", "--verify", "--quiet", "@{upstream}")
+        return _Update(branch, head, target if code == 0 else head)
+
+    def _finished(self, update: _Update) -> bool:
+        """Whether the update got to its end: git moves the branch last, after the files."""
+        now = self._here()
+        return now.branch == update.branch and now.before != update.before
+
+    def _mark(self, marker: Path, update: _Update) -> bool:
+        try:
+            write_text(marker, json.dumps(asdict(update)))
+        except OSError as exc:
+            self._fail("git: the checkout cannot be written", str(exc))
+            return False
+        return True
+
+    def _unmark(self, marker: Path) -> None:
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError as exc:
+            self._fail("git: the checkout cannot be written", str(exc))
+
+    def _start_move(self) -> Path | None:
+        """Note the update that comes, after repairing one that was cut off before."""
+        git_dir = self._git_dir()
+        if git_dir is None:
+            return None
+        marker = git_dir / MARKER
+        if marker.exists():
+            self.settle()
+        here = self._here()
+        ready = not marker.exists() and here.branch and self._mark(marker, here)
+        return marker if ready else None
+
+    async def _move(self, *args: str) -> tuple[int, str]:
+        """Run a git command that updates many files, so that it can be finished when cut off.
+
+        A marker in the git folder says what is going on until the command has ended. When git
+        itself was killed or left files behind, that is repaired here and tried once more.
+        """
+        for _ in range(2):
+            marker = await asyncio.to_thread(self._start_move)
+            if marker is None:
+                return 1, self.last_error or "no branch is checked out"
+            _, before = await self._run("status", "--porcelain")
+            code, out = await self._run(*args)
+            if code > 0 and args[0] == "rebase":
+                await self._run("rebase", "--abort")
+            if code == 0 or (code > 0 and before == (await self._run("status", "--porcelain"))[1]):
+                self._unmark(marker)
+                return code, out
+            await asyncio.to_thread(self.settle)
+        return code, out
+
     def _clear_locks(self, git_dir: Path) -> None:
-        heads = git_dir / "refs" / "heads"
-        for lock in (git_dir / "index.lock", git_dir / "HEAD.lock", *heads.rglob("*.lock")):
+        for lock in (*git_dir.glob("*.lock"), *(git_dir / "refs").rglob("*.lock")):
             try:
                 age = time.time() - lock.stat().st_mtime
                 time.sleep(min(max(LOCK_SECONDS - age, 0), LOCK_SECONDS))
                 lock.unlink()
             except FileNotFoundError:
                 continue
+            except OSError as exc:
+                self._fail(f"git: {lock.name} could not be removed", str(exc))
+                continue
             logger.warning("git: removed %s, left by a command that was stopped", lock.name)
 
-    def _save(self) -> str:
-        """Keep what is checked out, changed files included, under a ref; says where."""
-        code, commit = self._run_now("stash", "create")
-        if code != 0 or not commit:
-            code, commit = self._run_now("rev-parse", "HEAD")
-        if code != 0:
-            return ""
+    def _save(self, git_dir: Path) -> str | None:
+        """Keep all files as they are now, also changed, new and unmerged ones, under a ref."""
+        name = self.author_name or "divelog"
+        email = self.author_email or "divelog@localhost"
+        index = git_dir / "divelog-index"
+        env = {"GIT_INDEX_FILE": str(index)} | {
+            f"GIT_{who}_{what}": value
+            for who in ("AUTHOR", "COMMITTER")
+            for what, value in (("NAME", name), ("EMAIL", email))
+        }
+        try:
+            for step in (("read-tree", "HEAD"), ("add", "-A")):
+                if self._run_now(*step, env=env)[0] != 0:
+                    return None
+            code, tree = self._run_now("write-tree", env=env)
+            _, plain = self._run_now("rev-parse", "HEAD^{tree}")
+            commit = self._run_now("rev-parse", "HEAD")[1]
+            if code == 0 and tree != plain:
+                message = "What was checked out before a repair"
+                code, commit = self._run_now(
+                    "commit-tree", tree, "-p", commit, "-m", message, env=env
+                )
+        finally:
+            for path in (index, index.with_name(f"{index.name}.lock")):
+                with suppress(OSError):
+                    path.unlink(missing_ok=True)
         ref = f"{SAVED_REFS}/{commit[:12]}"
-        self._run_now("update-ref", ref, commit)
-        return f"; what was checked out is kept as {ref}"
+        if code != 0 or self._run_now("update-ref", ref, commit)[0] != 0:
+            return None
+        return ref
 
-    def _undo_rebase(self, folder: Path) -> None:
-        branch = self._rebased_branch(folder)
-        if branch is None:
-            self._fail("git: an unfinished rebase could not be undone", "its branch is unknown")
-            return
-        saved = self._save()
+    def _undo_rebase(self, folder: Path, branch: str) -> None:
         later = self._later_commits(branch)
         self._run_now("rebase", "--abort")
         if folder.is_dir():
@@ -202,7 +348,6 @@ class GitRepo:
         _, now = self._run_now("symbolic-ref", "--quiet", "--short", "HEAD")
         if now != branch:
             self._run_now("checkout", "--quiet", "--force", branch)
-        logger.warning("git: undid an unfinished rebase of %s%s", branch, saved)
         for commit in later:
             code, out = self._run_now("cherry-pick", "--allow-empty", commit)
             if code != 0:
@@ -254,6 +399,11 @@ class GitRepo:
         the state until a push gets through.
         """
         if not self.enabled or self.readonly:
+            return False
+        if (self.root / ".git" / MARKER).exists():
+            self._fail(
+                "git commit refused", "an update of the files was cut off; restart the server"
+            )
             return False
         code, out = await self._run("add", "-A")
         if code != 0:
@@ -336,9 +486,7 @@ class GitRepo:
         """Replay local commits on the fetched upstream; a failed rebase is aborted."""
         async with self.lock:
             before = await self._head()
-            code, out = await self._run("rebase", "--quiet")
-            if code != 0:
-                await self._run("rebase", "--abort")
+            code, out = await self._move("rebase", "--quiet")
             await self._hand_over(before)
         return code, out
 
@@ -375,7 +523,7 @@ class GitRepo:
         """Move the files to the commits fetched last, under :attr:`lock`."""
         async with self.lock:
             before = await self._head()
-            code, out = await self._run("merge", "--ff-only", "--quiet", "@{upstream}")
+            code, out = await self._move("merge", "--ff-only", "--quiet", "@{upstream}")
             await self._hand_over(before)
         return code == 0, out
 

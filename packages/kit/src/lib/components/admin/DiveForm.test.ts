@@ -1190,6 +1190,36 @@ describe('DiveForm errors and site changes', () => {
     unmount(app);
   });
 
+  it.each([
+    ['Dive #8 already exists', true],
+    ['dives/00008.md exists already but is not in use', false],
+  ])(
+    'after a save without an answer, "%s" may mean that it arrived: %s',
+    async (detail, arrived) => {
+      const answers = [
+        () => {
+          throw new TypeError('Failed to fetch');
+        },
+        json({ detail }, 409),
+      ];
+      fakeFetch({ 'POST /api/v1/admin/dives': () => answers.shift()!() });
+      const { target, app } = render({
+        dive: null,
+        template: template(),
+        prefill: { date: '2026-02-08' },
+      });
+      type(control(target, 'Duration (min)')!, '45');
+      type(control(target, 'Max depth (m)')!, '18');
+      for (const said of ['No connection', detail]) {
+        saveButton(target).click();
+        await settle();
+        expect(target.textContent).toContain(said);
+      }
+      expect(target.textContent?.includes('probably did arrive')).toBe(arrived);
+      unmount(app);
+    },
+  );
+
   it('keeps the section the template fills in with the site', () => {
     fakeFetch();
     const { target, app } = render({
