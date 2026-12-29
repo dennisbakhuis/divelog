@@ -165,3 +165,13 @@ export function formatDateRange(start: string, end: string): string {
   if (d0 !== d1) return `${d0}–${d1} ${month(m1)} ${y1}`;
   return `${d0} ${month(m0)} ${y0}`;
 }
+
+/** A CSS `url()` of a file address, which may hold any character of a file name. */
+export function cssUrl(url: string): string {
+  const safe = url.replace(
+    // eslint-disable-next-line no-control-regex
+    /["\\\u0000-\u001f\u007f]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+  );
+  return `url("${safe}")`;
+}

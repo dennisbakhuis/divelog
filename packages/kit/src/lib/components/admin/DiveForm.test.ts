@@ -2482,3 +2482,51 @@ describe('DiveForm sign link to pass on', () => {
     unmount(app);
   });
 });
+
+describe('DiveForm and what visitors see', () => {
+  it('files the guide and the computer records outside the private section', () => {
+    fakeFetch();
+    const { target, app } = render({ dive: fakeDiveAdmin() });
+    const section = (name: string) => target.querySelector(`[data-section="${name}"]`)!;
+    expect(section('private').querySelector('#dl-dive-guide, #dl-dive-computer')).toBeNull();
+    expect(section('essentials').querySelector('#dl-dive-guide')).not.toBeNull();
+    expect(section('gas').querySelector('#dl-dive-computer')).not.toBeNull();
+    unmount(app);
+  });
+
+  it('starts a queued video private', async () => {
+    const calls = fakeFetch({ 'POST /api/v1/admin/dives': json(fakeDiveAdmin({ number: 8 })) });
+    const { target, app } = render({ dive: null });
+    const kind = target.querySelector<HTMLSelectElement>('#dl-dive-queue-kind')!;
+    kind.value = 'video';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    chooseFile(target, 'clip.mp4');
+    type(control(target, 'Duration (min)')!, '45');
+    type(control(target, 'Max depth (m)')!, '18');
+    saveButton(target).click();
+    await settle();
+    await settle();
+    expect(calls.at(-1)!.url).toBe('/api/v1/admin/dives/8/attachments?kind=video&public=false');
+    unmount(app);
+  });
+
+  it('writes no hidden name into the diary, and an alias where there is one', async () => {
+    fakeFetch();
+    const person = (id: string, extra: Partial<PersonPrivate>) =>
+      ({ ...anna, id, slug: id, ...extra }) as PersonPrivate;
+    const { target, app } = render({
+      dive: fakeDiveAdmin({ people_ids: ['h', 'a'], body_md: '' }),
+      people: [
+        person('h', { first_name: 'Hidde', display: 'hidden', alias: null }),
+        person('a', { first_name: 'Arend', display: 'first', alias: 'Eagle' }),
+      ],
+    });
+    button(target, 'Dive facts').click();
+    await settle();
+    const diary = target.querySelector<HTMLTextAreaElement>('#dl-dive-body_md')!;
+    expect(diary.value).toContain('Eagle');
+    expect(diary.value).not.toMatch(/Hidde|Arend/);
+    unmount(app);
+  });
+});

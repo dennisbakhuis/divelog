@@ -9,6 +9,19 @@ unless a section says otherwise.
   underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
   maps, also as `default_map`, the gas note and the site and area names as logged are the owner's
   alone, in the search text too. The mail that asks a buddy to sign still names the place as logged.
+- Kit: slugs and ids are encoded in one place for every API path and page link; `createUrls`
+  takes them raw, so a host must no longer encode them itself.
+- Kit: videos, exports and other files that are not photos start private in the upload forms.
+- Kit: in the dive editor the guide sits under Essentials and the computer records under Gas &
+  kit, as visitors see both. "Dive facts" leaves out hidden people and uses aliases.
+- Kit: a source of a site is a link only when it is a web address, and the download link of an
+  import file saves the file.
+- Kit: odd or oversized site maps, file names and commons names no longer break a page, the sites
+  list or a card. Search looks at the first 100 characters.
+- Kit: the map editor says when a map has points too far out to show and that saving removes them,
+  and does not apply JSON that has them.
+- Kit: Open Graph cards are drawn once and only a few at a time (503 above that), and region
+  panels are kept.
 - Server: a stored file that no record points at, such as the raw file of an import, is served to
   the owner only. It was open to anyone with its address. Map tiles stay public.
 - An uploaded map starts private, in the kit and in the API, because it is often someone else's

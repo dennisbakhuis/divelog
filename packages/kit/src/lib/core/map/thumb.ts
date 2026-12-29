@@ -3,7 +3,7 @@
  * quantised SVG paths in a small integer frame, so a page of two hundred cards
  * ships a few hundred bytes per site instead of the full drawing.
  */
-import type { MapPoint, SiteMap } from '#lib/core/dive/sitemap.js';
+import { extentOf, type MapPoint, type SiteMap } from '#lib/core/dive/sitemap.js';
 
 /** The thumbnail's paths, each one `d` string per layer; empty layers are left out. */
 export type MapThumb = {
@@ -34,6 +34,8 @@ export type MapThumb = {
 
 export const THUMB_SIZE = 120;
 const TOLERANCE = 1.2;
+/** A card goes without its outline rather than holding up the whole list. */
+export const THUMB_MAX_POINTS = 50_000;
 
 /** Douglas–Peucker: the fewest points within `tolerance` of the original line. */
 export function simplify(points: MapPoint[], tolerance: number): MapPoint[] {
@@ -97,11 +99,10 @@ export function mapThumb(map: SiteMap, size = THUMB_SIZE): MapThumb | null {
     ...map.areas.flatMap((a) => a.points),
     ...map.lines.flatMap((l) => l.points),
   ];
-  if (all.length < 2) return null;
-  const minX = Math.min(...all.map((p) => p.x));
-  const minY = Math.min(...all.map((p) => p.y));
-  const spanX = Math.max(...all.map((p) => p.x)) - minX;
-  const spanY = Math.max(...all.map((p) => p.y)) - minY;
+  if (all.length < 2 || all.length > THUMB_MAX_POINTS) return null;
+  const { minX, minY, maxX, maxY } = extentOf(all);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
   const span = Math.max(spanX, spanY);
   if (span <= 0) return null;
   const pad = 4;

@@ -47,7 +47,9 @@
   } from '#lib/core/admin/dive-input.js';
   import { draftNeighbours } from '#lib/core/admin/dive-list.js';
   import { slugify } from '#lib/core/admin/slug.js';
-  import { startsPublic } from '#lib/core/admin/uploads.js';
+  import { diaryName } from '#lib/core/admin/diary.js';
+  import { apiPath } from '#lib/core/dive/config.js';
+  import { startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
   import type { SiteDraft } from '#lib/core/admin/site-create.js';
   import { DEFAULT_SITE_TYPE, waterDefault } from '#lib/core/dive/site-types.js';
   import type {
@@ -287,7 +289,7 @@
    */
   async function storeAddress(row: BuddyRow, email: string): Promise<PersonPrivate> {
     const { person } = await adminJson<PersonDetail>(
-      `/dive/people/${encodeURIComponent(row.slug)}`,
+      apiPath('dive', 'people', row.slug),
       'GET',
       undefined,
       SAVE_TIMEOUT_MS,
@@ -301,7 +303,7 @@
     if (current.id !== row.id)
       throw new AdminApiError(409, `${row.name} was changed elsewhere. Reload the page first.`);
     return adminJson<PersonPrivate>(
-      adminApi('people', encodeURIComponent(row.id)),
+      adminApi('people', row.id),
       'PUT',
       {
         first_name: current.first_name,
@@ -829,7 +831,10 @@
 
   const diaryFacts = $derived({
     site: sites.find((s) => s.id === form.site_id)?.name ?? null,
-    buddies: form.people_ids.flatMap((id) => people.find((p) => p.id === id)?.first_name ?? []),
+    buddies: form.people_ids.flatMap((id) => {
+      const person = people.find((p) => p.id === id);
+      return (person && diaryName(person)) ?? [];
+    }),
     duration: form.duration_min,
     depth: form.max_depth_m,
     water: form.water_temp_c,
@@ -1013,10 +1018,11 @@
   async function uploadQueued(number: number, files: Queued[]) {
     for (const q of files) {
       try {
-        await adminUpload(adminApi('dives', number, 'attachments'), q.file, {
-          kind: q.kind,
-          public: String(q.kind === 'scan' ? false : q.public),
-        });
+        await adminUpload(
+          adminApi('dives', number, 'attachments'),
+          q.file,
+          uploadFields(q.kind, q.public),
+        );
       } catch (err) {
         toast.show({
           kind: 'error',
@@ -1551,6 +1557,9 @@
           </Combobox>
         {/snippet}
       </Field>
+      <Field label="Guide" id={fieldId('guide')} error={err('guide')}>
+        {#snippet children(c)}<input {...c} type="text" bind:value={form.guide} />{/snippet}
+      </Field>
       <Field
         label="Trip"
         id={fieldId('trip_id')}
@@ -1867,6 +1876,14 @@
             />
           {/snippet}
         </Field>
+        <Field
+          label="Computer records"
+          id={fieldId('computer')}
+          error={err('computer')}
+          hint="Perdix dive numbers, e.g. 457, 458"
+        >
+          {#snippet children(c)}<input {...c} type="text" bind:value={computerText} />{/snippet}
+        </Field>
       </div>
     </div>
   </Disclosure>
@@ -2144,9 +2161,6 @@
   >
     <div class="grid" data-section="private">
       <p class="muted wide">Kept in the log, never shown on the public pages.</p>
-      <Field label="Guide" id={fieldId('guide')} error={err('guide')}>
-        {#snippet children(c)}<input {...c} type="text" bind:value={form.guide} />{/snippet}
-      </Field>
       <Field label="Operator / centre" id={fieldId('operator')} error={err('operator')}>
         {#snippet children(c)}<input {...c} type="text" bind:value={form.operator} />{/snippet}
       </Field>
@@ -2158,14 +2172,6 @@
       </Field>
       <Field label="Sketch on the page" id={fieldId('sketch')} error={err('sketch')}>
         {#snippet children(c)}<input {...c} type="text" bind:value={form.sketch} />{/snippet}
-      </Field>
-      <Field
-        label="Computer records"
-        id={fieldId('computer')}
-        error={err('computer')}
-        hint="Perdix dive numbers, e.g. 457, 458"
-      >
-        {#snippet children(c)}<input {...c} type="text" bind:value={computerText} />{/snippet}
       </Field>
     </div>
   </Disclosure>

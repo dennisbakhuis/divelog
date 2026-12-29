@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
   import { goto, refreshAll } from '$app/navigation';
-  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import RegionForm from './RegionForm.svelte';
@@ -18,7 +18,7 @@
       return;
     deleteError = '';
     try {
-      await adminJson(`/admin/regions/${region.id}`, 'DELETE');
+      await adminJson(adminApi('regions', region.id), 'DELETE');
       toast.show({ kind: 'success', message: `${region.name} deleted` });
       await goto(urls.admin.regions());
     } catch (err) {

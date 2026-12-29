@@ -18,7 +18,7 @@ import type {
 } from '#lib/core/dive/types.js';
 import { templatePath } from '#lib/core/admin/dive-input.js';
 import { DEFAULT_LIST_QUERY, pagePath, parseListQuery } from '#lib/core/admin/dive-list.js';
-import type { NewDiveParams } from '#lib/core/dive/config.js';
+import { apiPath, type NewDiveParams } from '#lib/core/dive/config.js';
 import type { Divelog } from '../server/divelog.js';
 import { defineRoute, type PageOwner } from './table.js';
 
@@ -163,7 +163,7 @@ export const siteNewRoute = defineRoute({
 /** The site workspace: the site with the reference data its tabs need. */
 async function siteWorkspace(divelog: Divelog, id: string, event: RequestEvent) {
   const [site, regions] = await Promise.all([
-    divelog.apiOrError<Site>(event, divelog.urls.api(`/admin/sites/${encodeURIComponent(id)}`)),
+    divelog.apiOrError<Site>(event, divelog.urls.api(apiPath('admin', 'sites', id))),
     publicRegions(divelog, event),
   ]);
   return { site, regions };
@@ -227,7 +227,7 @@ export const personEditRoute = defineRoute({
   load: async (divelog, [id], event) => ({
     person: await divelog.apiOrError<PersonPrivate>(
       event,
-      divelog.urls.api(`/admin/people/${encodeURIComponent(id)}`),
+      divelog.urls.api(apiPath('admin', 'people', id)),
     ),
   }),
 });
@@ -252,7 +252,7 @@ export const tripEditRoute = defineRoute({
   load: async (divelog, [slug], event) => ({
     trip: await divelog.apiOrError<TripAdmin>(
       event,
-      divelog.urls.api(`/admin/trips/${encodeURIComponent(slug)}`),
+      divelog.urls.api(apiPath('admin', 'trips', slug)),
     ),
   }),
 });

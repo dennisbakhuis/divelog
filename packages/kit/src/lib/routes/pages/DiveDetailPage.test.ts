@@ -518,3 +518,48 @@ describe('the sign page under hostile input', () => {
     ).toContain('Show my note on the dive page');
   });
 });
+
+describe('files and maps others wrote', () => {
+  it('keeps a file name inside the background address', () => {
+    const url = '/media/a");position:fixed;x:url("';
+    const target = mountPage(
+      null,
+      publicDive({
+        attachments: [
+          { id: 'p', kind: 'photo', mime: 'image/jpeg', url, variants: {}, public: true, sort: 0 },
+        ] as unknown as Dive['attachments'],
+      }),
+    );
+    const background = target.querySelector<HTMLElement>('.head-bg')!;
+    expect(background.style.position).toBe('');
+    expect(background.style.backgroundImage).toContain('%22');
+  });
+
+  it('shows a map with an empty line and an empty depth band', () => {
+    const map = {
+      ...emptySiteMap('sitemap'),
+      id: 'm',
+      revision: 1,
+      lines: [{ id: 'l', kind: 'line', label: 'Rope', depth: null, closed: false, points: [] }],
+      areas: [{ id: 'a', kind: 'depth', label: '', depth: 5, points: [] }],
+    } as unknown as Dive['map'];
+    const target = mountPage(null, publicDive({ map }));
+    expect(target.querySelector('#dive-map')).not.toBeNull();
+  });
+
+  it('leaves impossible points off the map of a dive', () => {
+    const station = { type: 'station', label: '', depth: null };
+    const map = {
+      ...emptySiteMap('stickmap'),
+      id: 'm',
+      revision: 1,
+      nodes: [
+        { id: 'a', x: 0, y: 0, ...station },
+        { id: 'b', x: 30, y: 0, ...station },
+        { id: 'c', x: 1e20, y: 0, ...station },
+      ],
+    } as unknown as Dive['map'];
+    const target = mountPage(null, publicDive({ map }));
+    expect(target.querySelector('#dive-map')!.innerHTML).not.toContain('100000000000000000000');
+  });
+});

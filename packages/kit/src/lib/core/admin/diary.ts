@@ -142,6 +142,16 @@ export interface DiveFacts {
   visibility: number | null;
 }
 
+/** How the diary, which visitors read, names a person: by the alias where set, hidden ones not at all. */
+export function diaryName(person: {
+  first_name: string;
+  alias: string | null;
+  display: string;
+}): string | null {
+  if (person.display === 'hidden') return null;
+  return person.alias || person.first_name;
+}
+
 /** What the form already knows, as a sentence to start from; empty when it knows nothing. */
 export function factsLine(facts: DiveFacts): string {
   const buddies =

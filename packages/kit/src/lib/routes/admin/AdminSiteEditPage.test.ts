@@ -275,3 +275,20 @@ describe('AdminSiteEditPage unsaved-changes guard', () => {
     unmount(app);
   });
 });
+
+describe('deleting a site with an odd id', () => {
+  it('asks for that site only', async () => {
+    const urls = stubFetch();
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+    const { target, app } = render(fakeSite({ id: '../dives/650', dives: 0 }));
+    [...target.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim().startsWith('Delete'))!
+      .click();
+    await settle();
+    expect(urls).toContain('/api/v1/admin/sites/..%2Fdives%2F650');
+    unmount(app);
+  });
+});

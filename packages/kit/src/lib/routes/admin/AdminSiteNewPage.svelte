@@ -18,10 +18,9 @@
 
   /** Where each create button leads: the site, a new dive at it, or its Maps tab. */
   function after(site: Site, action: SiteCreateAction): Promise<void> {
-    const id = encodeURIComponent(site.id);
     if (action === 'log') return goto(urls.admin.newDive({ site: site.id }));
-    if (action === 'map') return goto(`${urls.admin.siteMaps(id)}?draft=${mapKindFor(site)}`);
-    return goto(urls.admin.site(id));
+    if (action === 'map') return goto(`${urls.admin.siteMaps(site.id)}?draft=${mapKindFor(site)}`);
+    return goto(urls.admin.site(site.id));
   }
 </script>
 
@@ -39,7 +38,7 @@
     regions={data.regions}
     headingLevel={2}
     onCreated={after}
-    onUse={(site) => goto(urls.admin.site(encodeURIComponent(site.id)))}
+    onUse={(site) => goto(urls.admin.site(site.id))}
   />
 </section>
 
@@ -48,7 +47,7 @@
     Adopting a commons site needs no new file: the editor opens the commons record, and what you
     save there (notes, prices, own maps and photos) is kept as your overlay.
   </p>
-  <CommonsSearch onUse={(hit) => goto(urls.admin.site(encodeURIComponent(hit.id)))} />
+  <CommonsSearch onUse={(hit) => goto(urls.admin.site(hit.id))} />
 </Disclosure>
 
 <style>

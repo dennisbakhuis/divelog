@@ -196,6 +196,10 @@ function haystack(dive: DiveListItem): string {
     .join(' ');
 }
 
+/** A search costs far more than its length, for a long word most of all. */
+const MAX_QUERY = 100;
+const MAX_FUZZY_TERM = 24;
+
 const indexes = new WeakMap<DiveListItem[], MiniSearch<DiveListItem>>();
 
 /** One full-text index per list instance; the list is fetched once, so this is built once. */
@@ -209,7 +213,11 @@ function indexFor(dives: DiveListItem[]): MiniSearch<DiveListItem> {
         if (field === 'number') return String(dive.number);
         return dive.search_text || haystack(dive);
       },
-      searchOptions: { prefix: true, fuzzy: 0.15, combineWith: 'AND' },
+      searchOptions: {
+        prefix: true,
+        fuzzy: (term) => (term.length <= MAX_FUZZY_TERM ? 0.15 : false),
+        combineWith: 'AND',
+      },
     });
     index.addAll(dives);
     indexes.set(dives, index);
@@ -219,7 +227,7 @@ function indexFor(dives: DiveListItem[]): MiniSearch<DiveListItem> {
 
 /** The dive numbers matching a free-text query, or null when there is no query. */
 export function searchNumbers(dives: DiveListItem[], q: string): Set<number> | null {
-  const query = q.trim();
+  const query = q.trim().slice(0, MAX_QUERY);
   if (!query) return null;
   const hits = indexFor(dives).search(query);
   return new Set(hits.map((h) => Number(h.id)));

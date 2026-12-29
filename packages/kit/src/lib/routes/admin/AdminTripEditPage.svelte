@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AdminDataFor } from '../admin';
   import { goto, refreshAll } from '$app/navigation';
-  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import type { TripAdmin, TripIn } from '#lib/core/dive/types.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
@@ -41,7 +41,7 @@
     };
     try {
       if (data.trip.custom) {
-        await adminJson(`/admin/trips/${data.trip.slug}`, 'PUT', body);
+        await adminJson(adminApi('trips', data.trip.slug), 'PUT', body);
       } else {
         await adminJson('/admin/trips', 'POST', body);
       }
@@ -65,7 +65,7 @@
       return;
     error = '';
     try {
-      await adminJson(`/admin/trips/${data.trip.slug}`, 'DELETE');
+      await adminJson(adminApi('trips', data.trip.slug), 'DELETE');
       await goto(urls.admin.trips());
     } catch (err) {
       error = err instanceof AdminApiError ? err.message : 'Could not remove override';

@@ -458,7 +458,7 @@
         {const link = $derived(linkOf(row))}
         <li class="row" data-state={row.state} data-buddy={row.id}>
           <div class="who">
-            <a href={urls.admin.person(encodeURIComponent(row.id))}>{row.name}</a>
+            <a href={urls.admin.person(row.id)}>{row.name}</a>
             <span class="state">{stateLine(row)}</span>
           </div>
           {#if !row.email && row.state !== 'signed'}{@render address(row)}{/if}

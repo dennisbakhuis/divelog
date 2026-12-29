@@ -159,6 +159,11 @@ export function crosses(a: Point, b: Point, box: LabelBox): boolean {
   return true;
 }
 
+/** Far more labels than a screen can hold; the least important of a longer list are dropped. */
+export const MAX_LABELS = 1500;
+/** Labels times segments beyond which crossing lines is no longer weighed: it takes too long. */
+export const MAX_CROSSING_CHECKS = 5_000_000;
+
 /**
  * Greedy placement: candidates claim space by priority (ties keep their order). Each takes, of its
  * spots inside the frame that touch neither an obstacle nor a label placed before it, the one that
@@ -173,10 +178,12 @@ export function placeLabels(
   const order = candidates
     .map((c, i) => ({ c, i }))
     .sort((a, b) => a.c.priority - b.c.priority || a.i - b.i)
-    .map(({ c }) => c);
+    .map(({ c }) => c)
+    .slice(0, MAX_LABELS);
   const placed = new Map<string, PlacedLabel>();
   const taken: PlacedLabel[] = [];
-  const lines = segments.map((s) => ({
+  const weighed = order.length * segments.length <= MAX_CROSSING_CHECKS;
+  const lines = (weighed ? segments : []).map((s) => ({
     ...s,
     bounds: {
       x: Math.min(s.a.x, s.b.x),

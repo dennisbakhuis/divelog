@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
   import {
+    adminApi,
     adminJson,
     adminUpload,
     AdminApiError,
@@ -24,6 +25,7 @@
     emptySiteMap,
     mapSummary,
     normalizeSiteMap,
+    farPointCount,
     seedDraft,
     siteOrigin,
     type MapKind,
@@ -132,8 +134,11 @@
   let shape = $state.raw<UnfinishedShape | null>(null);
   let editor = $state<ReturnType<typeof SiteMapEditor>>();
 
+  /** Points of the stored map that the editor cannot show: saving it changes it. */
+  const tooFar = $derived(farPointCount(shownMap));
+
   /** A new draft holds unsaved work from the start (it exists nowhere else), unless blank. */
-  const unsaved = $derived(dirty || !!shape || (isNew && !blank));
+  const unsaved = $derived(dirty || !!shape || tooFar > 0 || (isNew && !blank));
 
   // ── Unsaved work stays in this browser ──
 
@@ -259,7 +264,7 @@
     if (!wanted || (unsaved && !(await mayDiscard()))) return;
     copying = true;
     try {
-      const copy = await adminJson<SiteMapOut>(`/admin/maps/${map.id}/copy`, 'POST');
+      const copy = await adminJson<SiteMapOut>(adminApi('maps', map.id, 'copy'), 'POST');
       // Something may have been drawn while the server was busy.
       if (!unsaved || (await mayDiscard())) {
         show(copy.id, copy, false);
@@ -323,7 +328,7 @@
     try {
       const body: SiteMapSeedIn = { source: 'osm' };
       const seed = await adminJson<SiteMapSeedOut>(
-        `/admin/sites/${encodeURIComponent(site.id)}/maps/seed`,
+        adminApi('sites', site.id, 'maps', 'seed'),
         'POST',
         body,
       );
@@ -352,7 +357,7 @@
     signedOut = false;
     try {
       const attachment = await adminUpload<Attachment>(
-        `/admin/sites/${encodeURIComponent(site.id)}/attachments`,
+        adminApi('sites', site.id, 'attachments'),
         file,
         { kind: 'map', public: 'false' },
       );
@@ -378,6 +383,8 @@
   async function save() {
     editor?.finishShape();
     if (!draft || openId === null) return;
+    // Untouched, the drawing is still the stored one; what is saved is what the editor shows.
+    if (tooFar) draft = normalizeSiteMap(draft);
     const sent = draft;
     const sentNote = note;
     // Another map may be opened before the answer comes: the answer is for this one.
@@ -394,7 +401,7 @@
       posted = id === NEW;
       if (posted) sentMap = { known: drawn.map((m) => m.id), drawing: drawingOf(sent) };
       const stored = await adminJson<SiteMapOut>(
-        id === NEW ? `/admin/sites/${encodeURIComponent(siteId)}/maps` : `/admin/maps/${id}`,
+        id === NEW ? adminApi('sites', siteId, 'maps') : adminApi('maps', id),
         id === NEW ? 'POST' : 'PUT',
         { data: sent, note: sentNote.trim() || title },
         SAVE_TIMEOUT_MS,
@@ -449,12 +456,7 @@
 
   /** The id of a new map that was stored although its answer never came. */
   async function arrived(sent: SentMap): Promise<string | null> {
-    const now = await adminJson<Site>(
-      `/admin/sites/${encodeURIComponent(siteId)}`,
-      'GET',
-      undefined,
-      SAVE_TIMEOUT_MS,
-    );
+    const now = await adminJson<Site>(adminApi('sites', siteId), 'GET', undefined, SAVE_TIMEOUT_MS);
     const maps = now.maps.flatMap((m: MapRef) => (m.drawn ? [m.drawn] : []));
     const found = maps.find((m) => !sent.known.includes(m.id) && drawingOf(m) === sent.drawing);
     return found?.id ?? null;
@@ -471,7 +473,7 @@
       return;
 
     try {
-      await adminJson(`/admin/maps/${map.id}`, 'DELETE');
+      await adminJson(adminApi('maps', map.id), 'DELETE');
     } catch (err) {
       toast.show({
         kind: 'error',
@@ -489,7 +491,7 @@
     const order = drawn.map((m) => m.id);
     [order[i], order[j]] = [order[j], order[i]];
     try {
-      await adminJson(`/admin/sites/${encodeURIComponent(site.id)}/maps/order`, 'PUT', order);
+      await adminJson(adminApi('sites', site.id, 'maps', 'order'), 'PUT', order);
       announce(`Moved ${delta < 0 ? 'up' : 'down'}`);
     } catch (err) {
       toast.show({
@@ -502,7 +504,7 @@
 
   async function makeFirst(map: SiteMapOut) {
     try {
-      await adminJson(`/admin/sites/${encodeURIComponent(site.id)}`, 'PATCH', {
+      await adminJson(adminApi('sites', site.id), 'PATCH', {
         default_map: `drawn:${map.id}`,
       });
       toast.show({
@@ -673,6 +675,7 @@
         <SiteMapEditor
           bind:this={editor}
           {shape}
+          {tooFar}
           onShape={(next) => {
             shape = next;
             if (unsaved) keepSoon();

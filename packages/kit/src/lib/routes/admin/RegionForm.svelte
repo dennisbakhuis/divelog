@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
   import { slugify } from '#lib/core/admin/slug.js';
   import type { Region, RegionIn } from '#lib/core/dive/types.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
@@ -49,7 +49,7 @@
     saving = true;
     try {
       const saved = region
-        ? await adminJson<Region>(`/admin/regions/${region.id}`, 'PUT', body())
+        ? await adminJson<Region>(adminApi('regions', region.id), 'PUT', body())
         : await adminJson<Region>('/admin/regions', 'POST', body());
       toast.show({ kind: 'success', message: `${saved.name} ${region ? 'saved' : 'created'}` });
       await onSaved(saved);

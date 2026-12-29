@@ -3,7 +3,7 @@
  * (dev) or Caddy (prod) proxies /api/* to the backend on the same origin,
  * so the session cookie rides along without any CORS.
  */
-import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
+import { apiPath, DEFAULT_CONFIG } from '#lib/core/dive/config.js';
 
 let apiBase = DEFAULT_CONFIG.apiBase;
 
@@ -76,9 +76,9 @@ async function handle<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** A path under the owner API, relative to the API base: `adminApi('dives', 650)`. */
+/** A path under the owner API from raw parts, encoded here: `adminApi('dives', 650)`. */
 export function adminApi(...segments: (string | number)[]): string {
-  return ['', 'admin', ...segments].join('/');
+  return apiPath('admin', ...segments);
 }
 
 /** How long a save may stay without an answer: Safari itself waits minutes. */

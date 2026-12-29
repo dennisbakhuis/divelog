@@ -1048,3 +1048,12 @@ describe('AdminImportPage', () => {
     });
   });
 });
+
+describe('the import history', () => {
+  it('saves a stored import file instead of opening it', () => {
+    const { target, app } = render();
+    const link = target.querySelector<HTMLAnchorElement>('.download a')!;
+    expect(link.getAttribute('download')).toBe('perdix.xml');
+    void unmount(app);
+  });
+});

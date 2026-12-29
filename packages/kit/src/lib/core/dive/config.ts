@@ -124,13 +124,29 @@ function withHash(path: string, hash?: string): string {
   return hash === undefined ? path : `${path}#${hash}`;
 }
 
+/**
+ * One slug or id as one part of a URL path. A part that is `.` or `..` would be resolved away
+ * by the URL parser, even with `%2E` for its dots, so those are encoded twice and name nothing.
+ */
+export function pathPart(value: string | number): string {
+  // A lone surrogate would make `encodeURIComponent` throw.
+  const text = String(value).replace(/\p{Surrogate}/gu, '\uFFFD');
+  if (text === '.' || text === '..') return encodeURIComponent(text.replace(/\./g, '%2E'));
+  return encodeURIComponent(text);
+}
+
+/** A path under the API base from raw parts: `apiPath('dive', 'sites', slug)`. */
+export function apiPath(...parts: (string | number)[]): string {
+  return ['', ...parts.map(pathPart)].join('/');
+}
+
 function trimSlash(path: string): string {
   return path.replace(/\/+$/, '');
 }
 
 /**
- * Pure URL builder for a config. Path segments are inserted as given (callers
- * encode where they need to), so the default config yields today's paths exactly.
+ * Pure URL builder for a config. Slugs and ids are taken raw and encoded here, so callers must
+ * not encode them.
  */
 export function createUrls(config: DivelogConfig) {
   const base = trimSlash(config.basePath);
@@ -151,40 +167,41 @@ export function createUrls(config: DivelogConfig) {
      */
     dive: (n: number | string, hashOrOptions?: string | DiveUrlOptions): string => {
       const options = typeof hashOrOptions === 'string' ? { hash: hashOrOptions } : hashOrOptions;
-      return withHash(withQuery(`${base}/${n}`, { sign: options?.sign }), options?.hash);
+      return withHash(withQuery(`${base}/${pathPart(n)}`, { sign: options?.sign }), options?.hash);
     },
     sites: (): string => `${base}/sites`,
-    site: (slug: string): string => `${base}/sites/${slug}`,
+    site: (slug: string): string => `${base}/sites/${pathPart(slug)}`,
     trips: (): string => `${base}/trips`,
-    trip: (slug: string): string => `${base}/trips/${slug}`,
+    trip: (slug: string): string => `${base}/trips/${pathPart(slug)}`,
     people: (): string => `${base}/people`,
-    person: (slug: string): string => `${base}/people/${slug}`,
-    region: (id: string): string => `${base}/regions/${id}`,
+    person: (slug: string): string => `${base}/people/${pathPart(slug)}`,
+    region: (id: string): string => `${base}/regions/${pathPart(id)}`,
     gear: (hash?: string): string => withHash(`${base}/gear`, hash),
-    og: (kind: OgKind, id: number | string): string => `${base}/og/${kind}/${id}.png`,
+    og: (kind: OgKind, id: number | string): string => `${base}/og/${kind}/${pathPart(id)}.png`,
     admin: {
       base: admin,
       root: (): string => admin || '/',
       /** The dive list; `params` filter it (`{ status: 'draft' }`). */
       dives: (params?: QueryParams): string => withQuery(`${admin}/dives`, params),
-      dive: (n: number | string, hash?: string): string => withHash(`${admin}/dives/${n}`, hash),
+      dive: (n: number | string, hash?: string): string =>
+        withHash(`${admin}/dives/${pathPart(n)}`, hash),
       newDive: (params?: NewDiveParams): string =>
         withQuery(
           `${admin}/dives/new`,
           params ? Object.fromEntries(Object.entries(params).filter(([, v]) => v)) : undefined,
         ),
       sites: (): string => `${admin}/sites`,
-      site: (id: string): string => `${admin}/sites/${id}`,
-      siteMaps: (id: string): string => `${admin}/sites/${id}/maps`,
+      site: (id: string): string => `${admin}/sites/${pathPart(id)}`,
+      siteMaps: (id: string): string => `${admin}/sites/${pathPart(id)}/maps`,
       newSite: (): string => `${admin}/sites/new`,
       regions: (): string => `${admin}/regions`,
-      region: (id: string): string => `${admin}/regions/${id}`,
+      region: (id: string): string => `${admin}/regions/${pathPart(id)}`,
       newRegion: (): string => `${admin}/regions/new`,
       people: (): string => `${admin}/people`,
-      person: (id: string): string => `${admin}/people/${id}`,
+      person: (id: string): string => `${admin}/people/${pathPart(id)}`,
       newPerson: (): string => `${admin}/people/new`,
       trips: (): string => `${admin}/trips`,
-      trip: (slug: string): string => `${admin}/trips/${slug}`,
+      trip: (slug: string): string => `${admin}/trips/${pathPart(slug)}`,
       newTrip: (): string => `${admin}/trips/new`,
       gear: (): string => `${admin}/gear`,
       import: (): string => `${admin}/import`,

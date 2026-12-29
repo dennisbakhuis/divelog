@@ -22,7 +22,7 @@ import type {
   TripSummary,
 } from '#lib/core/dive/types.js';
 import { formatDateRange } from '#lib/core/dive/format.js';
-import { titleSuffix } from '#lib/core/dive/config.js';
+import { apiPath, titleSuffix } from '#lib/core/dive/config.js';
 import {
   landPath,
   MAP_HEIGHT,
@@ -183,7 +183,7 @@ async function signPageOf(
   try {
     return await divelog.api<SignPage>(
       event.fetch,
-      divelog.urls.api(`/dive/sign/${encodeURIComponent(token)}`),
+      divelog.urls.api(apiPath('dive', 'sign', token)),
     );
   } catch (err) {
     if (err instanceof ApiError && (err.status === 410 || err.status === 404)) return 'gone';
@@ -257,7 +257,7 @@ export const siteRoute = defineRoute({
   load: async (divelog, [slug], event) => {
     const data = await divelog.apiOrError<SiteDetail>(
       event,
-      divelog.urls.api(`/dive/sites/${slug}`),
+      divelog.urls.api(apiPath('dive', 'sites', slug)),
     );
     const point =
       data.site.lat !== null && data.site.lon !== null
@@ -266,7 +266,7 @@ export const siteRoute = defineRoute({
     return {
       ...data,
       map: { landPath, spherePath, width: MAP_WIDTH, height: MAP_HEIGHT, point },
-      editHref: divelog.urls.admin.site(encodeURIComponent(data.site.id)),
+      editHref: divelog.urls.admin.site(data.site.id),
     };
   },
   meta: ({ site, dives }, divelog) => ({
@@ -282,9 +282,9 @@ export const siteMapRedirect = defineRedirect({
   to: async (divelog, [slug], event) => {
     const { site } = await divelog.apiOrError<{ site: Site }>(
       event,
-      divelog.urls.api(`/dive/sites/${slug}`),
+      divelog.urls.api(apiPath('dive', 'sites', slug)),
     );
-    return divelog.urls.admin.siteMaps(encodeURIComponent(site.id));
+    return divelog.urls.admin.siteMaps(site.id);
   },
 });
 
@@ -304,11 +304,14 @@ export const regionRoute = defineRoute({
   page: 'region',
   pattern: /^regions\/([^/]+)$/,
   load: async (divelog, [id], event) => {
-    const region = await divelog.apiOrError<Region>(event, divelog.urls.api(`/dive/regions/${id}`));
+    const region = await divelog.apiOrError<Region>(
+      event,
+      divelog.urls.api(apiPath('dive', 'regions', id)),
+    );
     return {
       region,
       map: await regionMap(region.id, region.name, region.map_sites),
-      editHref: divelog.urls.admin.region(encodeURIComponent(region.id)),
+      editHref: divelog.urls.admin.region(region.id),
     };
   },
   meta: ({ region }, divelog) => ({
@@ -332,7 +335,7 @@ export const tripRoute = defineRoute({
   load: async (divelog, [slug], event) => {
     const data = await divelog.apiOrError<TripDetail>(
       event,
-      divelog.urls.api(`/dive/trips/${slug}`),
+      divelog.urls.api(apiPath('dive', 'trips', slug)),
     );
     const { trip } = data;
     return {
@@ -366,7 +369,7 @@ export const personRoute = defineRoute({
   load: async (divelog, [slug], event) => {
     const data = await divelog.apiOrError<PersonDetail>(
       event,
-      divelog.urls.api(`/dive/people/${slug}`),
+      divelog.urls.api(apiPath('dive', 'people', slug)),
     );
     return {
       ...data,
@@ -378,7 +381,7 @@ export const personRoute = defineRoute({
         dots: worldDots(data.map_sites),
       },
       editHref: data.person.private
-        ? divelog.urls.admin.person(encodeURIComponent(data.person.private.id))
+        ? divelog.urls.admin.person(data.person.private.id)
         : divelog.urls.admin.people(),
     };
   },
