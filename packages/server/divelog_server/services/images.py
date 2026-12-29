@@ -28,6 +28,7 @@ from divelog_server.core.memory import (
     keep_little_freed_memory,
     return_freed_memory,
 )
+from divelog_server.core.work_folder import DiskTrouble, says_disk_trouble, work_folder
 from divelog_server.services.heif_tiles import open_tiled
 
 register_heif_opener()
@@ -87,6 +88,9 @@ GIF_BYTES = 6
 LOSSLESS_BYTES = 4
 LOSSLESS_MARK_WITHIN = 4096
 TOO_LARGE = "This photo is too large for the server: save it as JPEG, or make it smaller."
+NO_ROOM = (
+    "The server is short of memory right now. Try again in a minute, or make the photo smaller."
+)
 
 logger = logging.getLogger(__name__)
 _photo_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="photo")
@@ -445,7 +449,7 @@ def _with_room(choices: list[_Photo]) -> _Photo:
         needed // 1_000_000,
         (room or 0) // 1_000_000,
     )
-    raise NoRoomForPhoto(TOO_LARGE)
+    raise NoRoomForPhoto(NO_ROOM)
 
 
 def memory_needed(photo: _Photo) -> int:
@@ -709,6 +713,8 @@ def process_image(data: PhotoData, *, square: bool = False) -> ProcessedImage:
         Processing the photo would take more than ``PHOTO_MEMORY_MB``; it is not decoded.
     NoRoomForPhoto
         The same for what the container has left now.
+    DiskTrouble
+        The working files cannot be written.
     OSError
         The photo cannot be read.
     """
@@ -719,7 +725,7 @@ def process_image(data: PhotoData, *, square: bool = False) -> ProcessedImage:
 
 
 def _processed(data: PhotoData, photo: _Photo, square: bool) -> ProcessedImage:
-    with TemporaryDirectory(prefix="photo-") as name:
+    with TemporaryDirectory(prefix="photo-", dir=work_folder()) as name:
         folder = Path(name)
         try:
             if photo.format in ("JPEG", "PNG") and not photo.held_bytes:
@@ -730,6 +736,8 @@ def _processed(data: PhotoData, photo: _Photo, square: bool) -> ProcessedImage:
             kind = "PNG" if photo.alpha else "JPEG"
             return _render(mapped_file(path), kind, photo, square, folder)
         except _vips().Error as exc:
+            if says_disk_trouble(str(exc)):
+                raise DiskTrouble from exc
             raise OSError(f"cannot read the photo: {exc}") from exc
 
 

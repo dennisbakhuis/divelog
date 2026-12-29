@@ -59,7 +59,7 @@ Sessions that ended and links that expired leave `STATE_DIR` with the next chang
 | `/data/repo` | git checkout of the personal log (`DATA_ROOT`) | the git remote |
 | `/data/commons` | read-only git checkout of `divelog-sites` (`COMMONS_ROOT`), optional | upstream |
 | `/data/media` | media store when `STORAGE_BACKEND=local` (`MEDIA_ROOT`): uploads, scans, WebP variants, `tiles/` | your file backup, or use S3 |
-| `/data/state` | sessions, magic-link tokens, invites to sign a dive, lazily rendered variants, the git server's key when none was given (`STATE_DIR`) | nothing; losing it signs you out and ends open sign links |
+| `/data/state` | sessions, magic-link tokens, invites to sign a dive, lazily rendered variants, uploads in progress (`tmp/`), the git server's key when none was given (`STATE_DIR`) | nothing; losing it signs you out and ends open sign links |
 
 The container runs as uid 1001 and treats `/data/repo` and `/data/commons` as git safe
 directories, so a checkout owned by another user on the host still works.
@@ -156,9 +156,11 @@ the limit is too low for the size of the log. It keeps 10 MB free, so with the s
 256 MB a progressive JPEG of 12 megapixels only just fits, and may be refused while other uploads
 are busy.
 
-While a photo is processed, its upload and working files are in the temporary directory (`/tmp`,
-or `TMPDIR`): up to about 100 MB for a short time. Keep that on disk. In a `tmpfs` those files
-count as memory of the container.
+Uploads and working files go to `tmp/` in `STATE_DIR`, up to about 110 MB for a short time. The
+server makes that folder at the start, for its own user only, and empties it of what a crash left.
+`/tmp` may therefore be a `tmpfs`, and the container `read_only`. Keep `STATE_DIR` itself on disk: in
+memory those files would count as memory of the container. With a full disk an upload is refused
+(507) and nothing of it is stored.
 
 ## First start
 

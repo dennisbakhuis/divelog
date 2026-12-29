@@ -180,6 +180,9 @@ unless a section says otherwise.
   tenth larger, the smaller sizes about a twentieth. A grey PNG of 16 bits keeps its shades. The
   comment in a JPEG is removed with the other metadata. New dependencies: `pyvips` and
   `pyvips-binary`, which has libvips (LGPL) in it, and `cffi`.
+- Server: uploads and photos in progress are kept in `STATE_DIR/tmp`, not in `/tmp`, which may be in
+  memory. A photo that the server has no memory for at that moment gets a message of its own (503),
+  and a full disk is named as such (507); a photo is stored whole or not at all.
 - Server: an upload may be 20 MB (`MAX_UPLOAD_BYTES`, was 50 MB). The answer to a larger one names
   the limit, for attachments and all imports, and arrives also while the browser is still sending.
   At most two uploads are received at a time.

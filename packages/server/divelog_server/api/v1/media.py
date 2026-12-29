@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from divelog_server.core.config import get_settings
 from divelog_server.core.deps import OptionalOwnerDep, StateDep, StoreDep
+from divelog_server.core.work_folder import is_disk_trouble
 from divelog_server.services import signing
 from divelog_server.services.images import PhotoData, mapped_file, process_image, run_photo_job
 from divelog_server.services.storage import (
@@ -138,7 +139,9 @@ class _Variants:
             return process_image(data, square=square).variants
         except MemoryError:
             raise
-        except Exception:
+        except Exception as exc:
+            if is_disk_trouble(exc):
+                raise
             logger.warning("%s could not be rendered", self.original, exc_info=True)
             return None
 
@@ -212,6 +215,9 @@ async def serve_commons_file(path: str, request: Request, store: StoreDep) -> Re
     except MemoryError as exc:
         raise HTTPException(status_code=503, headers={"Retry-After": "60"}) from exc
     except OSError as exc:
+        if is_disk_trouble(exc) and original.is_file():
+            logger.error("no sizes of %s: %s", original, exc)
+            raise HTTPException(status_code=503, headers={"Retry-After": "60"}) from None
         raise HTTPException(status_code=404) from exc
     if not found:
         raise HTTPException(status_code=404)

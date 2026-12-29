@@ -1,6 +1,7 @@
 """Owner-only endpoints behind the session cookie: everything that writes."""
 
 import asyncio
+import contextlib
 import logging
 import re
 import unicodedata
@@ -17,6 +18,7 @@ from divelog_server.api.v1.public import region_out
 from divelog_server.core.body_limit import over_upload_limit
 from divelog_server.core.config import get_settings
 from divelog_server.core.deps import StateDep, StoreDep, require_owner
+from divelog_server.core.work_folder import DISK_TROUBLE, is_disk_trouble
 from divelog_server.importers.dive_match import Choice, match_dive, parse_choices
 from divelog_server.importers.shearwater import ShearwaterDive, parse_shearwater
 from divelog_server.importers.shearwater_cloud import CloudDive, open_export
@@ -83,6 +85,7 @@ from divelog_server.services.markdown import render
 from divelog_server.services.overpass import OverpassClient, OverpassError, get_overpass_client
 from divelog_server.services.storage import (
     COMMONS_PREFIX,
+    Content,
     Storage,
     file_headers,
     get_storage,
@@ -678,6 +681,22 @@ def _processed_photo(file: IO[bytes], square: bool) -> ProcessedImage | None:
     return process_image(data, square=square) if image_format(data) is not None else None
 
 
+async def _put_all(storage: Storage, contents: dict[str, tuple[Content, str]]) -> None:
+    """Store every content with its type under its key, or none when one of them fails."""
+    begun: list[str] = []
+    try:
+        for key, (content, mime) in contents.items():
+            begun.append(key)
+            await storage.put(key, content, mime)
+    except BaseException as exc:
+        for key in begun:
+            with contextlib.suppress(Exception):
+                await storage.delete(key)
+        if is_disk_trouble(exc):
+            raise HTTPException(507, detail=DISK_TROUBLE) from exc
+        raise
+
+
 async def _store_upload(
     file: UploadFile,
     kind: str,
@@ -705,8 +724,10 @@ async def _store_upload(
     taken_at = None
     try:
         processed = await run_photo_job(partial(_processed_photo, file.file, kind == "avatar"))
-    except (PhotoTooLarge, NoRoomForPhoto) as exc:
+    except PhotoTooLarge as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomForPhoto as exc:
+        raise HTTPException(503, detail=str(exc), headers={"Retry-After": "60"}) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Could not read image") from exc
     is_image = processed is not None
@@ -716,10 +737,15 @@ async def _store_upload(
     if processed is not None:
         ext = "png" if processed.original_mime == "image/png" else "jpg"
         key = f"{base}.{ext}"
-        await storage.put(key, processed.original, processed.original_mime)
-        for name, blob in processed.variants.items():
-            await storage.put(variant_key(key, name), blob, "image/webp")
-            variants.append(name)
+        variants = list(processed.variants)
+        contents: dict[str, tuple[Content, str]] = {
+            key: (processed.original, processed.original_mime),
+            **{
+                variant_key(key, name): (blob, "image/webp")
+                for name, blob in processed.variants.items()
+            },
+        }
+        await _put_all(storage, contents)
         width, height = processed.width, processed.height
         taken_at = processed.taken_at
         mime = processed.original_mime
@@ -729,7 +755,7 @@ async def _store_upload(
             (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
         )
         key = f"{base}.{re.sub(r'[^a-z0-9]', '', raw_ext)[:8] or 'bin'}"
-        await storage.put(key, file.file, mime)
+        await _put_all(storage, {key: (file.file, mime)})
 
     return MediaRef(
         id=media_id,

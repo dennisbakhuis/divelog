@@ -815,7 +815,7 @@ def test_a_photo_waits_for_room_and_is_refused_without_it(
     monkeypatch.setattr(images, "container_room", lambda: next(left))
     assert longest_side(data) == 3200
     monkeypatch.setattr(images, "container_room", lambda: 10_000_000)
-    with pytest.raises(images.NoRoomForPhoto, match="save it as JPEG"):
+    with pytest.raises(images.NoRoomForPhoto, match="short of memory right now"):
         process_image(data)
 
 
