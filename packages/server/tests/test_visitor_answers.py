@@ -128,6 +128,7 @@ def hidden_things(fresh_data: None, tmp_path: Path, state: AuthState) -> None:
     _dive(root, 10, site_name_raw="RAWPLACE", area_raw="RAWAREA")
     _dive(root, 11, site="hidden-spring", gas_raw="RAWGAS")
     _dive(root, 12, site_name_raw="RAWPLACE", area_raw="RAWAREA")
+    _dive(root, 13, map_annotation={"map_id": "hidden-spring-1"})
     state.sign_invites[hash_token(TOKEN)] = SignInvite(
         dive=11,
         person="kim_de_boer",
@@ -187,3 +188,12 @@ async def test_owner_keeps_origin_underlay_and_the_logged_names(
     assert {d["site_name"] for d in dive["same_day"]} == {"RAWPLACE"}
     edited = (await owner_client.get("/api/v1/admin/dives/11")).json()
     assert edited["gas_raw"] == "RAWGAS"
+
+
+async def test_the_map_a_dive_is_drawn_on_hides_the_same(
+    client: AsyncClient, owner_client: AsyncClient
+) -> None:
+    shown = (await client.get(f"{API}/dives/13")).json()["map"]
+    assert shown["id"] == "hidden-spring-1"
+    assert shown["origin"] is None and shown["underlay"] is None
+    assert (await owner_client.get(f"{API}/dives/13")).json()["map"]["origin"] is not None
