@@ -61,7 +61,8 @@ unless a section says otherwise.
 - A sign link that no longer works, on a dive a visitor cannot see, answers 410 with "This sign
   link has expired" instead of 404. The answer is the same when there is no such dive.
 - A mailed sign link keeps working after the dive got another number: it leads to the new one.
-- On a phone with the keyboard open the buttons of a search list no longer cover its matches.
+- On a phone with the keyboard open the buttons of a search list no longer cover the matches of
+  what was typed.
 - Server: the owner gets a mail when a buddy signs a dive, `POST
   /admin/dives/{number}/sign-requests/{person}/link` gives a buddy's sign link to pass on by
   hand, and the rows of `/admin/dives/page` count the signatures. The mail to a buddy says what

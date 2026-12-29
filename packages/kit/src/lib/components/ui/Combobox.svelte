@@ -489,7 +489,8 @@
       'dl-combobox-popup',
       {
         'dl-combobox-popup--above': above,
-        'dl-combobox-popup--low': maxHeight !== null && maxHeight < POPUP_FLIP,
+        'dl-combobox-popup--low':
+          query.trim() !== '' && maxHeight !== null && maxHeight < POPUP_FLIP,
       },
     ]}
     style:max-height={maxHeight === null ? undefined : `${maxHeight}px`}
@@ -724,7 +725,8 @@
     border-top: 1px solid var(--dl-color-border);
     background: var(--dl-color-bg-elevated);
   }
-  /* Little room, as above a phone's keyboard: the buttons come after the matches, not over them. */
+  /* Little room, as above a phone's keyboard: the buttons come after what matches the typed text,
+     not over it. With nothing typed the list is long and they stay in sight. */
   .dl-combobox-popup--low .dl-combobox-footer {
     position: static;
   }

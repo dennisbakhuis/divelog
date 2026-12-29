@@ -474,6 +474,10 @@ describe('Combobox', () => {
       viewport.dispatchEvent(new Event('resize'));
       flushSync();
       expect(popup.style.maxHeight).toBe('138px');
+      expect(popup.classList.contains('dl-combobox-popup--low')).toBe(false);
+      input.value = 'h';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
       expect(popup.classList.contains('dl-combobox-popup--low')).toBe(true);
       destroy();
     });
