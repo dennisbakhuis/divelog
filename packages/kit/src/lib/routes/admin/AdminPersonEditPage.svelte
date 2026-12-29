@@ -8,6 +8,7 @@
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import Field from '#lib/components/ui/Field.svelte';
   import { getDivelog } from '#lib/core/dive/context.js';
+  import { PHOTO_TYPES } from '../../core/admin/uploads.js';
 
   const { urls } = getDivelog();
 
@@ -143,7 +144,7 @@
       <span class="dl-btn dl-btn-ghost dl-btn-sm">Upload avatar</span>
       <input
         type="file"
-        accept="image/*"
+        accept={PHOTO_TYPES}
         onchange={(e) => {
           void uploadAvatar(e.currentTarget.files);
           e.currentTarget.value = '';

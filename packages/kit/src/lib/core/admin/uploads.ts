@@ -1,6 +1,12 @@
 import type { Attachment } from '../dive/types.js';
 
 /**
+ * What a photo field offers. HEIC is left out on purpose: an iPhone then hands over a JPEG, which
+ * the server reads with far less memory.
+ */
+export const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
+
+/**
  * Whether an upload of this kind starts out public. Only photos lose their metadata on the
  * server; any other file may still say where it was made and who was there, so it starts private.
  */

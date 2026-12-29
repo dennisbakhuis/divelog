@@ -9,6 +9,7 @@
   import Field from '#lib/components/ui/Field.svelte';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import { getDivelog } from '#lib/core/dive/context.js';
+  import { PHOTO_TYPES } from '../../core/admin/uploads.js';
 
   const { config, urls } = getDivelog();
   const presets = presetsFor(config);
@@ -401,7 +402,7 @@
             <label class="file dl-btn dl-btn-ghost dl-btn-sm">
               Photo<input
                 type="file"
-                accept="image/*"
+                accept={PHOTO_TYPES}
                 onchange={(e) => photo(i, e.currentTarget.files)}
               />
             </label>

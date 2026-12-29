@@ -3,7 +3,7 @@
   import { refreshAll } from '$app/navigation';
   import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { fetchLicences } from '#lib/core/admin/lookups.js';
-  import { startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
+  import { PHOTO_TYPES, startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
   import type {
     Attachment,
     AttachmentPatch,
@@ -169,14 +169,14 @@
       <input
         type="file"
         multiple
-        accept={kind === 'photo' ? 'image/*' : undefined}
+        accept={kind === 'photo' ? PHOTO_TYPES : undefined}
         onchange={choose}
       />
     </label>
     {#if kind === 'photo'}
       <label class="file">
         <span class="dl-btn dl-btn-ghost dl-btn-sm">Take a photo</span>
-        <input type="file" accept="image/*" capture="environment" onchange={choose} />
+        <input type="file" accept={PHOTO_TYPES} capture="environment" onchange={choose} />
       </label>
     {/if}
     <span class="muted">

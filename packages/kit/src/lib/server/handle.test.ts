@@ -59,6 +59,11 @@ describe('handleDivelog', () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
+  it('sends visitors of a page whose name only starts like the login page there', async () => {
+    const { response } = await run('/admin/login-notes');
+    expect(await thrown(response)).toMatchObject({ status: 303 });
+  });
+
   it('shows the login page to visitors, marked noindex', async () => {
     const res = await (await run('/admin/login')).response;
     expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');

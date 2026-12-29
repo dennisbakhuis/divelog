@@ -5,6 +5,7 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Kit: photo fields ask for JPEG, PNG or WebP, so an iPhone sends a JPEG instead of a HEIC.
 - Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
   underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
   maps, also as `default_map`, the gas note and the site and area names as logged are the owner's

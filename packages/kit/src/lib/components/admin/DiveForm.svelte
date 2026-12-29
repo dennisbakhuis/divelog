@@ -49,7 +49,7 @@
   import { slugify } from '#lib/core/admin/slug.js';
   import { diaryName } from '#lib/core/admin/diary.js';
   import { apiPath } from '#lib/core/dive/config.js';
-  import { startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
+  import { PHOTO_TYPES, startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
   import type { SiteDraft } from '#lib/core/admin/site-create.js';
   import { DEFAULT_SITE_TYPE, waterDefault } from '#lib/core/dive/site-types.js';
   import type {
@@ -2313,7 +2313,7 @@
             <input
               type="file"
               multiple
-              accept={queueKind === 'photo' ? 'image/*' : undefined}
+              accept={queueKind === 'photo' ? PHOTO_TYPES : undefined}
               class="dl-visually-hidden"
               onchange={queueFiles}
             />
@@ -2323,7 +2323,7 @@
               <span class="dl-btn dl-btn-ghost dl-btn-sm">Take a photo</span>
               <input
                 type="file"
-                accept="image/*"
+                accept={PHOTO_TYPES}
                 capture="environment"
                 class="dl-visually-hidden"
                 onchange={queueFiles}

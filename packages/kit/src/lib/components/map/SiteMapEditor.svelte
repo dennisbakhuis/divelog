@@ -95,6 +95,7 @@
     type ObjectKind,
     type SiteMap,
   } from '#lib/core/dive/sitemap.js';
+  import { PHOTO_TYPES } from '../../core/admin/uploads.js';
 
   const { urls } = getDivelog();
 
@@ -1911,7 +1912,7 @@
           {adding ? 'Uploading…' : 'Trace over a picture'}
           <input
             type="file"
-            accept="image/*"
+            accept={PHOTO_TYPES}
             class="dl-visually-hidden"
             disabled={adding}
             onchange={(e) => {

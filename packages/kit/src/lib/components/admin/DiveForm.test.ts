@@ -1101,8 +1101,8 @@ describe('DiveForm on a phone', () => {
     const { target, app } = render({ dive: null });
     const inputs = () => [...target.querySelectorAll<HTMLInputElement>('.photos input[type=file]')];
     expect(inputs().map((i) => [i.accept, i.getAttribute('capture')])).toEqual([
-      ['image/*', null],
-      ['image/*', 'environment'],
+      ['image/jpeg,image/png,image/webp', null],
+      ['image/jpeg,image/png,image/webp', 'environment'],
     ]);
     const kind = target.querySelector<HTMLSelectElement>('#dl-dive-queue-kind')!;
     kind.value = 'scan';
