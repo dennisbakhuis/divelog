@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
+from divelog_server.api.v1 import admin
 from divelog_server.core.config import get_settings
 from divelog_server.importers.site_match import nearby
 from divelog_server.main import create_app
@@ -31,7 +32,7 @@ from divelog_server.store.models import SiteRecord
 from divelog_server.store.overlay import OBJECTIVE_FIELDS, PERSONAL_FIELDS
 from divelog_server.store.state import AuthState
 from divelog_server.store.store import Store
-from divelog_server.tools.sitemap_osm import overpass_query
+from divelog_server.tools.sitemap_osm import overpass_query, starter_map
 from tests.test_tool_sitemap_osm import tiny_osm
 
 ADMIN = "/api/v1/admin"
@@ -407,6 +408,21 @@ async def test_seed_builds_a_starter_map_without_saving(
     assert site_map["origin"] == {"lat": 51.6, "lon": 3.9}
     assert {n["type"] for n in site_map["nodes"]} == {"object", "entry"}
     assert commits == [] and set(store.maps) == maps
+
+
+async def test_a_seed_map_is_drawn_beside_the_other_requests(
+    seed_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawing: list[threading.Thread] = []
+
+    def drawn(*args: Any) -> dict[str, Any]:
+        drawing.append(threading.current_thread())
+        return starter_map(*args)
+
+    monkeypatch.setattr(admin, "starter_map", drawn)
+    response = await seed_client.post(f"{ADMIN}/sites/zeelandbrug/maps/seed", json={})
+    assert response.status_code == 200, response.text
+    assert drawing and drawing[0] is not threading.main_thread()
 
 
 async def test_seed_map_saves_through_the_map_endpoint(seed_client: AsyncClient) -> None:

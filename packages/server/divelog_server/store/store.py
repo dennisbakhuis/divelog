@@ -13,7 +13,9 @@ has moved on, and only :meth:`Store.pin_site` moves the pin.
 """
 
 import asyncio
+import copy
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -69,6 +71,8 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+VISIBILITY = re.compile(r"""(?:^|[{,])\s*["']?visibility["']?\s*:\s*["']?(\w*)""", re.M)
 
 SiteOrigin = Literal["log", "commons", "fork"]
 MapOrigin = Literal["log", "commons"]
@@ -143,6 +147,9 @@ class Store(LogRepo):
         self.log_sites = LogSiteSource(root)
         self.commons = commons
         self._load_errors: list[str] = []
+        self._commons_errors: list[str] = []
+        self.behind = False
+        self.git.on_incoming = self._take_in
         self.sites: dict[str, SiteRecord] = {}
         self.regions: dict[str, RegionRecord] = {}
         self.maps: dict[str, SiteMapRecord] = {}
@@ -183,13 +190,18 @@ class Store(LogRepo):
 
     # ── loading ────────────────────────────────────────────────────────────
 
-    def load(self) -> None:
-        """Read both repositories from disk and rebuild every index."""
+    def load(self, changed: frozenset[str] | None = None, *, commons: bool = True) -> None:
+        """Read both repositories from disk and rebuild every index.
+
+        With ``changed`` only those files of the log are read and the other records are kept;
+        without ``commons`` the commons is kept as well.
+        """
         loader = Loader(self.root)
-        self.load_personal(loader)
-        errors = loader.errors + self.log_sites.load()
-        if self.commons is not None:
-            errors += self.commons.load()
+        self.load_personal(loader, changed)
+        errors = loader.errors + self.log_sites.load(changed)
+        if self.commons is not None and commons:
+            self._commons_errors = self.commons.load()
+        errors += self._commons_errors
         for slug, ids in self.person_slug_clashes().items():
             errors.append(f"people: slug {slug!r} used by {', '.join(ids)}")
         self._load_errors = errors
@@ -210,7 +222,88 @@ class Store(LogRepo):
     async def reload(self) -> None:
         """Re-read everything under the write lock."""
         async with self.lock:
-            await asyncio.to_thread(self.load)
+            await self.read_again()
+
+    async def read_again(
+        self, changed: frozenset[str] | None = None, *, commons: bool = True
+    ) -> None:
+        """Load the files again while visitors keep getting answers; the caller holds the lock.
+
+        A second view is filled in a thread and takes the place of this one in one step. It
+        shares the records of unchanged files (see :meth:`load`), so only new ones take memory.
+        A public dive whose file now says otherwise is out of sight from the start. When the
+        load fails, or can read no dive at all where there were some, the present records stay
+        and :attr:`behind` makes the next load a full one.
+        """
+        arrived = changed
+        if self.behind:
+            changed, commons = None, True
+        had_dives = bool(self.dives)
+        self.behind = True
+        hidden = await asyncio.to_thread(self._no_longer_public, changed)
+        self._leave_out(hidden)
+        fresh = copy.copy(self)
+        fresh.log_sites = copy.copy(self.log_sites)
+        fresh.commons = copy.copy(self.commons)
+        try:
+            await asyncio.to_thread(fresh.load, changed, commons=commons)
+        except Exception:
+            outdated = self._dives_in(arrived)
+            if outdated < self.dives.keys():
+                self._leave_out(outdated)
+            raise
+        unread = any(e.startswith("dives/") for e in fresh.errors)
+        if had_dives and not fresh.dives and (unread or not (self.root / "dives").is_dir()):
+            self._load_errors = ["dives: none could be read; kept those of before"]
+            self._load_errors += fresh._load_errors
+            self._resolve()
+            logger.error("store: no dive could be read; the ones in memory stay")
+            return
+        fresh.behind = False
+        self.__dict__.update(fresh.__dict__)
+
+    def _dives_in(self, changed: frozenset[str] | None) -> set[int]:
+        """The dives whose file is one of ``changed``; none for None, as nothing is known."""
+        return {n for n in self.dives if f"dives/{n:05d}.md" in (changed or ())}
+
+    def _no_longer_public(self, changed: frozenset[str] | None) -> set[int]:
+        """The public dives whose file is gone or names another visibility.
+
+        Only looks for that line, which takes a fraction of the time of a load.
+        """
+        if not (self.root / "dives").is_dir():
+            return set()
+        numbers = self._dives_in(changed) if changed is not None else set(self.dives)
+        gone: set[int] = set()
+        for number in numbers:
+            dive = self.dives.get(number)
+            if dive is None or dive.visibility != "public":
+                continue
+            try:
+                text = self.dive_path(number).read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                gone.add(number)
+                continue
+            if set(VISIBILITY.findall(text.split("\n---", 1)[0])) - {"public"}:
+                gone.add(number)
+        return gone
+
+    def _leave_out(self, numbers: set[int]) -> None:
+        if numbers:
+            self.dives = {n: dive for n, dive in self.dives.items() if n not in numbers}
+            self._index()
+
+    async def _take_in(self, changed: frozenset[str] | None) -> None:
+        """Read what a rebase or pull of the log changed; :class:`GitRepo` holds the lock.
+
+        A failure is logged and leaves the store :attr:`behind`, so that a push goes on.
+        """
+        try:
+            await self.read_again(changed, commons=False)
+        except Exception as exc:
+            logger.exception("store: the log could not be read after new commits came in")
+            self._load_errors = [f"log: not read again after new commits came in: {exc}"]
+            self._resolve()
 
     # ── merging the sources ────────────────────────────────────────────────
 
@@ -498,7 +591,13 @@ class Store(LogRepo):
             return await self._write_site(record, message)
 
     async def update_site(
-        self, site_id: str, change: Callable[[SiteRecord], SiteRecord], message: str
+        self,
+        site_id: str,
+        change: Callable[[SiteRecord], SiteRecord],
+        message: str,
+        *,
+        fork: bool = False,
+        note: str | None = None,
     ) -> SiteRecord:
         """Apply ``change`` to the merged site as it is now and save it, all under the lock.
 
@@ -516,7 +615,8 @@ class Store(LogRepo):
             current = self.sites.get(site_id)
             if current is None:
                 raise KeyError(site_id)
-            return await self._write_site(change(current.model_copy(deep=True)), message)
+            record = change(current.model_copy(deep=True))
+            return await self._write_site(record, message, fork=fork, note=note)
 
     async def _write_site(
         self, record: SiteRecord, message: str, *, fork: bool = False, note: str | None = None
@@ -634,11 +734,29 @@ class Store(LogRepo):
     async def save_region(self, record: RegionRecord, message: str) -> None:
         """Write a region to the log; on a commons id the log copy shadows the commons one."""
         async with self.lock:
-            write_markdown(self.region_path(record.region), frontmatter(record), record.body_md)
-            self.log_sites.regions[record.region] = record
-            self._resolve()
-            self._index_trips()
-            await self.git.commit(message)
+            await self._write_region(record, message)
+
+    async def add_region(self, record: RegionRecord, message: str) -> None:
+        """Write a new region; raises KeyError when the log or the commons has the id."""
+        async with self.lock:
+            if record.region in self.regions:
+                raise KeyError(record.region)
+            await self._write_region(record, message)
+
+    async def update_region(
+        self, region_id: str, change: Callable[[RegionRecord], RegionRecord], message: str
+    ) -> None:
+        """:meth:`update_dive` for a region; raises KeyError when there is none."""
+        async with self.lock:
+            record = change(self.regions[region_id].model_copy(deep=True))
+            await self._write_region(record, message)
+
+    async def _write_region(self, record: RegionRecord, message: str) -> None:
+        write_markdown(self.region_path(record.region), frontmatter(record), record.body_md)
+        self.log_sites.regions[record.region] = record
+        self._resolve()
+        self._index_trips()
+        await self.git.commit(message)
 
     async def delete_region(self, region_id: str, message: str) -> None:
         """Remove a region from the log.
@@ -682,22 +800,56 @@ class Store(LogRepo):
             The id belongs to a commons map.
         """
         async with self.lock:
-            self._check_map_writable(record.id)
-            record.updated_at = datetime.now(UTC)
-            write_json(self.map_path(record.id), record.model_dump(mode="json", by_alias=True))
-            self.log_sites.maps[record.id] = record
-            self._refresh()
-            await self.git.commit(message)
+            await self._write_map(record, message)
 
-    async def save_maps(self, records: Iterable[SiteMapRecord], message: str) -> None:
-        """Write several drawn maps in one commit; commons maps are refused as a whole."""
+    async def add_map(
+        self, build: Callable[[], SiteMapRecord], message: Callable[[SiteMapRecord], str]
+    ) -> SiteMapRecord:
+        """Write the new map ``build`` returns, which is called under the lock to pick the id."""
         async with self.lock:
-            records = list(records)
-            for record in records:
-                self._check_map_writable(record.id)
-            for record in records:
-                write_json(self.map_path(record.id), record.model_dump(mode="json", by_alias=True))
-                self.log_sites.maps[record.id] = record
+            record = build()
+            await self._write_map(record, message(record))
+            return record
+
+    async def update_map(
+        self, map_id: str, change: Callable[[SiteMapRecord], SiteMapRecord | None], message: str
+    ) -> SiteMapRecord:
+        """:meth:`update_dive` for a drawn map; nothing is written when ``change`` returns None.
+
+        Raises
+        ------
+        KeyError
+            There is no map ``map_id`` (any more).
+        CommonsEditError
+            It belongs to the commons.
+        """
+        async with self.lock:
+            current = self.maps[map_id]
+            record = change(current.model_copy(deep=True))
+            if record is None:
+                return current
+            await self._write_map(record, message)
+            return record
+
+    async def _write_map(self, record: SiteMapRecord, message: str) -> None:
+        self._check_map_writable(record.id)
+        record.updated_at = datetime.now(UTC)
+        write_json(self.map_path(record.id), record.model_dump(mode="json", by_alias=True))
+        self.log_sites.maps[record.id] = record
+        self._refresh()
+        await self.git.commit(message)
+
+    async def order_maps(self, site_id: str, ids: list[str], message: str) -> None:
+        """Sort the log's own maps of a site by their place in ``ids``, in one commit."""
+        position = {map_id: i for i, map_id in enumerate(ids)}
+        async with self.lock:
+            for map_id in self.maps_by_site.get(site_id, []):
+                if self.map_origin[map_id] != "log":
+                    continue
+                place = position.get(map_id, len(ids))
+                record = self.log_sites.maps[map_id].model_copy(update={"sort": place})
+                write_json(self.map_path(map_id), record.model_dump(mode="json", by_alias=True))
+                self.log_sites.maps[map_id] = record
             self._refresh()
             await self.git.commit(message)
 

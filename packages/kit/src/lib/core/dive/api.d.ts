@@ -1294,7 +1294,13 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Admin Repo Pull */
+    /**
+     * Admin Repo Pull
+     * @description Pull the log and the commons, and read everything again, also files edited by hand.
+     *
+     *     What came in for the log is read before anyone can write again. When only the commons
+     *     cannot be pulled the log is up to date all the same, and the answer is a 409.
+     */
     post: operations['admin_repo_pull_api_v1_admin_repo_pull_post'];
     delete?: never;
     options?: never;

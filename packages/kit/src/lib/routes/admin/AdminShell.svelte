@@ -2,7 +2,7 @@
   import { page } from '$app/state';
   import { afterNavigate, goto, refreshAll } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { adminJson } from '#lib/core/admin/client.js';
+  import { AdminApiError, adminJson } from '#lib/core/admin/client.js';
   import type { RepoStatus } from '#lib/core/dive/types.js';
   import { escapeRegExp, titleSuffix } from '#lib/core/dive/config.js';
   import { getDivelog } from '#lib/core/dive/context.js';
@@ -63,8 +63,15 @@
     try {
       repo = await adminJson<RepoStatus>(`/admin/repo/${action}`, 'POST');
       if (action === 'pull') await refreshAll();
-    } catch {
+    } catch (err) {
+      const reason = err instanceof AdminApiError ? err.message : 'no answer';
+      toast.show({
+        kind: 'error',
+        message: `${action === 'pull' ? 'Pull' : 'Push'} failed: ${reason}`,
+      });
       await refreshRepo();
+      // The log may have come in although the commons did not.
+      if (action === 'pull') await refreshAll();
     } finally {
       repoBusy = false;
     }

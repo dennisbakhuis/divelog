@@ -386,10 +386,10 @@ async def test_a_refused_delete_keeps_the_file(
 ) -> None:
     photo = await upload(owner_client, "sites/ressel/attachments", "a.jpg", jpeg())
 
-    async def refuse(record: SiteRecord, message: str, **kwargs: Any) -> SiteRecord:
+    async def refuse(*args: Any, **kwargs: Any) -> SiteRecord:
         raise CommonsEditError("commons site; fork to edit")
 
-    monkeypatch.setattr(store, "save_site", refuse)
+    monkeypatch.setattr(store, "update_site", refuse)
     assert (await owner_client.delete(f"{ADMIN}/attachments/{photo['id']}")).status_code == 422
     assert (await owner_client.get(photo["url"])).status_code == 200
 

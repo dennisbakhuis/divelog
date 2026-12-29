@@ -3,7 +3,7 @@
 Every ``GET`` route of the public router has to be listed here, so a new one is checked too.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -12,7 +12,7 @@ from httpx import AsyncClient
 from divelog_server.api.v1 import public
 from divelog_server.services.auth import hash_token
 from divelog_server.store.files import write_json, write_markdown
-from divelog_server.store.state import AuthState, SignInvite
+from divelog_server.store.state import AuthState, DiveMark, SignInvite
 
 API = "/api/v1/dive"
 TOKEN = "visitor-test-token"
@@ -135,6 +135,7 @@ def hidden_things(fresh_data: None, tmp_path: Path, state: AuthState) -> None:
         email="kim@example.com",
         created_at=datetime.now(UTC),
         expires_at=datetime.now(UTC) + timedelta(days=1),
+        mark=DiveMark(day=date(2025, 6, 1), time_in="11:00", duration_min=40, max_depth_m=20),
     )
 
 

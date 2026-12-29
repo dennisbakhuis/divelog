@@ -296,7 +296,9 @@ def dive_page(
     rows.sort(key=SORT_KEYS[sort], reverse=not asc)
     invited: defaultdict[int, set[str]] = defaultdict(set)
     for invite in state.sign_invites.values() if state else ():
-        invited[invite.dive].add(invite.person)
+        dive = store.dives.get(invite.dive)
+        if dive is not None and invite.is_for(dive):
+            invited[invite.dive].add(invite.person)
     return AdminDivePage(
         items=[admin_row(store, d, invited[d.number]) for d in rows[offset : offset + limit]],
         total=len(rows),

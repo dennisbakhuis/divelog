@@ -29,17 +29,15 @@ async def admin_commons_pull(store: StoreDep) -> CommonsPullOut:
         raise HTTPException(status_code=409, detail="commons git is disabled")
     before = stale_sites(store)
     previous = store.commons_head()
-    ok, out = await commons.git.pull()
-    if not ok:
-        raise HTTPException(status_code=409, detail=f"commons: {out}")
-    head = git_head(commons.root)
-    pinned = False
-    if head:
-        async with store.lock:
-            pinned = pin_manifest(store.root, head)
-            if pinned:
-                await store.git.commit(f"Pin the commons at {head}")
-    await store.reload()
+    async with store.lock:
+        ok, out = await commons.git.pull()
+        if not ok:
+            raise HTTPException(status_code=409, detail=f"commons: {out}")
+        head = git_head(commons.root)
+        pinned = head is not None and pin_manifest(store.root, head)
+        if pinned:
+            await store.git.commit(f"Pin the commons at {head}")
+        await store.read_again(frozenset())
     stale = newly_stale(before, stale_sites(store))
     return CommonsPullOut(
         previous_head=previous,

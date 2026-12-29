@@ -27,6 +27,8 @@ def get_store() -> Store:
             author_email=settings.GIT_AUTHOR_EMAIL or settings.OWNER_EMAIL,
             enabled=settings.GIT_ENABLED,
             ssh_key_path=settings.GIT_SSH_KEY_PATH,
+            known_hosts=settings.GIT_SSH_KNOWN_HOSTS,
+            state_dir=Path(settings.STATE_DIR),
         )
         _store = Store(
             root,
@@ -66,6 +68,8 @@ def build_commons() -> CommonsSource | None:
         author_email="",
         enabled=settings.COMMONS_GIT_ENABLED,
         ssh_key_path=settings.GIT_SSH_KEY_PATH,
+        known_hosts=settings.GIT_SSH_KNOWN_HOSTS,
+        state_dir=Path(settings.STATE_DIR),
         readonly=True,
     )
     return CommonsSource(root, git, name=name)

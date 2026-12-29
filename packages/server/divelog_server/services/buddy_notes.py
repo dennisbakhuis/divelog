@@ -24,12 +24,18 @@ def person_slug(store: Store, person_id: str) -> str:
 
 
 def dive_person(store: Store, dive: DiveRecord, name: str) -> PersonRecord | None:
-    """The dive's person whose slug (or id) is ``name``, or None when nobody on it is."""
-    for person_id in dive.people:
+    """The dive's person whose slug is ``name``, else whose id it is, or None."""
+    person_id = _named(store, name, dive.people)
+    return store.people.get(person_id) if person_id else None
+
+
+def _named(store: Store, name: str, person_ids: list[str]) -> str | None:
+    """The one of ``person_ids`` that ``name`` means: a slug goes before an id."""
+    for person_id in person_ids:
         person = store.people.get(person_id)
-        if person and name in (person.slug, person.id):
-            return person
-    return None
+        if person and person.slug == name:
+            return person_id
+    return name if name in person_ids else None
 
 
 def note_out(store: Store, note: BuddyNoteRecord) -> BuddyNoteOut:
@@ -76,11 +82,8 @@ def apply_note_edits(
     kept = [n for n in notes if n.person in people]
     if edits is None:
         return kept
-    wanted: dict[str, bool] = {}
-    for edit in edits:
-        for note in kept:
-            if edit.person in (note.person, person_slug(store, note.person)):
-                wanted[note.person] = edit.public
+    signers = [n.person for n in kept]
+    wanted = {_named(store, edit.person, signers): edit.public for edit in edits}
     return [n.model_copy(update={"public": wanted.get(n.person, n.public)}) for n in kept]
 
 
@@ -90,13 +93,16 @@ def request_state(
     """Where asking person ``person_id`` to sign ``dive`` stands.
 
     A note means ``signed`` whatever the invite says. A used invite whose note the owner
-    deleted counts as ``expired``: that link signs no more.
+    deleted counts as ``expired``: that link signs no more. So does one mailed to an address
+    the person no longer has.
     """
     if note_of(dive, person_id) is not None:
         return "signed"
-    if invite is not None:
-        return "open" if invite.used_at is None and invite.expires_at > now else "expired"
     person = store.people.get(person_id)
+    if invite is not None:
+        moved = person is not None and not invite.reaches(person)
+        works = invite.used_at is None and invite.expires_at > now and not moved
+        return "open" if works else "expired"
     return "none" if person and person.email else "no_email"
 
 

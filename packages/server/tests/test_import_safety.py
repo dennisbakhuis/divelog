@@ -194,7 +194,7 @@ async def test_subsurface_attach_keeps_a_change_made_during_the_import(
 ) -> None:
     dive = store.dives[1].model_copy(update={"time_in": "09:00", "profiles": []})
     await store.save_dive(dive, "give dive 1 a time")
-    hide_during_import(monkeypatch, store, store, "save_site")
+    hide_during_import(monkeypatch, store, store, "create_site")
     data = subsurface_xml(
         number=1, day=dive.date.isoformat(), site="<site uuid='abc' name='Nowhere Hole'/>"
     )

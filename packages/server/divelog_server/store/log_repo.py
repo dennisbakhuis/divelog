@@ -5,7 +5,8 @@ builds on this class and adds the site view merged from the log and the commons.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel
 
 from divelog_server.store.files import read_json, remove, write_json, write_markdown
 from divelog_server.store.git import GitRepo
-from divelog_server.store.loader import Loader
+from divelog_server.store.loader import Loader, unchanged
 from divelog_server.store.manifest import MANIFEST_FILE, Manifest, read_manifest
 from divelog_server.store.models import (
     DiveRecord,
@@ -27,6 +28,14 @@ from divelog_server.store.models import (
 
 MAX_PROFILE_POINTS = 240
 SPARK_POINTS = 24
+
+
+@dataclass
+class Gear:
+    """Both gear files: items and setups by id."""
+
+    items: dict[str, GearItemRecord]
+    setups: dict[str, GearSetupRecord]
 
 
 class LogRepo:
@@ -83,15 +92,30 @@ class LogRepo:
 
     # ── loading ────────────────────────────────────────────────────────────
 
-    def load_personal(self, loader: Loader) -> None:
-        """Read the personal collections; problems go to ``loader.errors``."""
-        self.dives = loader.markdown("dives", DiveRecord, key="number")
-        self.people = loader.markdown("people", PersonRecord, key="id")
-        self.trips = loader.markdown("trips", TripRecord, key="slug")
+    def load_personal(self, loader: Loader, changed: frozenset[str] | None = None) -> None:
+        """Read the personal collections; problems go to ``loader.errors``.
+
+        With ``changed`` (paths in the repository) the records of other files are kept as they
+        are; the few small files are always read.
+        """
+        self.dives = loader.markdown(
+            "dives", DiveRecord, key="number", kept=unchanged(self.dives, "dives", ".md", changed)
+        )
+        self.people = loader.markdown(
+            "people", PersonRecord, key="id", kept=unchanged(self.people, "people", ".md", changed)
+        )
+        self.trips = loader.markdown(
+            "trips", TripRecord, key="slug", kept=unchanged(self.trips, "trips", ".md", changed)
+        )
         self.gear_items = {r.id: r for r in loader.json_list("gear/items.json", GearItemRecord)}
         self.gear_setups = {r.id: r for r in loader.json_list("gear/setups.json", GearSetupRecord)}
         self.reference_maps = self._load_reference_maps(loader)
-        self.imports = loader.json_dir("imports", ImportRecord, key="id")
+        self.imports = loader.json_dir(
+            "imports",
+            ImportRecord,
+            key="id",
+            kept=unchanged(self.imports, "imports", ".json", changed),
+        )
         self.manifest = self._load_manifest(loader)
 
     def _load_manifest(self, loader: Loader) -> Manifest | None:
@@ -106,7 +130,11 @@ class LogRepo:
         if not path.exists():
             return []
         entries: list[ReferenceMap] = []
-        payload = read_json(path)
+        try:
+            payload = read_json(path)
+        except (OSError, ValueError) as exc:
+            loader.error(path, str(exc))
+            return []
         for item in payload.get("maps", []) if isinstance(payload, dict) else []:
             record = loader.validate(path, ReferenceMap, item)
             if record is None:
@@ -269,16 +297,29 @@ class LogRepo:
         self._index()
         await self.git.commit(message)
 
-    async def save_dives(self, records: list[DiveRecord], message: str) -> None:
-        """Write several dives in one commit; their numbers stay as they are."""
-        if not records:
-            return
+    async def update_dives(
+        self,
+        numbers: Iterable[int],
+        change: Callable[[DiveRecord], DiveRecord | None],
+        message: Callable[[list[DiveRecord]], str],
+    ) -> list[DiveRecord]:
+        """Apply ``change`` to each dive as stored now and write the results in one commit.
+
+        A dive that is gone, or for which ``change`` returns None, is left out. ``change`` may
+        not give a dive another number. Returns the dives that were written.
+        """
         async with self.lock:
+            current = (self.dives[number] for number in numbers if number in self.dives)
+            changed = [change(dive.model_copy(deep=True)) for dive in current]
+            records = [record for record in changed if record is not None]
+            if not records:
+                return []
             for record in records:
                 write_markdown(self.dive_path(record.number), frontmatter(record), record.body_md)
                 self.dives[record.number] = record
             self._index()
-            await self.git.commit(message)
+            await self.git.commit(message(records))
+            return records
 
     async def delete_dive(self, number: int, message: str) -> None:
         """Remove a dive file."""
@@ -291,10 +332,43 @@ class LogRepo:
     async def save_person(self, record: PersonRecord, message: str) -> None:
         """Write a person file."""
         async with self.lock:
-            write_markdown(self.person_path(record.id), frontmatter(record), record.body_md)
-            self.people[record.id] = record
-            self._index()
-            await self.git.commit(message)
+            await self._write_person(record, message)
+
+    async def add_person(self, build: Callable[[], PersonRecord], message: str) -> PersonRecord:
+        """Write the new person ``build`` returns, which is called under the lock.
+
+        Raises
+        ------
+        KeyError
+            The id is taken.
+        """
+        async with self.lock:
+            record = build()
+            if record.id in self.people:
+                raise KeyError(record.id)
+            await self._write_person(record, message)
+            return record
+
+    async def update_person(
+        self, person_id: str, change: Callable[[PersonRecord], PersonRecord], message: str
+    ) -> PersonRecord:
+        """:meth:`update_dive` for a person: ``change`` gets a copy of the current record.
+
+        Raises
+        ------
+        KeyError
+            There is no person ``person_id`` (any more).
+        """
+        async with self.lock:
+            record = change(self.people[person_id].model_copy(deep=True))
+            await self._write_person(record, message)
+            return record
+
+    async def _write_person(self, record: PersonRecord, message: str) -> None:
+        write_markdown(self.person_path(record.id), frontmatter(record), record.body_md)
+        self.people[record.id] = record
+        self._index()
+        await self.git.commit(message)
 
     async def delete_person(self, person_id: str, message: str) -> None:
         """Remove a person file."""
@@ -307,10 +381,29 @@ class LogRepo:
     async def save_trip(self, record: TripRecord, message: str) -> None:
         """Write a trip override."""
         async with self.lock:
-            write_markdown(self.trip_path(record.slug), frontmatter(record), record.body_md)
-            self.trips[record.slug] = record
-            self._index()
-            await self.git.commit(message)
+            await self._write_trip(record, message)
+
+    async def add_trip(self, record: TripRecord, message: str) -> None:
+        """Write a new trip override; raises KeyError when the slug is taken."""
+        async with self.lock:
+            if record.slug in self.trips:
+                raise KeyError(record.slug)
+            await self._write_trip(record, message)
+
+    async def update_trip(
+        self, slug: str, change: Callable[[TripRecord], TripRecord], message: str
+    ) -> TripRecord:
+        """:meth:`update_dive` for a trip override; raises KeyError when there is none."""
+        async with self.lock:
+            record = change(self.trips[slug].model_copy(deep=True))
+            await self._write_trip(record, message)
+            return record
+
+    async def _write_trip(self, record: TripRecord, message: str) -> None:
+        write_markdown(self.trip_path(record.slug), frontmatter(record), record.body_md)
+        self.trips[record.slug] = record
+        self._index()
+        await self.git.commit(message)
 
     async def delete_trip(self, slug: str, message: str) -> None:
         """Remove a trip override."""
@@ -320,15 +413,25 @@ class LogRepo:
             self._index()
             await self.git.commit(message)
 
-    async def save_gear(self, message: str) -> None:
-        """Write both gear files from the in-memory items and setups."""
+    async def update_gear[T](self, change: Callable[[Gear], T], message: str) -> T:
+        """Apply ``change`` to a copy of the current gear and write both files, under the lock.
+
+        Returns what ``change`` returns; whatever it raises leaves the gear as it was.
+        """
         async with self.lock:
-            items = sorted(self.gear_items.values(), key=lambda i: (i.sort, i.name))
-            setups = sorted(self.gear_setups.values(), key=lambda s: (s.sort, s.name))
+            gear = Gear(
+                {key: item.model_copy(deep=True) for key, item in self.gear_items.items()},
+                {key: setup.model_copy(deep=True) for key, setup in self.gear_setups.items()},
+            )
+            result = change(gear)
+            items = sorted(gear.items.values(), key=lambda i: (i.sort, i.name))
+            setups = sorted(gear.setups.values(), key=lambda s: (s.sort, s.name))
             write_json(self.root / "gear" / "items.json", [frontmatter(i) for i in items])
             write_json(self.root / "gear" / "setups.json", [frontmatter(s) for s in setups])
+            self.gear_items, self.gear_setups = gear.items, gear.setups
             self._index()
             await self.git.commit(message)
+            return result
 
     async def save_import(self, record: ImportRecord, message: str) -> None:
         """Write an import record."""

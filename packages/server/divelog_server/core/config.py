@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     GIT_AUTHOR_NAME: str = "divelog"
     GIT_AUTHOR_EMAIL: str = ""
     GIT_SSH_KEY_PATH: str = "/run/secrets/deploy_key"
+    GIT_SSH_KNOWN_HOSTS: str = ""
 
     SITE_NAME: str = "divelog"
     OWNER_NAME: str = "Diver"

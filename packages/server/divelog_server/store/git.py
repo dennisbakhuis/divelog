@@ -8,17 +8,27 @@ One repository lock (:attr:`GitRepo.lock`, which the store writes under) covers 
 the commit, the rebase and the fast-forward pull, so a background rebase never runs while a
 writer changes files or commits; fetching and pushing need no lock. A commit made while a push
 is running is pushed by that same background task before it ends.
+
+When a rebase or a pull brings in commits made elsewhere, :attr:`GitRepo.on_incoming` runs
+before the lock is released, so that no writer works on records from before them.
 """
 
 import asyncio
 import logging
 import os
+import re
+import shlex
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 BACKOFF_SECONDS = (2, 8, 30)
+SYSTEM_KNOWN_HOSTS = Path("/etc/ssh/ssh_known_hosts")
+
+Incoming = Callable[[frozenset[str] | None], Awaitable[None]]
+"""Called with the paths that commits from elsewhere changed; None when git cannot tell."""
 
 
 class GitRepo:
@@ -26,6 +36,10 @@ class GitRepo:
 
     A read-only repository (the site commons checkout) never commits or pushes; it can pull
     and report its head and state.
+
+    Over SSH the server's key has to be in ``known_hosts`` when that is given, or else in the
+    system's list when it has any. With neither, the first key seen is kept in ``state_dir``
+    and has to stay the same.
     """
 
     def __init__(
@@ -37,6 +51,8 @@ class GitRepo:
         enabled: bool = True,
         ssh_key_path: str = "",
         readonly: bool = False,
+        known_hosts: str = "",
+        state_dir: Path | None = None,
     ) -> None:
         self.root = root
         self.author_name = author_name
@@ -45,6 +61,9 @@ class GitRepo:
         self.enabled = enabled
         self.readonly = readonly
         self.ssh_key_path = ssh_key_path
+        self.known_hosts = known_hosts
+        self.state_dir = state_dir
+        self.on_incoming: Incoming | None = None
         self.state = "clean" if enabled else "disabled"
         self.last_error: str | None = None
         self.last_push_at: datetime | None = None
@@ -65,12 +84,26 @@ class GitRepo:
         env["GIT_AUTHOR_EMAIL"] = self.author_email
         env["GIT_COMMITTER_NAME"] = self.author_name
         env["GIT_COMMITTER_EMAIL"] = self.author_email
-        if self.ssh_key_path and Path(self.ssh_key_path).exists():
-            env["GIT_SSH_COMMAND"] = (
-                f"ssh -i {self.ssh_key_path} -o IdentitiesOnly=yes "
-                "-o StrictHostKeyChecking=accept-new"
-            )
+        has_key = bool(self.ssh_key_path) and Path(self.ssh_key_path).exists()
+        if has_key or self.known_hosts:
+            command = ["ssh"]
+            if has_key:
+                command += ["-i", self.ssh_key_path, "-o", "IdentitiesOnly=yes"]
+            env["GIT_SSH_COMMAND"] = shlex.join([*command, *self._host_key_options()])
         return env
+
+    def _host_key_options(self) -> list[str]:
+        """The ssh options that decide which server key is accepted."""
+        known: str | Path | None = self.known_hosts
+        if not known and _has_content(SYSTEM_KNOWN_HOSTS):
+            known = SYSTEM_KNOWN_HOSTS
+        if known:
+            return ["-o", f'UserKnownHostsFile="{known}"', "-o", "StrictHostKeyChecking=yes"]
+        first_seen = []
+        if self.state_dir is not None:
+            self.state_dir.mkdir(parents=True, exist_ok=True)
+            first_seen = ["-o", f'UserKnownHostsFile="{self.state_dir / "known_hosts"}"']
+        return [*first_seen, "-o", "StrictHostKeyChecking=accept-new"]
 
     async def _run(self, *args: str) -> tuple[int, str]:
         proc = await asyncio.create_subprocess_exec(
@@ -179,10 +212,26 @@ class GitRepo:
     async def _rebase(self) -> tuple[int, str]:
         """Replay local commits on the fetched upstream; a failed rebase is aborted."""
         async with self.lock:
+            before = await self._head()
             code, out = await self._run("rebase", "--quiet")
             if code != 0:
                 await self._run("rebase", "--abort")
+            await self._hand_over(before)
         return code, out
+
+    async def _head(self) -> str:
+        code, out = await self._run("rev-parse", "HEAD")
+        return out if code == 0 else ""
+
+    async def _hand_over(self, before: str) -> None:
+        """Call :attr:`on_incoming` when the files differ from those of commit ``before``."""
+        after = await self._head()
+        if self.on_incoming is None or after == before:
+            return
+        code, out = await self._run("diff", "--name-only", "--no-renames", "-z", before, after)
+        changed = frozenset(filter(None, re.split(r"[\0\n]", out))) if code == 0 else None
+        if changed or changed is None:
+            await self.on_incoming(changed)
 
     async def pull(self) -> tuple[bool, str]:
         """Fast-forward to the remote so edits made elsewhere reach the running store."""
@@ -191,7 +240,9 @@ class GitRepo:
         if not await self.has_remote():
             return False, "no remote configured"
         async with self.lock:
+            before = await self._head()
             code, out = await self._run("pull", "--ff-only", "--quiet")
+            await self._hand_over(before)
         return code == 0, out
 
     async def status(self) -> dict[str, object]:
@@ -218,3 +269,10 @@ class GitRepo:
             "last_push_at": self.last_push_at.isoformat() if self.last_push_at else None,
             "last_error": self.last_error,
         }
+
+
+def _has_content(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False

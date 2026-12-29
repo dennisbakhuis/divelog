@@ -6,7 +6,7 @@ the target of a link.
 """
 
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -132,41 +132,60 @@ class Loader:
         self.error(path, f"file name does not match id {record_id!r}")
         return False
 
-    def markdown_files(self, folder: str) -> list[tuple[Path, dict[str, Any]]]:
-        """Every ``*.md`` in ``folder`` (READMEs skipped) as ``(path, frontmatter + body_md)``."""
-        found: list[tuple[Path, dict[str, Any]]] = []
+    def markdown_files(
+        self, folder: str, skip: Mapping[str, Any] | None = None
+    ) -> Iterator[tuple[Path, dict[str, Any]]]:
+        """Every ``*.md`` in ``folder`` (READMEs skipped) as ``(path, frontmatter + body_md)``.
+
+        A file whose name is in ``skip`` is not read and comes with an empty payload.
+        """
         for path in self.files(folder, "*.md", self.markdown_budget):
             if path.stem.upper() == "README":
+                continue
+            if skip and path.name in skip:
+                yield path, {}
                 continue
             try:
                 meta, body = self.read_markdown(path)
             except Exception as exc:
                 self.errors.append(f"{self.where(path)}: {exc}")
                 continue
-            found.append((path, {**meta, "body_md": body}))
-        return found
+            yield path, {**meta, "body_md": body}
 
-    def markdown[T: BaseModel](self, folder: str, model: type[T], *, key: str) -> dict[Any, T]:
-        """Records from the Markdown files of ``folder``, keyed by the field ``key``."""
+    def markdown[T: BaseModel](
+        self, folder: str, model: type[T], *, key: str, kept: Mapping[str, T] | None = None
+    ) -> dict[Any, T]:
+        """Records from the Markdown files of ``folder``, keyed by the field ``key``.
+
+        ``kept`` holds records by file name whose files did not change; those are not read.
+        """
         records: dict[Any, T] = {}
-        for path, payload in self.markdown_files(folder):
-            record = self.validate(path, model, payload)
+        kept = kept or {}
+        for path, payload in self.markdown_files(folder, kept):
+            record = kept.get(path.name) or self.validate(path, model, payload)
             if record is not None and self.names_file(path, getattr(record, key)):
                 records[getattr(record, key)] = record
         return records
 
-    def json_dir[T: BaseModel](self, folder: str, model: type[T], *, key: str) -> dict[Any, T]:
-        """Records from the ``*.json`` files of ``folder``, one record per file."""
+    def json_dir[T: BaseModel](
+        self, folder: str, model: type[T], *, key: str, kept: Mapping[str, T] | None = None
+    ) -> dict[Any, T]:
+        """Records from the ``*.json`` files of ``folder``, one per file; ``kept`` as above."""
         records: dict[Any, T] = {}
+        kept = kept or {}
         for path in self.files(folder, "*.json", self.json_budget):
+            if path.name in kept:
+                record = kept[path.name]
+                records[getattr(record, key)] = record
+                continue
             try:
                 payload = self.read_json(path)
             except Exception as exc:
                 self.errors.append(f"{self.where(path)}: {exc}")
                 continue
-            record = self.validate(path, model, payload)
-            if record is not None and self.names_file(path, getattr(record, key)):
-                records[getattr(record, key)] = record
+            parsed = self.validate(path, model, payload)
+            if parsed is not None and self.names_file(path, getattr(parsed, key)):
+                records[getattr(parsed, key)] = parsed
         return records
 
     def json_list[T: BaseModel](self, relative: str, model: type[T]) -> list[T]:
@@ -195,6 +214,22 @@ class Loader:
             where = ".".join(str(p) for p in first["loc"])
             self.errors.append(f"{self.where(path)}: {where}: {first['msg']}")
             return None
+
+
+def unchanged[T](
+    records: Mapping[Any, T], folder: str, suffix: str, changed: frozenset[str] | None
+) -> dict[str, T]:
+    """The records of ``folder`` by file name whose file is not in ``changed``; None keeps none.
+
+    A record has the file its key names; one in a file of another name is read again.
+    """
+    if changed is None:
+        return {}
+    names = (
+        (f"{key:05d}{suffix}" if isinstance(key, int) else f"{key}{suffix}", record)
+        for key, record in records.items()
+    )
+    return {name: record for name, record in names if f"{folder}/{name}" not in changed}
 
 
 def git_head(root: Path) -> str | None:

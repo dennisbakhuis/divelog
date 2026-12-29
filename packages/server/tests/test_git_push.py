@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -156,3 +157,68 @@ async def test_asking_for_the_status_leaves_the_index_alone(remote: Path, tmp_pa
     before = index.stat().st_mtime_ns, index.read_bytes()
     assert (await repo.status())["state"] == "clean"
     assert (index.stat().st_mtime_ns, index.read_bytes()) == before
+
+
+def _ssh_options(repo: GitRepo) -> list[str]:
+    return shlex.split(repo._env().get("GIT_SSH_COMMAND", ""))
+
+
+@pytest.fixture
+def key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A deploy key, on a machine whose own list of servers is ``tmp_path/system``."""
+    monkeypatch.setattr(git_module, "SYSTEM_KNOWN_HOSTS", tmp_path / "system")
+    path = tmp_path / "key"
+    path.write_text("not a key")
+    return path
+
+
+def _with_key(tmp_path: Path, key: Path, **options: str) -> GitRepo:
+    return GitRepo(
+        tmp_path,
+        author_name="Sam",
+        author_email="sam@example.org",
+        ssh_key_path=str(key),
+        state_dir=tmp_path / "my state",
+        **options,  # type: ignore[arg-type]
+    )
+
+
+def test_only_the_named_servers_are_accepted_when_there_is_a_list(
+    tmp_path: Path, key: Path
+) -> None:
+    given = _with_key(tmp_path, key, known_hosts="/etc/git hosts")
+    assert 'UserKnownHostsFile="/etc/git hosts"' in _ssh_options(given)
+    assert "StrictHostKeyChecking=yes" in _ssh_options(given)
+
+    (tmp_path / "system").write_text("git.example.org ssh-ed25519 AAAA\n")
+    options = _ssh_options(_with_key(tmp_path, key))
+    assert f'UserKnownHostsFile="{tmp_path / "system"}"' in options
+    assert "StrictHostKeyChecking=yes" in options
+    assert not (tmp_path / "my state").exists()
+
+
+def test_without_a_list_the_first_key_is_kept_with_the_state(tmp_path: Path, key: Path) -> None:
+    (tmp_path / "system").write_text("")
+    options = _ssh_options(_with_key(tmp_path, key))
+    assert f'UserKnownHostsFile="{tmp_path / "my state" / "known_hosts"}"' in options
+    assert "StrictHostKeyChecking=accept-new" in options
+    assert (tmp_path / "my state").is_dir()
+
+
+async def test_git_runs_ssh_with_those_options(
+    tmp_path: Path, key: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stand-in for ssh writes down how git calls it; nothing is connected."""
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    seen = tmp_path / "seen"
+    (commands / "ssh").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{seen}"\nexit 1\n')
+    (commands / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{commands}{os.pathsep}{os.environ['PATH']}")
+    repo = _with_key(tmp_path, key, known_hosts="/etc/git hosts")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "remote", "add", "origin", "git@git.example.org:log.git")
+    assert (await repo._run("fetch"))[0] != 0
+    arguments = seen.read_text().splitlines()
+    assert 'UserKnownHostsFile="/etc/git hosts"' in arguments
+    assert "StrictHostKeyChecking=yes" in arguments and str(key) in arguments

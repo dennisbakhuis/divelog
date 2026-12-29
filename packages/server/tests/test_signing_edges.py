@@ -1,13 +1,16 @@
 """Edge cases of buddy signing found while reviewing it."""
 
 import asyncio
-from datetime import datetime, timedelta
+import json
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 
+from divelog_server import main
 from divelog_server.services import auth as auth_service
+from divelog_server.services import signing
 from divelog_server.store.files import read_markdown
 from divelog_server.store.models import DiveRecord, PersonRecord
 from divelog_server.store.state import AuthState
@@ -461,3 +464,210 @@ async def test_a_public_note_shows_on_the_public_page_after_signing(
     await client.post(f"{SIGN}/{token}", json={"comment": "<b>Hi</b>", "public": True})
     shown = (await client.get("/api/v1/dive/dives/1")).json()["buddy_notes"]
     assert [(n["person"], n["comment"]) for n in shown] == [("alex", "<b>Hi</b>")]
+
+
+async def renumber(store: Store, *moves: tuple[int, int]) -> None:
+    """Give dives other numbers in the files, as a change in another checkout does; reload."""
+    texts = {to: (store.dive_path(old).read_text(), old) for old, to in moves}
+    for to, (text, old) in texts.items():
+        store.dive_path(to).write_text(text.replace(f"number: {old}\n", f"number: {to}\n"))
+    await store.reload()
+
+
+@pytest.mark.parametrize("times", [True, False])
+async def test_a_link_never_opens_the_dive_that_got_its_number(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    mails: list[Mail],
+    times: bool,
+) -> None:
+    for number, hour in ((1, "10:00"), (2, "14:00")):
+
+        def change(dive: DiveRecord, hour: str = hour) -> DiveRecord:
+            dive.date, dive.time_in = date(2024, 1, 1), hour if times else None
+            return dive
+
+        await add_buddies(store, number, "alex")
+        await store.update_dive(number, change, "One day")
+    await ask(owner_client, 1)
+    link = f"{SIGN}/{token_of(mails[0])}"
+    assert (await client.get(link)).status_code == 200
+    await renumber(store, (1, 2), (2, 1))
+    assert (await client.get(link)).status_code == 410
+    assert (await client.post(link, json={"comment": "Hi"})).status_code == 410
+    assert all(not dive.buddy_notes for dive in store.dives.values())
+    editor = (await owner_client.get(f"{ADMIN}/dives/1")).json()
+    assert states(editor) == [("alex", "none")]
+    rows = (await owner_client.get(f"{ADMIN}/dives/page")).json()["items"]
+    assert all(row["signatures"] is None or row["signatures"]["asked"] == 0 for row in rows)
+
+
+@pytest.mark.parametrize("number", [1, 80])
+async def test_a_link_follows_a_new_date_and_time_in_the_editor(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail], number: int
+) -> None:
+    token = await invited(owner_client, store, mails)
+    dive = (await owner_client.get(f"{ADMIN}/dives/1")).json()
+    body = {k: dive[k] for k in ("duration_min", "max_depth_m", "people_ids")}
+    body |= {"number": number, "date": "2024-03-01", "time_in": "09:15"}
+    saved = await owner_client.put(f"{ADMIN}/dives/1", json=body)
+    assert saved.status_code == 200 and states(saved.json()) == [("alex", "open")]
+    assert (await client.get(f"{SIGN}/{token}")).json()["dive"]["number"] == number
+
+
+async def test_editing_a_dive_does_not_take_over_the_link_of_another(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
+) -> None:
+    await add_buddies(store, 2, "alex")
+    token = await invited(owner_client, store, mails)
+    await renumber(store, (1, 2), (2, 1))
+    dive = (await owner_client.get(f"{ADMIN}/dives/1")).json()
+    body = {k: dive[k] for k in ("number", "date", "duration_min", "max_depth_m", "people_ids")}
+    assert (await owner_client.put(f"{ADMIN}/dives/1", json=body)).status_code == 200
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+
+
+async def test_an_import_may_fill_in_the_time_of_a_dive_that_was_sent(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
+) -> None:
+    def time(value: str | None) -> Any:
+        return lambda dive: dive.model_copy(update={"time_in": value})
+
+    await store.update_dive(1, time(None), "No time")
+    token = await invited(owner_client, store, mails)
+    await store.update_dive(1, time("10:02"), "Attach a profile")
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 200
+
+
+async def test_a_link_from_before_the_update_keeps_working_and_stays_with_its_dive(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    state: AuthState,
+    mails: list[Mail],
+) -> None:
+    await add_buddies(store, 2, "alex")
+    token = await invited(owner_client, store, mails)
+    payload = json.loads(state.path.read_text())
+    for invite in payload["sign_invites"].values():
+        del invite["mark"]
+    state.path.write_text(json.dumps(payload))
+    state.data = AuthState(state.path).data
+    async with main.lifespan(main.app):
+        pass
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 200
+    assert AuthState(state.path).sign_invites == state.sign_invites
+    await renumber(store, (1, 2), (2, 1))
+    async with main.lifespan(main.app):
+        pass
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+
+
+async def test_a_link_withdrawn_while_it_was_mailed_stays_withdrawn(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    state: AuthState,
+    mails: list[Mail],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await invited(owner_client, store, mails)
+    mailing, go_on = asyncio.Event(), asyncio.Event()
+
+    async def held_and_broken(to: str, subject: str, text: str) -> None:
+        mailing.set()
+        await go_on.wait()
+        raise OSError("relay down")
+
+    monkeypatch.setattr(signing, "send_mail", held_and_broken)
+    body = {"people": ["alex"], "resend": True}
+    resend = asyncio.create_task(owner_client.post(f"{ADMIN}/dives/1/sign-requests", json=body))
+    await mailing.wait()
+    assert (await owner_client.delete(f"{ADMIN}/dives/1/sign-requests/alex")).status_code == 204
+    go_on.set()
+    assert (await resend).status_code == 502
+    assert state.sign_invites == {}
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+
+
+async def test_a_failed_resend_brings_the_link_back_to_a_dive_renumbered_meanwhile(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    mails: list[Mail],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await invited(owner_client, store, mails)
+    dive = (await owner_client.get(f"{ADMIN}/dives/1")).json()
+    fields = {k: dive[k] for k in ("date", "duration_min", "max_depth_m", "people_ids")}
+
+    async def renumbered_and_broken(to: str, subject: str, text: str) -> None:
+        saved = await owner_client.put(f"{ADMIN}/dives/1", json=fields | {"number": 90})
+        assert saved.status_code == 200
+        raise OSError("relay down")
+
+    monkeypatch.setattr(signing, "send_mail", renumbered_and_broken)
+    body = {"people": ["alex"], "resend": True}
+    failed = await owner_client.post(f"{ADMIN}/dives/1/sign-requests", json=body)
+    assert failed.status_code == 502
+    assert (await client.get(f"{SIGN}/{token}")).json()["dive"]["number"] == 90
+
+
+@pytest.mark.parametrize("email", ["alex@example.org", None])
+async def test_a_mailed_link_ends_with_the_address_and_one_passed_on_does_not(
+    owner_client: AsyncClient,
+    client: AsyncClient,
+    store: Store,
+    mails: list[Mail],
+    email: str | None,
+) -> None:
+    token = await invited(owner_client, store, mails)
+    await add_buddies(store, 2, "alex")
+    copied = await owner_client.post(f"{ADMIN}/dives/2/sign-requests/alex/link")
+    passed_on = copied.json()["url"].split("?sign=")[1]
+
+    async def save(address: str | None) -> None:
+        body = {"first_name": "Alex", "email": address}
+        assert (await owner_client.put(f"{ADMIN}/people/alex", json=body)).status_code == 200
+
+    await save("Alex@Example.com")
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 200
+    await save(email)
+    assert (await client.get(f"{SIGN}/{token}")).status_code == 410
+    assert (await client.post(f"{SIGN}/{token}", json={"comment": "Hi"})).status_code == 410
+    assert (await client.get(f"{SIGN}/{passed_on}")).status_code == 200
+    assert states((await owner_client.get(f"{ADMIN}/dives/1")).json()) == [("alex", "expired")]
+    assert (await ask(owner_client, 1))["sent"] == []
+
+
+async def test_signing_checks_the_link_again_when_its_turn_comes(
+    owner_client: AsyncClient, client: AsyncClient, store: Store, mails: list[Mail]
+) -> None:
+    token = await invited(owner_client, store, mails)
+    async with store.lock:
+        signs = asyncio.create_task(client.post(f"{SIGN}/{token}", json={"comment": "Hi"}))
+        async with asyncio.timeout(10):
+            while not store.lock._waiters:
+                await asyncio.sleep(0.005)
+        other = store.dives[1].model_copy(update={"date": date(2024, 6, 1)})
+        await store._write_dive(other, "another dive here now", 1)
+    assert (await signs).status_code == 410
+    assert store.dives[1].buddy_notes == []
+
+
+async def test_an_old_link_without_its_dive_is_dropped_at_the_start(
+    owner_client: AsyncClient, store: Store, state: AuthState, mails: list[Mail]
+) -> None:
+    await invited(owner_client, store, mails)
+    (invite,) = state.sign_invites.values()
+    invite.mark = None
+    path = store.dive_path(1)
+    path.write_text("---\nnumber: [\n---\n")
+    await store.reload()
+    await signing.mark_invites(store, state)
+    assert list(state.sign_invites.values()) == [invite] and invite.mark is None
+    path.unlink()
+    await store.reload()
+    await signing.mark_invites(store, state)
+    assert state.sign_invites == {}
