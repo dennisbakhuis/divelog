@@ -974,3 +974,82 @@ describe('SiteMapEditor what stays readable', () => {
     expect(view.svg().querySelector('.edit-layer.many')).toBeNull();
   });
 });
+
+describe('SiteMapEditor with work that was put back', () => {
+  it('gives a new station no id of one in the file that the work took away', () => {
+    const { pick, tap, last } = mountEditor({
+      value: emptySiteMap('stickmap', ORIGIN),
+      stored: twoStations(),
+    });
+    pick('Station');
+    tap(0, 0);
+    expect(last().nodes.map((n) => n.id)).toEqual(['n3']);
+  });
+});
+
+describe('SiteMapEditor what is typed in More and Details', () => {
+  const typeOnly = (el: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    el.focus();
+    el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  };
+
+  it('keeps the notes as they are typed, as one step', () => {
+    const { frame, press, last, button } = mountEditor();
+    press('More');
+    const notes = frame.querySelector('textarea')!;
+    typeOnly(notes, 'Low');
+    typeOnly(notes, 'Low and silty');
+    key(notes, 'Escape');
+    expect(last().notes).toBe('Low and silty');
+    press('Undo');
+    expect(last().notes).toBe('');
+    expect(button('Undo')!.disabled).toBe(true);
+  });
+
+  it('keeps an origin that was typed when the panel or the drawing closes', () => {
+    const { press, field, last } = mountEditor();
+    press('More');
+    typeOnly(field('Origin lat'), '51,5');
+    key(field('Origin lat'), 'Escape');
+    flushSync();
+    expect(last().origin).toEqual({ lat: 51.5, lon: ORIGIN.lon });
+    press('More');
+    typeOnly(field('Origin lon'), '4');
+    press('Close');
+    expect(last().origin).toEqual({ lat: 51.5, lon: 4 });
+  });
+
+  it('moves the lines tied to an object with its East and South', () => {
+    const map = emptySiteMap('sitemap', ORIGIN);
+    const node = { ...addNode(map, 0, 0).map.nodes[0], type: 'object' as const };
+    const { press, tap, field, type, last } = mountEditor({
+      value: {
+        ...map,
+        nodes: [{ ...node, object_kind: 'bus' }],
+        lines: [
+          {
+            id: 'l1',
+            kind: 'line',
+            label: '',
+            depth: null,
+            closed: false,
+            points: [
+              { x: 0, y: 0 },
+              { x: 60, y: 60 },
+            ],
+            on: ['n1', null],
+          },
+        ],
+      },
+    });
+    tap(0, 0);
+    press('Details');
+    type(field('East'), '10');
+    expect(last().lines[0].points[0]).toEqual({ x: 10, y: 0 });
+    type(field('South'), '-5');
+    expect(last().nodes[0]).toMatchObject({ x: 10, y: -5 });
+    expect(last().lines[0].points[0]).toEqual({ x: 10, y: -5 });
+  });
+});

@@ -85,8 +85,7 @@
 
   function pickShape(kind: string) {
     if (ed.tool === 'line') {
-      ed.lineKind = kind as LineKind;
-      ed.lineKindPicked = true;
+      ed.setKindOfLine(kind as LineKind);
     } else ed.areaKind = kind as AreaKind;
   }
 
@@ -210,7 +209,7 @@
   <button type="button" class="dl-chip dl-main" onclick={() => ed.clearSelection()}>Done</button>
 {:else if drawing}
   {const list = $derived(ed.tool === 'line' ? LINE_KINDS : AREA_KINDS)}
-  {const chosen = $derived(ed.tool === 'line' ? ed.lineKind : ed.areaKind)}
+  {const chosen = $derived(ed.tool === 'line' ? ed.kindOfLine : ed.areaKind)}
   {#if !ed.draft.length && !ed.going}
     <Chips
       label={ed.tool === 'line' ? 'Kind of line' : 'Kind of area'}

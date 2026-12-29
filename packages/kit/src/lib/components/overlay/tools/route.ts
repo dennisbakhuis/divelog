@@ -23,7 +23,7 @@ import { distance, reachOf, spotFor, totalMetres } from './spot.js';
 import type { Tool } from './types.js';
 
 /** The part and the end that the next point goes on from. */
-function going(state: OverlayState) {
+export function going(state: OverlayState) {
   const { resume } = state.flags;
   const part = resume ? state.parts.find((p) => p.id === resume.part) : state.parts.at(-1);
   return part ? { part, end: resume?.end ?? ('end' as const) } : null;
@@ -128,11 +128,11 @@ function stroke(state: OverlayState, raw: MapPoint[]): void {
   const { points, closed } = cleanStroke(raw, 3 * state.k);
   if (points.length < 2) return;
   const spots = points.map((p) => spotAt(map, state.snap(p), 8 * state.k, true));
-  const lifted = state.flags.lifted || !state.parts.length;
-  if (!lifted) {
-    const end = state.parts.at(-1)!.points.at(-1)!;
-    if (distance(end, spots[0]) <= 14 * state.k) spots.shift();
-    state.commit(drawPoints(state.overlay, spots));
+  const on = state.flags.lifted ? null : going(state);
+  if (on) {
+    const last = on.part.points.at(on.end === 'end' ? -1 : 0)!;
+    if (distance(last, spots[0]) <= 14 * state.k) spots.shift();
+    state.commit(drawPoints(state.overlay, spots, { part: on.part.id, end: on.end }));
   } else {
     const started = newPart(state.overlay, spots[0]);
     let next = drawPoints(started.overlay, spots.slice(1), { part: started.id });
@@ -143,13 +143,16 @@ function stroke(state: OverlayState, raw: MapPoint[]): void {
 }
 
 function removeLast(state: OverlayState): boolean {
-  const part = state.parts.at(-1);
-  if (!part) return false;
+  const on = going(state);
+  if (!on) return false;
+  const { part, end } = on;
+  const only = part.points.length < 2;
   state.commit(
-    part.points.length < 2
+    only
       ? removePart(state.overlay, part.id)
-      : removeRoutePoint(state.overlay, part.id, part.points.length - 1),
+      : removeRoutePoint(state.overlay, part.id, end === 'end' ? part.points.length - 1 : 0),
   );
+  if (only) state.set({ resume: null });
   return true;
 }
 

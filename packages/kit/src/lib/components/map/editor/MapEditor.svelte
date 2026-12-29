@@ -21,13 +21,12 @@
     rememberRecent,
   } from '#lib/core/dive/objects.js';
   import { locatorFrame, underlayPoint } from '#lib/core/map/trace.js';
-  import { openingBox } from '#lib/core/map/opening.js';
+  import { openingBox, spanAround } from '#lib/core/map/opening.js';
   import { chartPalette } from '#lib/core/map/locator.js';
   import { inField, type EditorCommand } from '#lib/core/ui/editor-keys.js';
   import type { Act, Extra, Layer } from '#lib/core/map/act.js';
   import type { UnfinishedShape } from '#lib/core/admin/map-draft.js';
   import { renderLocatorImage, LocatorImageError, type TileSource } from '../locator-image';
-  import { spanAround } from '../FindStation.svelte';
   import SignPicker from '../SignPicker.svelte';
   import Frame from '../frame/Frame.svelte';
   import { buildSheet, printSheet, savePicture } from '#lib/components/dive/map-sheet.js';
@@ -62,6 +61,7 @@
     onAddPicture,
     shape = null,
     onShape,
+    stored = null,
     tooFar = 0,
     viewHref,
     notice = null,
@@ -99,6 +99,8 @@
     shape?: UnfinishedShape | null;
     /** Called when the shape being drawn changes; null when there is none. */
     onShape?: (shape: UnfinishedShape | null) => void;
+    /** The map as it is in the file: its ids are taken, also when the work here lost them. */
+    stored?: SiteMap | null;
     /** How many points of the stored map are too far out to show; saving removes them. */
     tooFar?: number;
     /** The public page of the map. */
@@ -138,6 +140,10 @@
       input?.select();
     },
     zoom: (at, factor) => view?.zoomAbout(at, factor),
+    leave() {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && root?.contains(active) && inField(active)) active.blur();
+    },
     type(name, text) {
       flushSync();
       const input = field(name);
@@ -154,6 +160,7 @@
   const ed = new EditorState(normalizeSiteMap(value), env, (map) => onChange(map), {
     fresh,
     shape,
+    stored,
   });
   ed.objectKind = knownKind(readRecent('objects')[0] ?? 'boat');
 
@@ -165,6 +172,11 @@
     ed.panel = null;
     ed.select();
     ed.commit(normalizeSiteMap(map));
+  }
+
+  /** `sent` is stored as `answer`: go on with the ids it has there. Gives `sent` with them. */
+  export function accept(sent: SiteMap, answer: SiteMap): SiteMap {
+    return ed.accept(sent, answer);
   }
 
   /** Make the line or area being drawn part of the map, when it has enough points. */
@@ -729,7 +741,10 @@
     canRedo={ed.canRedo}
     onundo={() => ed.undo()}
     onredo={() => ed.redo()}
-    onclose={() => (expanded = false)}
+    onclose={() => {
+      env.leave();
+      expanded = false;
+    }}
     canSave={canStore}
     onsave={save}
     find={{ items: findItems, onpick: goTo }}

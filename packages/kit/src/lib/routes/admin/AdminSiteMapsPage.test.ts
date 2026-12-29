@@ -810,6 +810,39 @@ describe('AdminSiteMapsPage after a save, with dives on the map', () => {
     view.destroy();
   });
 
+  it('goes on with the ids that the server gave, and is saved then', async () => {
+    const renamed = {
+      ...stored,
+      revision: 2,
+      nodes: stored.nodes.map((n) => (n.id === 'd' ? { ...n, id: 'n9' } : n)),
+      edges: stored.edges.map((e) => (e.to === 'd' ? { ...e, to: 'n9' } : e)),
+      retired_nodes: ['d'],
+    };
+    const calls = fakeFetch({
+      [PUT]: () => [200, renamed],
+      [DIVES]: () => [200, [dive(5, 'look')]],
+    });
+    const view = mountPage(page());
+    await editAndSave(view, 'Changed');
+    expect(said(view.target)).toContain('1 dive needs a look');
+    expect(view.button('Save map')!.disabled).toBe(true);
+    view.button('Draw on the map')!.click();
+    await settle();
+    titleField(view.target).value = 'Again';
+    titleField(view.target).dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    view.button('Save map')!.click();
+    await settle();
+    await settle();
+    const { body } = calls.findLast((c) => c.method === 'PUT') as {
+      body: { data: { title: string; nodes: { id: string }[]; retired_nodes: string[] } };
+    };
+    expect(body.data.title).toBe('Again');
+    expect(body.data.nodes.map((n) => n.id)).toEqual(['a', 'b', 'c', 'n9']);
+    expect(body.data.retired_nodes).toEqual(['d']);
+    view.destroy();
+  });
+
   it('marks a map with words and opens the look from the mark', async () => {
     const calls = fakeFetch({ [DIVES]: () => [200, [dive(612, 'look')]] });
     const view = mountPage(page(1));

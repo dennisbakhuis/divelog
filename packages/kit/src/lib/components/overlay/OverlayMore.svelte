@@ -3,14 +3,8 @@
   import '#lib/components/map/frame/frame.css';
   import { formatDate } from '#lib/core/dive/format.js';
   import { overlayView } from '#lib/core/dive/overlay-view.js';
+  import type { Copyable } from './dive-info.js';
   import { defaultTitle, type DiveMapAnnotation, type SiteMapOut } from '#lib/core/dive/sitemap.js';
-
-  export type Copyable = {
-    number: number;
-    title: string;
-    date: string;
-    annotation: DiveMapAnnotation;
-  };
 
   let {
     maps,
@@ -80,6 +74,7 @@
             <button type="button" class="tile" onclick={() => oncopy(dive)}>
               <SiteMapThumb map={current} {...route(current, dive.annotation)} />
               <span>#{dive.number} {dive.title || formatDate(dive.date)}</span>
+              {#if dive.look}<span class="look">Needs a look</span>{/if}
             </button>
           {/each}
         </div>
@@ -141,6 +136,10 @@
   .tile[aria-pressed='true'] {
     border: 2px solid var(--dl-color-accent2);
     padding: 5px;
+  }
+  .look {
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-small);
   }
   .row {
     display: flex;

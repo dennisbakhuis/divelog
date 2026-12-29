@@ -1,6 +1,13 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import SiteMapThumb from '#lib/components/dive/SiteMapThumb.svelte';
   import OverlayEditor from '#lib/components/overlay/OverlayEditor.svelte';
+  import {
+    clearOverlayDraft,
+    readOverlayDraft,
+    type OverlayDraft,
+  } from '#lib/core/admin/overlay-draft.js';
+  import { sameStored, saveOverlay } from '#lib/core/admin/overlay-save.js';
   import { LOCATOR_MAP } from '#lib/core/dive/overlay.js';
   import { overlaySheet, overlayView } from '#lib/core/dive/overlay-view.js';
   import {
@@ -26,6 +33,7 @@
     tanks = [],
     viewHref,
     onSaved,
+    onKept,
   }: {
     /** The site's drawn maps. */
     maps: SiteMapOut[];
@@ -45,9 +53,58 @@
     viewHref?: string;
     /** The overlay was stored on its own. */
     onSaved?: (annotation: DiveMapAnnotation | null) => void;
+    /** This browser has a drawing of the dive that is not stored. */
+    onKept?: () => void;
   } = $props();
 
   let open = $state(false);
+  let editor = $state<ReturnType<typeof OverlayEditor>>();
+  /** What this browser kept of a drawing that is not stored. */
+  let draft = $state.raw<OverlayDraft | null>(null);
+  let saving = $state(false);
+  let said = $state('');
+
+  // After mounting: the server cannot know what this browser kept.
+  $effect(() => {
+    const kept = open || number === null ? null : readOverlayDraft(number);
+    const unsaved = kept && !sameStored(kept.overlay, value) ? kept : null;
+    draft = unsaved;
+    if (unsaved) untrack(() => onKept?.());
+  });
+
+  function draftStored(annotation: DiveMapAnnotation | null) {
+    said = '';
+    onSaved?.(annotation);
+  }
+
+  async function saveDraft() {
+    if (!draft || number === null) return;
+    const sent = draft;
+    saving = true;
+    said = '';
+    const out = await saveOverlay({
+      number,
+      siteId,
+      base: JSON.parse(sent.base) as DiveMapAnnotation | null,
+      overlay: sent.overlay,
+      map: sent.map,
+      added: sent.added,
+    });
+    saving = false;
+    if (out.type === 'saved') {
+      clearOverlayDraft(number, sent.savedAt);
+      draft = null;
+      draftStored(out.overlay);
+      if (out.mapFailed) said = 'The map could not be saved, so the part stays free.';
+    } else if (out.type === 'changed') {
+      // The editor has the choice between the two.
+      open = true;
+      await tick();
+      await editor?.save();
+    } else if (out.type === 'signed-out') said = 'Log in again to save.';
+    else if (out.type === 'offline') said = 'No connection. The drawing is kept in this browser.';
+    else said = out.message;
+  }
 
   /** Open the drawing from elsewhere in the form. */
   export function draw() {
@@ -86,6 +143,30 @@
     </button>
     <p class="caption">{map.title || defaultTitle(map.kind)}</p>
   {/if}
+  {#if draft}
+    <div class="unsaved">
+      <p role="status">The drawing is not saved yet.</p>
+      <div class="row">
+        <button
+          type="button"
+          class="dl-btn dl-btn-solid dl-btn-sm"
+          disabled={saving}
+          onclick={() => void saveDraft()}
+        >
+          {saving ? 'Saving…' : 'Save the drawing'}
+        </button>
+        <button
+          type="button"
+          class="dl-btn dl-btn-ghost dl-btn-sm"
+          disabled={saving || !siteId}
+          onclick={() => (open = true)}
+        >
+          Go on drawing
+        </button>
+      </div>
+    </div>
+  {/if}
+  {#if said}<p class="said" role="alert">{said}</p>{/if}
   <div class="row">
     <button
       type="button"
@@ -120,6 +201,7 @@
 
 {#if siteId}
   <OverlayEditor
+    bind:this={editor}
     {open}
     {maps}
     {siteId}
@@ -133,9 +215,12 @@
     {photos}
     {tanks}
     {viewHref}
-    onclose={() => (open = false)}
+    onclose={() => {
+      open = false;
+      said = '';
+    }}
     onchange={onChange}
-    onsaved={onSaved}
+    onsaved={draftStored}
   />
 {/if}
 
@@ -158,6 +243,18 @@
     margin: 0;
     color: var(--dl-color-text-muted);
     font-size: var(--dl-text-label);
+  }
+  .unsaved {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--dl-color-accent2);
+    border-radius: var(--dl-radius);
+  }
+  .unsaved p,
+  .said {
+    margin: 0;
   }
   .row {
     display: flex;

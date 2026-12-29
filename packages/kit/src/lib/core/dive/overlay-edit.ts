@@ -646,7 +646,8 @@ export function shortenSpot(
 /**
  * Put other points in the place of what lies between two points of a part, those left out;
  * `to` may be one past the last point and `from` -1, for a piece at the end or the start. Where
- * the new points and their neighbours are on the line, the way between them follows it.
+ * the new points and their neighbours are on the line, the way between them follows it. `moved`
+ * is the point that the first of `via` takes the place of: a turn there goes along.
  */
 export function replaceBetween(
   map: PlaceMap,
@@ -655,6 +656,7 @@ export function replaceBetween(
   from: number,
   to: number,
   via: OverlayPoint[],
+  moved: number | null = via.length === 1 && to - from === 2 ? from + 1 : null,
 ): Overlay {
   const part = findPart(overlay, id);
   if (!part) return overlay;
@@ -685,13 +687,12 @@ export function replaceBetween(
     closed: false,
   };
   const grown = next.points.length - points.length;
-  const moved = put(overlay, id, next, (point) => {
+  const replaced = put(overlay, id, next, (point) => {
     if (point <= from) return point;
     if (point >= to) return point + grown;
-    if (via.length !== 1 || to - from !== 2) return null;
-    return from + 1 + middle.indexOf(via[0]);
+    return point === moved ? from + 1 + middle.indexOf(via[0]) : null;
   });
-  return part.closed ? shutAgain(moved, id) : moved;
+  return part.closed ? shutAgain(replaced, id) : replaced;
 }
 
 /** A round that was opened to change it, closed again when both its ends are still one place. */

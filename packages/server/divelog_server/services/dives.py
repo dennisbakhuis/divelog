@@ -928,6 +928,9 @@ def clean_annotation(
 
     Fields of ``stored`` that this version does not know are kept.
 
+    A ``stored`` one that cannot be read stays when ``annotation`` is None: the owner was given
+    None for it, so that is not a wish to remove it.
+
     Parameters
     ----------
     stored, stored_site
@@ -939,9 +942,9 @@ def clean_annotation(
         The map does not exist, it is not a map of ``site_id``, or the overlay lies on the
         locator map of another site.
     """
-    if annotation is None:
-        return None
     before = _read_overlay(stored)
+    if annotation is None:
+        return stored if stored and before is None else None
     if before == annotation and stored_site == site_id:
         return stored
     if annotation.map_id == LOCATOR:

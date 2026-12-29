@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
 
 import AdminDiveMapPage from './AdminDiveMapPage.svelte';
 import { CAVE, LAKE } from '#lib/components/overlay/__fixtures__/overlay.js';

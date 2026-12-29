@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addNode, emptySiteMap, updateEdge, updateNode, type SiteMap } from './sitemap.js';
-import { dragHandle, edgeAt, guessDepth, splitEdge, type EdgeHit } from './map-edit.js';
+import { dragHandle, guessDepth, splitEdge } from './map-edit.js';
 
 function line(north = 0): SiteMap {
   let map = { ...emptySiteMap('stickmap'), north };
@@ -9,23 +9,10 @@ function line(north = 0): SiteMap {
   return updateEdge(map, 'n1', 'n2', { distance: 120, note: 'silty', style: 'unsurveyed' });
 }
 
-const put = (map: SiteMap, hit: EdgeHit) => splitEdge(map, hit.edge, hit.at);
-
-describe('edgeAt', () => {
-  it('finds the line beside a tap, and the place on it', () => {
-    expect(edgeAt(line(), 25, 4, 5)).toMatchObject({ at: 0.25, x: 25, y: 0 });
-  });
-
-  it('finds none too far aside, past an end or close to a station', () => {
-    expect(edgeAt(line(), 25, 6, 5)).toBeNull();
-    expect(edgeAt(line(), 130, 0, 5)).toBeNull();
-    expect(edgeAt(line(), 3, 0, 5)).toBeNull();
-  });
-});
+/** A station a quarter of the way along the line. */
+const split = (map: SiteMap) => splitEdge(map, map.edges[0], 0.25);
 
 describe('splitEdge', () => {
-  const split = (map: SiteMap) => put(map, edgeAt(map, 25, 0, 5)!);
-
   it('puts the station in the line, both halves keeping the style, the note once, on the longer one', () => {
     const { map, id } = split(line());
     expect(map.nodes.at(-1)).toMatchObject({ id, type: 'station', x: 25, y: 0, depth: null });
@@ -63,13 +50,13 @@ describe('guessDepth', () => {
   it('takes it from both sides, by how far each is', () => {
     let map = updateNode(line(), 'n1', { depth: 10 });
     map = updateNode(map, 'n2', { depth: 18 });
-    const { map: next, id } = put(map, edgeAt(map, 25, 0, 5)!);
+    const { map: next, id } = split(map);
     expect(guessDepth(next, id)).toBe(12);
   });
 
   it('guesses nothing from one side', () => {
     const map = updateNode(line(), 'n1', { depth: 10 });
-    const { map: next, id } = put(map, edgeAt(map, 25, 0, 5)!);
+    const { map: next, id } = split(map);
     expect(guessDepth(next, id)).toBeNull();
     expect(guessDepth(next, 'n1')).toBeNull();
   });

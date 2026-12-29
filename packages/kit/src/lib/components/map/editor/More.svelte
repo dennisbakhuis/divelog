@@ -267,7 +267,7 @@
         rows="3"
         value={ed.map.notes}
         maxlength="2000"
-        onchange={(e) => ed.commit({ ...ed.map, notes: e.currentTarget.value })}></textarea>
+        oninput={(e) => ed.commit({ ...ed.map, notes: e.currentTarget.value }, 'notes')}></textarea>
     </label>
     <div class="pair">
       <NumberField

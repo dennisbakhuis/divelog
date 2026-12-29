@@ -596,8 +596,8 @@ export function addNode(
   x: number,
   y: number,
   connectTo: string | null = null,
+  id = nextNodeId(map),
 ): { map: SiteMap; id: string } {
-  const id = nextNodeId(map);
   const first: NodeType = map.kind === 'sitemap' ? 'entry' : 'entrance';
   // Objects (from OpenStreetMap, say) are not part of the way in.
   const type: NodeType = map.nodes.every(isObjectNode) ? first : 'station';
@@ -704,11 +704,12 @@ export function addSurveyShot(
   distance: number,
   azimuth: number,
   depth: number | null,
+  id?: string,
 ): { map: SiteMap; id: string } {
   const from = findNode(map, fromId);
   if (!from || !(distance > 0)) return { map, id: '' };
   const at = placeByBearing(from.x, from.y, distance, azimuth, map.north);
-  const added = addNode(map, at.x, at.y, fromId);
+  const added = addNode(map, at.x, at.y, fromId, id);
   const withDepth = updateNode(added.map, added.id, { depth });
   return {
     map: updateEdge(withDepth, fromId, added.id, { distance, azimuth: bearing(azimuth) }),
@@ -732,8 +733,8 @@ export function addArea(
   map: SiteMap,
   kind: AreaKind,
   points: MapPoint[],
+  id = nextId(map.areas, 'a'),
 ): { map: SiteMap; id: string } {
-  const id = nextId(map.areas, 'a');
   if (points.length < 3) return { map, id: '' };
   const area: MapArea = {
     id,
@@ -758,8 +759,8 @@ export function addLine(
   kind: LineKind,
   points: MapPoint[],
   closed = false,
+  id = nextId(map.lines, 'l'),
 ): { map: SiteMap; id: string } {
-  const id = nextId(map.lines, 'l');
   if (points.length < 2) return { map, id: '' };
   const line: MapLine = {
     id,

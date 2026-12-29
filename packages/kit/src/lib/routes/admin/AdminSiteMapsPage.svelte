@@ -454,6 +454,8 @@
           await refreshAll();
           return;
         }
+        // Before the message: a change of the drawing takes that away.
+        const settled = editor?.accept(sent, stored) ?? sent;
         const answer = changed ? answerMessage(dives, () => lookAt(stored.id)) : null;
         if (answer) tell(answer);
         else if (!expanded)
@@ -465,7 +467,7 @@
         restoredFrom = null;
         if (note === sentNote) note = '';
         restored = null;
-        base = JSON.stringify(sent);
+        base = JSON.stringify(settled);
         // Drawing went on while the save was running: that part is still to be saved.
         dirty = JSON.stringify(draft) !== base;
         if (unsaved) keep();
@@ -792,6 +794,7 @@
           bind:this={editor}
           {shape}
           {tooFar}
+          stored={shownMap}
           onShape={(next) => {
             shape = next;
             if (unsaved) keepSoon();

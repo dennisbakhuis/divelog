@@ -336,6 +336,23 @@ async def test_a_broken_overlay_does_not_break_the_dive(root: Path, owner: Async
     assert problems and "map_annotation.parts.0.points" in str(problems[0])
 
 
+async def test_saving_a_dive_keeps_an_overlay_that_cannot_be_read(
+    root: Path, owner: AsyncClient
+) -> None:
+    broken = {"map_id": MAP, "parts": [{"id": "1"}]}
+    dive(root, 904, SITE, date="2024-02-04", map_annotation=broken)
+    body = await form(owner, 904, title="Another title")
+    assert body["map_annotation"] is None
+    assert (await owner.put(f"{ADMIN}/dives/904", json=body)).status_code == 200
+    file = root / "dives" / "00904.md"
+    meta = read_markdown(file)[0]
+    assert (meta["title"], meta["map_annotation"]) == ("Another title", broken)
+    nothing = {"map_annotation": None}
+    answer = await owner.put(f"{ADMIN}/dives/904/map-annotation", json=nothing)
+    assert answer.status_code == 200
+    assert read_markdown(file)[0]["map_annotation"] == broken
+
+
 def test_a_file_without_the_new_fields_is_written_as_before(root: Path) -> None:
     old = DiveMapAnnotation.model_validate(
         overlay("a-b", turn="b", pins=[{"id": "p", "x": 1, "y": 2}])
@@ -461,6 +478,16 @@ async def test_a_station_that_comes_back_has_its_own_id_again(
     back = await save(owner, drawing(STATIONS, LINES))
     assert stations(back) == STATIONS
     assert "retired_nodes" not in back
+    assert await state(owner, 902) == "as-drawn"
+
+
+async def test_a_station_comes_back_at_any_place_it_had(
+    under_git: Path, owner: AsyncClient
+) -> None:
+    await save(owner, OTHER_E)
+    await save(owner, WITHOUT_E)
+    back = await save(owner, drawing(STATIONS, LINES), note="As it was first")
+    assert stations(back) == STATIONS
     assert await state(owner, 902) == "as-drawn"
 
 

@@ -349,6 +349,17 @@ describe('select', () => {
     expect(e.node('n1').x).toBe(10);
   });
 
+  it('nudges one point of a line and leaves the others', () => {
+    const e = editor(empty('sitemap'));
+    e.state.setTool('line');
+    for (const x of [0, 20, 40]) e.tap(x, 0);
+    e.action('Finish');
+    e.state.setTool('select');
+    e.state.select({ on: 'point', of: 'line', id: 'l1', index: 1 });
+    e.command({ type: 'nudge', dx: 0, dy: 1, large: true });
+    expect(e.state.map.lines[0].points.map((p) => p.y)).toEqual([0, 10, 0]);
+  });
+
   it('gives the whole map its size from one typed length', () => {
     const e = editor(
       cave([
@@ -655,5 +666,244 @@ describe('the handle and a name that was dragged under it', () => {
     e.drag({ on: 'point', of: 'extra', id: 'handle', index: 0 }, at, { x: at.x, y: at.y - 0.01 });
     expect(Math.abs(e.node('n1').turn ?? 0)).toBeLessThanOrEqual(1);
     expect(e.node('n1').size ?? null).toBeNull();
+  });
+});
+
+describe('ids of the session', () => {
+  const three = () =>
+    editor(
+      cave([
+        [0, 0],
+        [20, 0],
+        [40, 0],
+      ]),
+    );
+  const added = (e: ReturnType<typeof editor>) => {
+    e.state.setTool('station');
+    e.state.clearSelection();
+    e.tap(0, 90);
+    return e.state.map.nodes.at(-1)!.id;
+  };
+
+  it('gives a new station no id of one that went by Undo or with the whole map', () => {
+    const e = three();
+    const first = added(e);
+    e.state.undo();
+    expect(added(e)).not.toBe(first);
+    e.state.commit({ ...e.state.map, nodes: [], edges: [] });
+    expect(['n1', 'n2', 'n3', first]).not.toContain(added(e));
+  });
+
+  it('gives a new station no id of one that an earlier version did not have', () => {
+    const e = three();
+    const { nodes, edges } = e.state.map;
+    e.state.commit({ ...e.state.map, nodes: nodes.slice(0, 2), edges: edges.slice(0, 1) });
+    expect(added(e)).not.toBe('n3');
+  });
+
+  it('keeps every other way to make a station, line or area to free ids too', () => {
+    const old = ['n', 'l', 'a'].flatMap((p) => [1, 2, 3, 4, 5].map((n) => `${p}${n}`));
+    const full = cave([
+      [0, 0],
+      [20, 0],
+    ]);
+    const s = editor(full, {
+      stored: { ...full, retired_nodes: old.filter((id) => id !== 'n1' && id !== 'n2') },
+    });
+    s.state.select({ on: 'edge', from: 'n1', to: 'n2', at: 0.5 });
+    s.action('Station here');
+    s.state.setTool('station');
+    openNumbers(s.state);
+    s.state.numbers = { distance: '5', azimuth: '90', depth: '', added: 0 };
+    s.state.shot();
+    s.state.setTool('object');
+    s.state.objectKind = 'boat';
+    s.tap(0, 60);
+    s.state.duplicate();
+    s.state.setTool('line');
+    for (const p of line) s.tap(p.x, p.y + 100);
+    s.action('Finish');
+    s.state.setTool('area');
+    for (const p of line) s.tap(p.x, p.y + 200);
+    s.action('Finish');
+    s.state.selectAll();
+    s.state.duplicate();
+    const { nodes, lines, areas } = s.state.map;
+    const ids = [...nodes, ...lines, ...areas].map((t) => t.id);
+    expect(nodes.length + lines.length + areas.length).toBe(16);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => old.includes(id))).toEqual(['n1', 'n2']);
+  });
+});
+
+describe('the answer to a save', () => {
+  /** A map with a station that the server stores under another id. */
+  const saved = () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [20, 0],
+        [40, 0],
+      ]),
+    );
+    const start = e.state.map;
+    e.state.commit({ ...start, nodes: start.nodes.slice(0, 2), edges: start.edges.slice(0, 1) });
+    e.state.commit({
+      ...start,
+      nodes: start.nodes.map((n) => (n.id === 'n3' ? { ...n, x: 0, y: 50 } : n)),
+    });
+    const sent = e.state.map;
+    const stored = {
+      ...sent,
+      nodes: sent.nodes.map((n) => (n.id === 'n3' ? { ...n, id: 'n4' } : n)),
+      edges: sent.edges.map((edge) => (edge.to === 'n3' ? { ...edge, to: 'n4' } : edge)),
+      retired_nodes: ['n3'],
+    };
+    return { e, sent, stored };
+  };
+  const ids = (e: ReturnType<typeof editor>) => e.state.map.nodes.map((n) => n.id);
+
+  it('brings its ids into what was drawn meanwhile, the selection and Undo', () => {
+    const { e, sent, stored } = saved();
+    e.tapNode('n3');
+    e.state.setDepth(7);
+    const now = e.state.accept(sent, stored);
+    expect(now).toEqual(stored);
+    expect(ids(e)).toEqual(['n1', 'n2', 'n4']);
+    expect(e.state.map.edges.at(-1)).toMatchObject({ from: 'n2', to: 'n4' });
+    expect(e.state.map.retired_nodes).toEqual(['n3']);
+    expect(e.state.node).toMatchObject({ id: 'n4', depth: 7 });
+    expect(e.changed).toHaveBeenLastCalledWith(e.state.map);
+    e.state.undo();
+    expect(e.node('n4').depth).toBeNull();
+    expect(JSON.stringify(e.state.map)).toBe(JSON.stringify(now));
+    e.state.undo();
+    expect(ids(e)).toEqual(['n1', 'n2']);
+    e.state.undo();
+    expect(ids(e), 'the first n3 at its old place keeps its id').toEqual(['n1', 'n2', 'n3']);
+    expect(e.node('n3')).toMatchObject({ x: 40, y: 0 });
+  });
+
+  it('gives a station that was drawn meanwhile another id when the server took it', () => {
+    const { e, sent, stored } = saved();
+    e.state.setTool('station');
+    e.state.clearSelection();
+    e.tap(90, 90);
+    expect(ids(e)).toEqual(['n1', 'n2', 'n3', 'n4']);
+    e.state.accept(sent, stored);
+    expect(ids(e)).toEqual(['n1', 'n2', 'n4', 'n5']);
+    expect(e.node('n5')).toMatchObject({ x: 90, y: 90 });
+    expect(e.state.node?.id).toBe('n5');
+  });
+
+  it('changes nothing when the map was stored as it was sent', () => {
+    const { e, sent } = saved();
+    e.changed.mockClear();
+    expect(e.state.accept(sent, structuredClone(sent))).toBe(sent);
+    expect(e.changed).not.toHaveBeenCalled();
+  });
+});
+
+describe('several cave lines', () => {
+  const four = () =>
+    editor(
+      cave([
+        [0, 0],
+        [20, 0],
+        [40, 0],
+        [60, 0],
+      ]),
+    );
+  const legs = (e: ReturnType<typeof editor>) => {
+    e.state.several = true;
+    e.tap(10, 0, { on: 'edge', from: 'n1', to: 'n2', at: 0.5 });
+    e.tap(30, 0, { on: 'edge', from: 'n2', to: 'n3', at: 0.5 });
+  };
+
+  it('go without the stations at their ends', () => {
+    const e = four();
+    legs(e);
+    e.action('Delete');
+    expect(e.state.map.nodes).toHaveLength(4);
+    expect(e.state.map.edges).toMatchObject([{ from: 'n3', to: 'n4' }]);
+  });
+
+  it('go with a station that is selected too, and only that one', () => {
+    const e = four();
+    legs(e);
+    e.tapNode('n2');
+    e.action('Delete');
+    expect(e.state.map.nodes.map((n) => n.id)).toEqual(['n1', 'n3', 'n4']);
+    expect(e.state.map.edges).toMatchObject([{ from: 'n3', to: 'n4' }]);
+  });
+
+  it('are not copied as stations, but still move with their ends', () => {
+    const e = four();
+    legs(e);
+    e.state.duplicate();
+    expect(e.state.map.nodes).toHaveLength(4);
+    expect(e.state.canUndo).toBe(false);
+    e.tapNode('n4');
+    e.state.duplicate();
+    expect(e.state.map.nodes).toHaveLength(5);
+    e.state.undo();
+    e.tapNode('n4');
+    e.drag({ on: 'edge', from: 'n1', to: 'n2', at: 0.5 }, { x: 10, y: 0 }, { x: 10, y: 10 });
+    expect(e.state.map.nodes.map((n) => n.y)).toEqual([10, 10, 10, 0]);
+  });
+});
+
+describe('single points in a box', () => {
+  it('go with Delete, as they are shown', () => {
+    const e = editor(empty('sitemap'));
+    e.state.setTool('line');
+    for (const p of [...line, { x: 40, y: 20 }]) e.tap(p.x, p.y);
+    e.action('Finish');
+    e.state.clearSelection();
+    e.action('Several');
+    e.box({ x: -5, y: -5 }, { x: 25, y: 5 });
+    expect(e.hint()).toContain('2 selected');
+    e.action('Delete');
+    expect(e.state.map.lines[0].points).toEqual([
+      { x: 20, y: 20 },
+      { x: 40, y: 20 },
+    ]);
+  });
+});
+
+describe('going on with a line', () => {
+  const guide = () => {
+    const e = editor(empty('sitemap'));
+    e.state.objectKind = 'bus';
+    e.state.setTool('object');
+    for (const x of [0, 40, 80]) e.tap(x, 0);
+    e.state.setTool('line');
+    e.tapNode('n1');
+    e.tapNode('n2');
+    e.action('Finish');
+    e.action('Go on');
+    return e;
+  };
+
+  it('goes on after Undo while the line is there', () => {
+    const e = guide();
+    e.tap(60, 30);
+    e.state.undo();
+    e.tap(60, 40);
+    expect(e.state.map.lines).toHaveLength(1);
+    expect(e.state.map.lines[0].points).toHaveLength(3);
+    e.state.undo();
+    e.state.undo();
+    expect(e.state.map.lines).toHaveLength(0);
+    expect(e.state.going).toBeNull();
+  });
+
+  it('has the kind of the line itself: its points are tied to objects', () => {
+    const e = guide();
+    expect(e.state.kindOfLine).toBe('line');
+    e.tapNode('n3');
+    expect(e.state.map.lines[0].on).toEqual(['n1', 'n2', 'n3']);
+    e.state.setKindOfLine('pipe');
+    expect(e.state.map.lines[0].kind).toBe('pipe');
   });
 });

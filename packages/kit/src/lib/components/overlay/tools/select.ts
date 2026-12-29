@@ -21,7 +21,6 @@ import {
   edgeKey,
   isObjectNode,
   removePin,
-  updatePin,
   type DiveMapAnnotation,
   type MapPoint,
   type SiteMapOut,
@@ -213,7 +212,7 @@ function goOn(state: OverlayState, act: Act): void {
   if (!spot) return;
   state.commit(drawTo(state.shownMap!, state.overlay, spot, { free: !state.cave }));
   state.use('route');
-  state.set({ wentOn: true });
+  state.set({ wentOn: true, lifted: false });
 }
 
 function tap(state: OverlayState, act: Act): void {
@@ -280,7 +279,7 @@ function moved(
     const at = handles.indexOf(index);
     const from = at > 0 ? handles[at - 1] : -1;
     const to = at >= 0 && at < handles.length - 1 ? handles[at + 1] : part.points.length;
-    return replaceBetween(map, base, part.id, from, to, [spot]);
+    return replaceBetween(map, base, part.id, from, to, [spot], index);
   }
   return movePoint(map, base, part.id, index, spot);
 }
@@ -405,9 +404,7 @@ function dragged(
   }
   if (held.what === 'point' && base.turned?.part === part.id && base.turned.point === held.index) {
     if (chosen?.type === 'turn') {
-      const passes = passesAt(base, act, reachOf(state, act.pointer) * 3).filter(
-        (p) => p.part === part.id,
-      );
+      const passes = passesAt(base, act, Infinity).filter((p) => p.part === part.id);
       const pass = passes.sort((a, b) => a.off - b.off)[0];
       if (!pass) return null;
       const put = pointAt(state.shownMap!, base, pass);
@@ -577,8 +574,14 @@ function nudge(state: OverlayState, dx: number, dy: number): boolean {
   const step = Math.max(0.1, state.snap({ x: 4 * state.k, y: 0 }).x);
   const by = (p: MapPoint) => ({ x: p.x + dx * step, y: p.y + dy * step });
   if (chosen?.type === 'pin') {
-    const pin = state.overlay.pins.find((p) => p.id === chosen.id);
-    if (pin) state.commit(updatePin(state.overlay, pin.id, by(pin)), `nudge:${pin.id}`);
+    const pins = state.overlay.pins.map((pin) => {
+      if (pin.id !== chosen.id) return pin;
+      // Tied to a station or line it would be back there when the dive is shown.
+      const { node, edge, on, ...rest } = pin;
+      void [node, edge, on];
+      return { ...rest, ...by(pin) };
+    });
+    state.commit({ ...state.overlay, pins }, `nudge:${chosen.id}`);
     return true;
   }
   if (chosen?.type === 'point') {

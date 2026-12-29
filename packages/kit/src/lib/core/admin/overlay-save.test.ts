@@ -87,6 +87,45 @@ describe('saveOverlay with something added to the map', () => {
   });
 });
 
+describe('saving again after only the map was stored', () => {
+  const first = { ...withStation, revision: 4 };
+
+  function halfway(dive: () => Response) {
+    const puts: { url: string; body: Record<string, unknown> }[] = [];
+    let stored: SiteMapOut = CAVE;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const body = init.body ? JSON.parse(String(init.body)) : null;
+        if (init.method === 'PUT') puts.push({ url, body });
+        const answer = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
+        if (url.includes('/sites/')) return answer({ maps: [{ drawn: stored }] });
+        if (url.includes('/maps/')) return answer((stored = first));
+        return init.method === 'PUT' ? dive() : answer({ map_annotation: null });
+      }),
+    );
+    return puts;
+  }
+
+  it('gives the stored map back, and ties the overlay to it the next time', async () => {
+    let down = true;
+    const puts = halfway(() =>
+      down
+        ? new Response('{}', { status: 503 })
+        : new Response(JSON.stringify({ map_annotation: overlay }), { status: 200 }),
+    );
+    const failed = await save();
+    expect(failed).toMatchObject({ type: 'offline', map: { revision: 4 } });
+    down = false;
+    const out = await save();
+    expect(out).toMatchObject({ type: 'saved', mapFailed: false, map: { revision: 4 } });
+    expect(puts.filter((p) => p.url.includes('/maps/'))).toHaveLength(1);
+    const sent = puts.at(-1)!.body.map_annotation as DiveMapAnnotation;
+    expect(sent.parts![0].points[0]).toMatchObject({ node: 'new' });
+    expect(sent.revision).toBe(4);
+  });
+});
+
 describe('sameStored', () => {
   it('does not mind the order of keys or what is left out when empty', () => {
     expect(sameStored({ a: 1, b: [], c: null, d: '' }, { a: 1 })).toBe(true);

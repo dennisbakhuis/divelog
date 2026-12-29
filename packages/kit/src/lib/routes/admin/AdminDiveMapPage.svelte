@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import type { AdminDataFor } from '../admin';
   import OverlayEditor from '#lib/components/overlay/OverlayEditor.svelte';
   import {
@@ -10,6 +10,8 @@
     sitePlace,
     tankLabels,
   } from '#lib/components/overlay/dive-info.js';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { getDivelog } from '#lib/core/dive/context.js';
 
   const { urls } = getDivelog();
@@ -22,8 +24,32 @@
   let mounted = $state(false);
   onMount(() => void (mounted = true));
 
+  let editor = $state<ReturnType<typeof OverlayEditor>>();
+  let leaving = false;
+
+  beforeNavigate((nav) => {
+    const to = nav.to?.url;
+    if (leaving || nav.type === 'leave' || !to || to.pathname === location.pathname) return;
+    if (!editor?.loses()) return;
+    nav.cancel();
+    void confirmDialog({
+      title: 'Leave without saving?',
+      body: 'This browser cannot keep the drawing; it is lost when you leave.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Stay',
+      danger: true,
+    }).then((ok) => {
+      if (!ok) return;
+      leaving = true;
+      void goto(to);
+    });
+  });
+
   /** Back to where the editor was opened from; the dive when it was opened on its own. */
-  function close() {
+  function close(unsaved: boolean) {
+    leaving = true;
+    if (unsaved)
+      toast.show({ kind: 'info', message: 'Not saved yet. The drawing is kept in this browser.' });
     if (history.length > 1) history.back();
     else void goto(urls.admin.dive(dive.number));
   }
@@ -38,6 +64,7 @@
   <p><a href={urls.admin.dive(dive.number)}>Edit dive #{dive.number}</a></p>
   {#key dive.number}
     {#if mounted}<OverlayEditor
+        bind:this={editor}
         open
         maps={drawnMaps(data.site)}
         siteId={data.site.id}

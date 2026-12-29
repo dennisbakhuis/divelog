@@ -18,7 +18,7 @@ const BESIDE = 40;
 export function placeObject(state: EditorState, at: { x: number; y: number }) {
   if (!state.objectKind) return;
   const spot = state.snapped(at);
-  const added = addNode(state.map, spot.x, spot.y, null);
+  const added = addNode(state.map, spot.x, spot.y, null, state.newId('n'));
   state.commit(updateNode(added.map, added.id, { type: 'object', object_kind: state.objectKind }));
   state.select({ on: 'node', id: added.id });
   state.followWith('object', added.id);

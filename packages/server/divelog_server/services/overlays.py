@@ -194,15 +194,21 @@ def names_since(old: SiteMapRecord, names: Mapping[str, str]) -> dict[str, str]:
 
 
 def earlier_stations(store: Store, current: SiteMapRecord, data: SiteMap) -> dict[str, MapNode]:
-    """The retired stations that ``data`` has again, as the map had them last; may read git."""
-    wanted = {node.id for node in data.nodes} & set(current.retired_nodes)
+    """The retired stations that ``data`` has again, as the map had them; may read git.
+
+    A station that moved before it was retired is given at the place where ``data`` has it, when
+    it ever stood there.
+    """
+    retired = set(current.retired_nodes)
+    wanted = {node.id: node for node in data.nodes if node.id in retired}
     found: dict[str, MapNode] = {}
     for version in store.map_versions(current) if wanted else ():
         old = store.map_at(current, version.revision)
         for node in old.nodes if old else ():
             if node.id in wanted:
                 found[node.id] = node
-        wanted -= found.keys()
+                if _same_station(wanted[node.id], node):
+                    del wanted[node.id]
         if not wanted:
             break
     return found

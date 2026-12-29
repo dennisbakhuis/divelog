@@ -1,13 +1,13 @@
 /** Select: tap a thing to see and change it, drag it to move it; several at once too. */
 
 import { isObjectNode, moveNode } from '#lib/core/dive/sitemap.js';
-import { changeThings, splitEdge, thingsInside } from '#lib/core/dive/map-edit.js';
+import { splitEdge, thingsInside } from '#lib/core/dive/map-edit.js';
 import { hasHit, nextUnder, sameHit } from '#lib/core/map/hit.js';
 import type { Act, Hit } from '#lib/core/map/act.js';
 import type { EditorCommand } from '#lib/core/ui/editor-keys.js';
 import { selectHint } from '../hints.js';
-import { shapeHit, thingOf, type EditorState, type Field } from '../state.svelte.js';
-import { dragThing } from './move.js';
+import { thingOf, type EditorState, type Field } from '../state.svelte.js';
+import { dragThing, moveSeveral } from './move.js';
 import type { Action, Tool } from './types.js';
 
 /** A tap this close to the last one is on the same spot, in pixels. */
@@ -109,18 +109,7 @@ function nudge(command: Extract<EditorCommand, { type: 'nudge' }>, state: Editor
   const [dx, dy] = [command.dx * step, command.dy * step];
   const node = state.node;
   if (node) state.commit(moveNode(state.map, node.id, node.x + dx, node.y + dy), 'nudge');
-  else if (state.thing.on === 'edge') {
-    const { from, to } = state.thing;
-    state.commit(changeThings(state.map, { nodes: [from, to] }, { dx, dy }), 'nudge');
-  } else {
-    const shape = shapeHit(state.thing);
-    const things = shape
-      ? shape.of === 'line'
-        ? { lines: [shape.id] }
-        : { areas: [shape.id] }
-      : state.things;
-    state.commit(changeThings(state.map, things, { dx, dy }), 'nudge');
-  }
+  else state.commit(moveSeveral(state, state.map, dx, dy), 'nudge');
   return true;
 }
 
@@ -217,7 +206,12 @@ export const stationHere = (state: EditorState): Action => ({
   run: () => {
     const hit = state.thing;
     if (hit.on !== 'edge') return;
-    const { map, id } = splitEdge(state.map, hit, hit.at > 0 && hit.at < 1 ? hit.at : 0.5);
+    const { map, id } = splitEdge(
+      state.map,
+      hit,
+      hit.at > 0 && hit.at < 1 ? hit.at : 0.5,
+      state.newId('n'),
+    );
     state.commit(map);
     state.select({ on: 'node', id });
   },
@@ -231,7 +225,7 @@ export const offer = (state: EditorState): Action | null => {
 /** The actions for what is selected. */
 export function selectedActions(state: EditorState): Action[] {
   if (state.several) {
-    const { nodes } = state.things;
+    const { nodes } = state.picked;
     const stations =
       state.selection.length === 2 &&
       nodes.length === 2 &&
@@ -250,7 +244,7 @@ export function selectedActions(state: EditorState): Action[] {
             } as const,
           ]
         : []),
-      duplicate(state),
+      { ...duplicate(state), off: !state.canDuplicate },
       remove(state),
     ];
   }

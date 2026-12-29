@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   addTiedLine,
   allThings,
-  bendMarks,
   canRemovePoint,
   changeMap,
   changeThings,
@@ -14,12 +13,10 @@ import {
   insertPoint,
   labelAnchor,
   moveLabel,
-  moveShape,
-  nearestSpot,
   objectHandle,
   removePoint,
+  removePoints,
   removeStation,
-  removeThings,
   sizeObject,
   splitEdge,
   thingsInside,
@@ -214,17 +211,6 @@ describe('a line from object to object', () => {
 });
 
 describe('points', () => {
-  it('finds the nearest place on a line, also on the closing leg', () => {
-    expect(nearestSpot(LINE, { x: 5, y: 18 })).toMatchObject({ leg: 0, share: 0.5, distance: 2 });
-    expect(nearestSpot(LINE, { x: 9, y: 26 }, true)).toMatchObject({ leg: 2 });
-    expect(nearestSpot([{ x: 0, y: 0 }], { x: 1, y: 1 })).toBeNull();
-    expect(bendMarks(LINE)).toEqual([
-      { x: 5, y: 20 },
-      { x: 15, y: 25 },
-    ]);
-    expect(bendMarks(LINE, true)).toHaveLength(3);
-  });
-
   it('puts a bend in a line and in the closing side of an area', () => {
     expect(line(insertPoint(cave(), 'line', 'l1', 0, { x: 5, y: 15 })).points[1]).toEqual({
       x: 5,
@@ -258,6 +244,27 @@ describe('points', () => {
     expect(removePoint(map, 'line', 'l1', 0)).toBe(map);
     expect(canRemovePoint(cave(), 'area', 'a1')).toBe(false);
   });
+
+  it('removes several at once, and the line or area when too few are left', () => {
+    const { map, id } = addTiedLine(
+      cave(),
+      'line',
+      [
+        { x: 0, y: 0, on: 'bus' },
+        { x: 9, y: 9 },
+        { x: 0, y: 0, on: 'car' },
+        { x: 5, y: 40 },
+      ],
+      true,
+    );
+    const open = line(removePoints(map, 'line', id, [3, 1]), id);
+    expect(open).toMatchObject({ on: ['bus', 'car'], closed: false });
+    expect(open.points).toHaveLength(2);
+    expect(line(removePoints(map, 'line', id, [0]), id).closed).toBe(true);
+    expect(removePoints(cave(), 'line', 'l1', [0, 1]).lines).toEqual([]);
+    expect(removePoints(cave(), 'area', 'a1', [0]).areas).toEqual([]);
+    expect(removePoints(map, 'line', id, [])).toBe(map);
+  });
 });
 
 describe('a line drawn by hand', () => {
@@ -281,7 +288,17 @@ describe('a line drawn by hand', () => {
     expect(closed).toBe(true);
     expect(points.length).toBeGreaterThan(8);
     expect(points.length).toBeLessThan(40);
-    for (const p of ring) expect(nearestSpot(points, p, true)!.distance).toBeLessThan(3.2);
+    const beside = (p: { x: number; y: number }) =>
+      Math.min(
+        ...points.map((a, i) => {
+          const b = points[(i + 1) % points.length];
+          const [dx, dy] = [b.x - a.x, b.y - a.y];
+          const share = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
+          const on = Math.min(1, Math.max(0, share));
+          return Math.hypot(a.x + on * dx - p.x, a.y + on * dy - p.y);
+        }),
+      );
+    for (const p of ring) expect(beside(p)).toBeLessThan(3.2);
   });
 
   it('never has more points than a shape can hold, and survives a tap', () => {
@@ -396,7 +413,7 @@ describe('several things at once', () => {
       { x: 0, y: 0, on: 'bus' },
       { x: 0, y: 0, on: 'car' },
     ]);
-    expect(line(moveShape(map, 'line', id, 1, 1), id)).not.toHaveProperty('on');
+    expect(line(changeThings(map, { lines: [id] }, { dx: 1, dy: 1 }), id)).not.toHaveProperty('on');
     expect(line(changeThings(map, { nodes: ['bus'], lines: [id] }, { dx: 1 }), id).on).toEqual([
       'bus',
       null,
@@ -421,17 +438,13 @@ describe('several things at once', () => {
     });
   });
 
-  it('selects by a box, and removes', () => {
+  it('selects by a box', () => {
     const map = cave();
     expect(thingsInside(map, { x: 41, y: 31 }, { x: -1, y: 15 })).toEqual({
       nodes: ['bus'],
       lines: ['l1'],
       areas: ['a1'],
     });
-    const next = removeThings(map, { nodes: ['a', 'b', 'bus'], lines: ['l1'], areas: ['a1'] });
-    expect(next.nodes.map((n) => n.id)).toEqual(['ent', 'end', 'car']);
-    expect(next.edges).toMatchObject([{ from: 'ent', to: 'end' }]);
-    expect([...next.lines, ...next.areas]).toEqual([]);
   });
 
   it('does not move anything off the map or by nonsense', () => {

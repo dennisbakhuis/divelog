@@ -489,6 +489,14 @@
   });
 
   let routeEditor = $state<ReturnType<typeof DiveRouteEditor>>();
+  /** After the section took the state it was left in, which may be closed. */
+  const showKept = () => void tick().then(() => (open.map = true));
+
+  /** The editor is part of "On the map": in a closed section it would open unseen. */
+  function drawOnMap() {
+    open.map = true;
+    routeEditor?.draw();
+  }
   let open = $state<Record<DiveSection, boolean>>({
     essentials: true,
     gas: true,
@@ -1493,11 +1501,7 @@
                 <Icon name="external" />
               </a>
               <!-- Unseen but in its place while "On the map" is open and shows the same button. -->
-              <button
-                type="button"
-                class="dl-btn dl-btn-ghost dl-btn-sm draw"
-                onclick={() => routeEditor?.draw()}
-              >
+              <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm draw" onclick={drawOnMap}>
                 Draw on the map
               </button>
             {/if}
@@ -2022,6 +2026,7 @@
           tanks={tankLabels(form.tanks)}
           viewHref={dive ? urls.dive(dive.number) : undefined}
           onSaved={overlaySaved}
+          onKept={showKept}
         />
         <div class="row">
           {#if !siteMaps.length}

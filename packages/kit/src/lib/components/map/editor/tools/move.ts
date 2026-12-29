@@ -91,12 +91,15 @@ const along = (state: EditorState, d: number) => {
 const angle = (about: MapPoint, p: MapPoint) =>
   (Math.atan2(p.y - about.y, p.x - about.x) * 180) / Math.PI;
 
-function moveSeveral(state: EditorState, start: SiteMap, dx: number, dy: number) {
+/** Everything selected, single points too, moved from where `start` has it. */
+export function moveSeveral(state: EditorState, start: SiteMap, dx: number, dy: number) {
   const things = state.things;
   let next = changeThings(start, things, { dx, dy });
-  for (const { id, index } of things.points) {
-    const point = start.lines.find((l) => l.id === id)?.points[index];
-    if (point) next = moveLinePoint(next, id, index, point.x + dx, point.y + dy);
+  for (const { of, id, index } of things.points) {
+    const shapes = of === 'line' ? start.lines : start.areas;
+    const point = shapes.find((s) => s.id === id)?.points[index];
+    const move = of === 'line' ? moveLinePoint : moveAreaPoint;
+    if (point) next = move(next, id, index, point.x + dx, point.y + dy);
   }
   return next;
 }

@@ -91,6 +91,7 @@
       if (lazy) hand();
     }}
     onblur={() => {
+      if (lazy) hand();
       if (required && !text.trim()) text = value?.toString() ?? '';
     }}
     onkeydown={(e) => {

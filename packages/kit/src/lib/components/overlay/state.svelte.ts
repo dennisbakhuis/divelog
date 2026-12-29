@@ -1,9 +1,15 @@
 /** The overlay being drawn: what is stored, the steps since, the tool and what is selected. */
 
 import { knownMark, type MarkKind } from '#lib/core/dive/marks.js';
-import { closeOverlay, freePoints, openOverlay } from '#lib/core/dive/overlay-edit.js';
+import {
+  acceptPlaced,
+  closeOverlay,
+  freePoints,
+  openOverlay,
+} from '#lib/core/dive/overlay-edit.js';
 import {
   LOCATOR_MAP,
+  placeOverlay,
   type OldMap,
   type OverlayPart,
   type OverlayPoint,
@@ -27,6 +33,10 @@ export type Draw = {
   /** Stations the map got for this drawing, not stored yet. */
   added: string[];
 };
+
+/** Where the next tap goes on, kept with every step: Undo gives it back with the drawing. */
+type Pen = Pick<Flags, 'resume' | 'lifted'>;
+type Step = { map: SiteMapOut; draw: Draw; pen: Pen };
 
 export type Chosen =
   | { type: 'stretch'; part: string; from: number; to: number; leg: number; at: number }
@@ -76,7 +86,7 @@ export class OverlayState {
   ahead = $state(false);
   draw = $state.raw<Draw | null>(null);
   previewed = $state.raw<DiveMapAnnotation | null>(null);
-  steps = $state.raw(noSteps<Draw>());
+  steps = $state.raw(noSteps<Step>());
   tool = $state<ToolName>('route');
   chosen = $state.raw<Chosen>(null);
   flags = $state.raw<Flags>(NO_FLAGS);
@@ -139,7 +149,7 @@ export class OverlayState {
     this.ahead = false;
     this.draw = kept ?? { overlay: opened, map: null, added: [] };
     this.previewed = null;
-    this.steps = noSteps<Draw>();
+    this.steps = noSteps<Step>();
     this.chosen = null;
     this.flags = NO_FLAGS;
     const { overlay } = this.draw;
@@ -154,7 +164,7 @@ export class OverlayState {
     this.#opened = null;
     this.draw = null;
     this.previewed = null;
-    this.steps = noSteps<Draw>();
+    this.steps = noSteps<Step>();
     this.chosen = null;
     this.flags = NO_FLAGS;
   }
@@ -168,7 +178,7 @@ export class OverlayState {
     this.previewed = null;
     const draw = this.draw!;
     if (same(overlay, draw.overlay) && !rest.map) return;
-    this.steps = record(this.steps, draw, tag);
+    this.steps = record(this.steps, this.#step, tag);
     this.draw = { ...draw, ...rest, overlay };
     this.set({ missed: false, followed: null, wentOn: false, said: null });
   }
@@ -178,23 +188,64 @@ export class OverlayState {
   }
 
   undo(): void {
-    const back = this.draw ? undoStep(this.steps, this.draw) : null;
+    const back = this.draw ? undoStep(this.steps, this.#step) : null;
     if (!back) return;
     this.#restore(back);
   }
 
   redo(): void {
-    const again = this.draw ? redoStep(this.steps, this.draw) : null;
+    const again = this.draw ? redoStep(this.steps, this.#step) : null;
     if (!again) return;
     this.#restore(again);
   }
 
-  #restore({ steps, value }: { steps: ReturnType<typeof noSteps<Draw>>; value: Draw }): void {
+  get #step(): Step {
+    const { resume, lifted } = this.flags;
+    return { map: this.map!, draw: this.draw!, pen: { resume, lifted } };
+  }
+
+  #restore({ steps, value }: { steps: ReturnType<typeof noSteps<Step>>; value: Step }): void {
+    const { lifted } = value.pen;
+    const resume = this.tool === 'route' ? (value.pen.resume ?? this.flags.resume) : null;
+    const there = value.draw.overlay.parts?.some((p) => p.id === resume?.part);
     this.steps = steps;
-    this.draw = value;
+    this.map = value.map;
+    this.draw = value.draw;
     this.previewed = null;
     this.chosen = null;
-    this.flags = { ...NO_FLAGS, free: this.flags.free };
+    this.flags = {
+      ...NO_FLAGS,
+      free: this.flags.free,
+      lifted,
+      resume: there && !lifted ? resume : null,
+    };
+  }
+
+  /** Go on with what was drawn elsewhere, as one step: Undo gives back what was drawn here. */
+  takeOver(map: SiteMapOut, theirs: DiveMapAnnotation | null, was?: OldMap | null): void {
+    const mine = this.#step;
+    this.load(map, theirs, was);
+    this.steps = record(noSteps<Step>(), mine);
+  }
+
+  /** The drawing is right as it shows, so it is to be saved without another change. */
+  accept(): void {
+    const { overlay } = this.draw!;
+    const map = this.shownMap!;
+    if (placeOverlay(map, overlay).state === 'look')
+      this.draw = { ...this.draw!, overlay: acceptPlaced(map, overlay) };
+    this.#opened = null;
+  }
+
+  /** The map of `sent` was stored, its overlay was not: the next try has no map to save. */
+  mapKept(sent: Draw, map: SiteMapOut): void {
+    const draw = this.draw;
+    if (!draw?.map) return;
+    this.draw = {
+      overlay: { ...draw.overlay, revision: map.revision },
+      map: draw.map === sent.map ? map : { ...draw.map, revision: map.revision },
+      added: draw.added.filter((id) => !sent.added.includes(id)),
+    };
   }
 
   get #changed(): boolean {
@@ -227,7 +278,7 @@ export class OverlayState {
     }
     const on = map ?? this.map!;
     this.map = on;
-    this.steps = noSteps<Draw>();
+    this.steps = noSteps<Step>();
     const stored = saved ? openOverlay(on, saved) : this.#blank(on);
     const untouched = this.draw === sent;
     const current = failed ? freePoints(this.draw!.overlay, sent.added) : this.draw!.overlay;

@@ -38,7 +38,6 @@ export { default as SiteMapThumb } from './components/dive/SiteMapThumb.svelte';
 export { default as SiteMapView } from './components/dive/SiteMapView.svelte';
 export { default as StatsBand } from './components/dive/StatsBand.svelte';
 export { default as WorldMap } from './components/dive/WorldMap.svelte';
-export { default as ObjectPicker } from './components/map/ObjectPicker.svelte';
 export { default as SignPicker } from './components/map/SignPicker.svelte';
 export { default as SiteMapEditor } from './components/map/SiteMapEditor.svelte';
 export type { UnderlayOption } from './components/map/SiteMapEditor.svelte';

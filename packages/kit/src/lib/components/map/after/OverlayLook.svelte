@@ -4,9 +4,11 @@
   import Segments from '#lib/components/map/frame/Segments.svelte';
   import Dialog from '#lib/components/ui/Dialog.svelte';
   import { adminApi, adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { saveOverlay } from '#lib/core/admin/overlay-save.js';
   import { looksText, type MapClient } from '#lib/core/admin/map-save.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { formatDate } from '#lib/core/dive/format.js';
+  import { acceptPlaced, closeOverlay } from '#lib/core/dive/overlay-edit.js';
   import { overlayView, type OverlayView } from '#lib/core/dive/overlay-view.js';
   import {
     extentOf,
@@ -42,6 +44,7 @@
     before: Drawn | null;
     after: Drawn | null;
     sentence: string;
+    look: boolean;
   };
   type Side = 'before' | 'after';
 
@@ -49,6 +52,8 @@
   let loaded = $state.raw<Loaded | null>(null);
   let failed = $state('');
   let attempt = $state(0);
+  let saving = $state(false);
+  let unsaved = $state('');
   let side = $state<Side>('after');
   let readerView = $state.raw<View>(IDENTITY);
   let wide = $state(false);
@@ -79,7 +84,7 @@
 
   async function load(wanted: number) {
     loaded = null;
-    failed = '';
+    failed = unsaved = '';
     side = 'after';
     readerView = IDENTITY;
     try {
@@ -108,11 +113,37 @@
             anew ? 'anew' : after.view.placed.code,
           )
         : dive.overlay?.reason || 'The map of this dive is not there any more.';
-      loaded = { dive, before, after, sentence };
+      const look = !!after && (anew || after.view.placed.state === 'look');
+      loaded = { dive, before, after, sentence, look };
     } catch (err) {
       if (wanted !== number) return;
       failed = err instanceof AdminApiError ? err.message : 'No connection.';
     }
+  }
+
+  /** The dive is right as "After" shows it: store it so, on the map as it is now. */
+  async function accept() {
+    const { dive, after } = loaded!;
+    const drawn = dive.map_annotation!;
+    const shown = acceptPlaced(after!.map, drawn, after!.view.placed);
+    saving = true;
+    unsaved = '';
+    const out = await saveOverlay(
+      {
+        number: dive.number,
+        siteId: dive.site_id ?? null,
+        base: drawn,
+        overlay: closeOverlay(after!.map, shown),
+      },
+      client,
+    );
+    saving = false;
+    if (out.type === 'saved') {
+      if (index < dives.length - 1) index += 1;
+      else onclose();
+    } else if (out.type === 'changed') unsaved = 'The drawing of this dive was changed elsewhere.';
+    else if (out.type === 'signed-out') unsaved = 'Log in again to save.';
+    else unsaved = out.type === 'offline' ? 'No connection.' : out.message;
   }
 
   /** One frame round both drawings of the dive, so the two views match. */
@@ -230,6 +261,8 @@
     </p>
   {/if}
 
+  {#if unsaved}<p role="alert">{unsaved}</p>{/if}
+
   <div class="buttons">
     {#if !wide}
       <div class="switch">
@@ -245,6 +278,16 @@
       </div>
     {/if}
     <a class="dl-btn dl-btn-solid" {href}>Open the dive</a>
+    {#if loaded?.look}
+      <button
+        type="button"
+        class="dl-btn dl-btn-ghost"
+        disabled={saving}
+        onclick={() => void accept()}
+      >
+        {saving ? 'Saving…' : 'Looks right'}
+      </button>
+    {/if}
     {#if index < dives.length - 1}
       <button type="button" class="dl-btn dl-btn-ghost" onclick={() => (index += 1)}>Next</button>
     {/if}

@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { isObjectNode, lineLength, nodeTypesFor, type NodeType } from '#lib/core/dive/sitemap.js';
+  import {
+    isObjectNode,
+    lineLength,
+    moveNode,
+    nodeTypesFor,
+    type NodeType,
+  } from '#lib/core/dive/sitemap.js';
   import { sizeObject, turnObject } from '#lib/core/dive/map-edit.js';
   import NumberField from '../NumberField.svelte';
   import SelectField from '../frame/SelectField.svelte';
@@ -85,7 +91,7 @@
         of={node.id}
         value={node.x}
         required
-        oninput={(x) => ed.patchNode({ x: x! }, 'x')}
+        oninput={(x) => ed.commit(moveNode(ed.map, node.id, x!, node.y), `x:${node.id}`)}
       />
       <NumberField
         framed
@@ -93,7 +99,7 @@
         of={node.id}
         value={node.y}
         required
-        oninput={(y) => ed.patchNode({ y: y! }, 'y')}
+        oninput={(y) => ed.commit(moveNode(ed.map, node.id, node.x, y!), `y:${node.id}`)}
       />
     </div>
     {#if lines.length}

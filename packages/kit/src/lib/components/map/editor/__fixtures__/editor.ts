@@ -39,6 +39,7 @@ export function editor(
     coarse?: boolean;
     fresh?: boolean;
     pixel?: number;
+    stored?: SiteMap;
     shape?: ConstructorParameters<typeof EditorState>[3] extends infer S
       ? S extends { shape?: infer T }
         ? T
@@ -52,6 +53,7 @@ export function editor(
     focus: vi.fn(),
     type: vi.fn(),
     zoom: vi.fn(),
+    leave: vi.fn(),
   };
   const changed: Mock = vi.fn();
   const state = new EditorState(value, env, changed, options);

@@ -15,11 +15,13 @@
   import { AdminApiError, adminApi, adminJson } from '#lib/core/admin/client.js';
   import {
     clearOverlayDraft,
+    draftOnMap,
     readOverlayDraft,
     writeOverlayDraft,
   } from '#lib/core/admin/overlay-draft.js';
   import { sameStored, saveOverlay } from '#lib/core/admin/overlay-save.js';
   import { getDivelog } from '#lib/core/dive/context.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { knownMark, markLabel } from '#lib/core/dive/marks.js';
   import {
     copyRoute,
@@ -29,7 +31,7 @@
     placeOnMap,
     spotAt,
   } from '#lib/core/dive/overlay-edit.js';
-  import { LOCATOR_MAP, placeOverlay } from '#lib/core/dive/overlay.js';
+  import { LOCATOR_MAP, placeOverlay, type PlacedOverlay } from '#lib/core/dive/overlay.js';
   import type { DiveAdmin, MapDive, OverlayHelp } from '#lib/core/dive/types.js';
   import {
     defaultTitle,
@@ -53,13 +55,14 @@
   import type { EditorCommand } from '#lib/core/ui/editor-keys.js';
   import { legsOnLine } from './handles.js';
   import { hintFor, type Hint } from './hints.js';
+  import { copyableOn, type Copyable } from './dive-info.js';
   import OverlayDetails from './OverlayDetails.svelte';
-  import OverlayMore, { type Copyable } from './OverlayMore.svelte';
+  import OverlayMore from './OverlayMore.svelte';
   import OverlayStrip from './OverlayStrip.svelte';
   import RouteLayer from './RouteLayer.svelte';
   import { OverlayState, type Draw, type ToolName } from './state.svelte.js';
   import { mark } from './tools/mark.js';
-  import { route } from './tools/route.js';
+  import { going, route } from './tools/route.js';
   import { extrasFor, select, selectionFor } from './tools/select.js';
   import type { Tool } from './tools/types.js';
 
@@ -107,7 +110,8 @@
     tanks?: string[];
     tiles?: TileSource;
     renderLocator?: typeof renderLocatorImage;
-    onclose: () => void;
+    /** `unsaved` when the drawing is kept in this browser and not stored. */
+    onclose: (unsaved: boolean) => void;
     onchange?: (annotation: DiveMapAnnotation | null) => void;
     onsaved?: (annotation: DiveMapAnnotation | null) => void;
   } = $props();
@@ -192,16 +196,24 @@
     loaded++;
   }
 
+  /** The old map the server gave with the stored overlay, for one drawn on that same map. */
+  function wasFor(annotation: DiveMapAnnotation | null) {
+    if (!annotation || !value || !help || help.old_map) return null;
+    const same = annotation.map_id === value.map_id && annotation.revision === value.revision;
+    const now = maps.find((m) => m.id === annotation.map_id)?.revision ?? 0;
+    return same && annotation.revision < now ? help.was : null;
+  }
+
   function load(map: SiteMapOut, stored: DiveMapAnnotation | null, kept?: Draw | null) {
-    const was = stored && help && !help.old_map ? help.was : null;
-    desk.load(map, stored, was, kept);
+    desk.load(map, stored, wasFor(stored), kept);
     frameMap(map);
   }
 
   // ── open ──
 
-  type Note = { at: number; overlay: DiveMapAnnotation | null };
-  let restored = $state.raw<Note | null>(null);
+  let restored = $state.raw<{ at: number; more: string } | null>(null);
+  /** When the draft was written that this editor wrote or put back; another tab may have its own. */
+  let draftOf: number | null = null;
   let conflict = $state.raw<{ theirs: DiveMapAnnotation | null } | null>(null);
   let notice = $state.raw<{ id: number; text: string } | null>(null);
   let notices = 0;
@@ -212,7 +224,8 @@
   /** An empty drawing was stored just now: that is saved too. */
   let emptied = $state(false);
   let lookAt = $state('');
-  let anew = $state(false);
+  /** The map was drawn anew: the old one, with what was drawn on it. */
+  let anew = $state.raw<{ map: SiteMapOut; overlay: DiveMapAnnotation } | null>(null);
   let ghost = $state.raw<MapPoint[][]>([]);
   let given: DiveMapAnnotation | null = null;
 
@@ -221,7 +234,9 @@
   function start() {
     restored = conflict = notice = null;
     failure = lookAt = '';
-    signedOut = offline = anew = emptied = false;
+    signedOut = offline = emptied = false;
+    anew = null;
+    draftOf = null;
     ghost = [];
     drawnOn = {};
     panelOf = null;
@@ -240,27 +255,49 @@
     if (!kept) {
       load(map, value);
       desk.ahead = !sameStored(value, base);
-    } else {
-      base = JSON.parse(kept.base) as DiveMapAnnotation | null;
-      const overlay = kept.overlay ?? { ...openOverlay(map, value!), parts: [], pins: [] };
-      load(map, value, { overlay, map: kept.map ?? null, added: kept.added ?? [] });
-      restored = { at: kept.savedAt, overlay: kept.overlay };
-      const stored = saved === undefined ? value : saved;
-      if (!sameStored(base, stored)) conflict = { theirs: stored };
+      look();
+      return;
     }
-    look();
+    base = JSON.parse(kept.base) as DiveMapAnnotation | null;
+    restored = { at: kept.savedAt, more: '' };
+    draftOf = kept.savedAt;
+    const stored = saved === undefined ? value : saved;
+    if (!sameStored(base, stored)) conflict = { theirs: stored };
+    if (!kept.overlay) {
+      const overlay = { ...openOverlay(map, value!), parts: [], pins: [] };
+      load(map, value, { overlay, map: null, added: [] });
+      return;
+    }
+    const mine = kept.overlay;
+    const { changed, ...draw } = draftOnMap({ ...kept, overlay: mine }, map, wasFor(mine));
+    load(map, value, draw);
+    if (!changed) return;
+    const { placed, before, freed } = changed;
+    const old = kept.on ?? (value?.revision === before.revision ? oldMap : null);
+    if (placed.code === 'anew' && old) anew = { map: old, overlay: openOverlay(old, before) };
+    else if (placed.state === 'look') showLook(placed);
+    const more = freed
+      ? 'The map was changed since, so the part you added to it stays free.'
+      : lookAt;
+    restored = { at: kept.savedAt, more };
   }
 
   /** What has happened to the map since the dive was drawn on it. */
   function look() {
     if (!value || !help || value.map_id !== desk.map?.id) return;
     if (help.old_map) {
-      anew = !!oldMap && value.revision < desk.map.revision;
+      if (oldMap && value.revision < desk.map.revision)
+        anew = { map: oldMap, overlay: openOverlay(oldMap, value) };
       return;
     }
     if (help.state !== 'look') return;
+    // The form may still have what the server said before the overlay was saved.
+    const placed = placeOverlay(desk.map, value, wasFor(value));
+    if (placed.state === 'look') showLook(placed);
+  }
+
+  function showLook(placed: PlacedOverlay) {
     lookAt = 'The map has changed here. This part keeps the shape you drew.';
-    const placed = placeOverlay(desk.map, value, help.was);
     const id = placed.parts.find((p) => p.legs.some((leg) => leg.how === 'drawn'))?.id;
     const part = desk.parts.find((p) => p.id === id);
     if (!part || part.points.length < 2) return;
@@ -281,17 +318,39 @@
 
   // ── keeping ──
 
-  function keep() {
-    if (!saves || number === null || !desk.draw) return;
-    if (!desk.dirty) return clearOverlayDraft(number);
+  const UNKEPT = 'This browser cannot keep your drawing: save before you leave.';
+
+  function dropDraft() {
+    if (number !== null && draftOf !== null) clearOverlayDraft(number, draftOf);
+    draftOf = null;
+  }
+
+  /** Keep unsaved work in this browser; false when it cannot be. */
+  function keep(): boolean {
+    if (!saves || number === null || !desk.draw) return true;
+    if (!desk.dirty) {
+      dropDraft();
+      return true;
+    }
     const { map, added } = desk.draw;
     const kept = writeOverlayDraft(number, {
       overlay: desk.result,
       base: JSON.stringify(base),
       map,
       added,
+      on: { ...desk.map!, changelog: [] },
     });
-    if (!kept) failure = 'This browser cannot keep your drawing: save before you leave.';
+    if (kept === null) failure = UNKEPT;
+    else {
+      draftOf = kept;
+      if (failure === UNKEPT) failure = '';
+    }
+    return kept !== null;
+  }
+
+  /** Whether leaving the page now loses the drawing. */
+  export function loses(): boolean {
+    return open && !keep();
   }
 
   $effect(() => {
@@ -318,7 +377,7 @@
 
   function discard() {
     restored = conflict = null;
-    if (number !== null) clearOverlayDraft(number);
+    dropDraft();
     base = value;
     const map = value ? mapFor(value) : desk.map;
     if (map) load(map, value);
@@ -326,12 +385,21 @@
 
   // ── saving ──
 
-  function close() {
-    flush();
-    onclose();
+  async function close() {
+    const safe = keep();
+    const mayLose =
+      safe ||
+      (await confirmDialog({
+        title: 'Close without saving?',
+        body: 'This browser cannot keep the drawing; it is lost when you close it.',
+        confirmLabel: 'Close',
+        cancelLabel: 'Stay',
+        danger: true,
+      }));
+    if (mayLose) onclose(safe && saves && desk.dirty);
   }
 
-  async function save(force = false) {
+  export async function save(force = false) {
     if (!saves) return close();
     if (number === null || !desk.draw) return;
     saving = true;
@@ -351,13 +419,15 @@
     if (out.type === 'saved') {
       base = out.overlay;
       emptied = !out.overlay;
-      conflict = restored = null;
+      conflict = restored = anew = null;
+      lookAt = '';
       desk.kept(out.overlay, sent, out.map, out.mapFailed);
       keep();
       if (out.mapFailed) tell('The map could not be saved, so the part stays free.');
       onsaved?.(out.overlay);
       return;
     }
+    if (out.map) desk.mapKept(sent, out.map);
     keep();
     if (out.type === 'changed') conflict = { theirs: out.theirs };
     else if (out.type === 'signed-out') signedOut = true;
@@ -367,11 +437,32 @@
 
   function takeTheirs() {
     const theirs = conflict!.theirs;
-    conflict = restored = null;
-    if (number !== null) clearOverlayDraft(number);
-    base = theirs;
     const map = theirs ? mapFor(theirs) : desk.map;
-    if (map) load(map, theirs);
+    conflict = null;
+    if (!map) {
+      failure = 'The map of the other drawing is not there any more.';
+      return;
+    }
+    restored = anew = null;
+    lookAt = '';
+    base = theirs;
+    desk.takeOver(map, theirs, wasFor(theirs));
+    frameMap(map);
+    tell('This is the other drawing. Undo brings yours back.');
+  }
+
+  /** The overlay needs a look and is right as it shows. */
+  function looksRight() {
+    anew = null;
+    lookAt = '';
+    desk.accept();
+    void save();
+  }
+
+  function step(way: 'undo' | 'redo') {
+    const from = desk.map?.id;
+    desk[way]();
+    if (desk.map && desk.map.id !== from) frameMap(desk.map);
   }
 
   function download() {
@@ -419,13 +510,12 @@
   const others = $derived(maps.filter((m) => m.id !== desk.map?.id));
 
   function placeAnew() {
-    const map = desk.map!;
-    const old = openOverlay(oldMap!, value!);
-    const placed = placeOnMap(oldMap!, old, map);
+    const { map: from, overlay: old } = anew!;
+    const placed = placeOnMap(from, old, desk.map!);
     ghost = (old.parts ?? []).map((p) => p.points);
     desk.commit(placed.overlay);
     desk.use('select');
-    anew = false;
+    anew = null;
     const missing = placed.missing[0]?.text;
     if (missing) tell(missing);
   }
@@ -440,11 +530,7 @@
       const full = await Promise.all(
         others.map((d) => adminJson<DiveAdmin>(adminApi('dives', d.number))),
       );
-      dives = full.flatMap((d) =>
-        d.map_annotation
-          ? [{ number: d.number, title: d.title, date: d.date, annotation: d.map_annotation }]
-          : [],
-      );
+      dives = full.map((d) => copyableOn(map, d)).filter((d) => d !== null);
     } catch (err) {
       failure = err instanceof AdminApiError ? err.message : 'No connection.';
       panelOf = null;
@@ -554,10 +640,12 @@
       return false;
     }
     if (command.type === 'space' && desk.tool === 'route' && !desk.cave) {
-      const last = desk.parts.at(-1)?.points.at(-1);
-      if (!last) return false;
+      const on = going(desk);
+      const last = on?.part.points.at(on.end === 'end' ? -1 : 0);
+      if (!on || !last) return false;
       const beside = spotAt(desk.shownMap!, { x: last.x + 24 * desk.k, y: last.y }, 0, true);
-      desk.commit(drawTo(desk.shownMap!, desk.overlay, beside, { free: true }));
+      const way = { part: on.part.id, end: on.end, free: true };
+      desk.commit(drawTo(desk.shownMap!, desk.overlay, beside, way));
       return true;
     }
     return TOOLS[desk.tool].command(command, desk);
@@ -657,17 +745,26 @@
         id: 'anew',
         kind: 'alert',
         text: 'This map was drawn anew. The route shows as you drew it.',
-        actions: [{ label: 'Place it on the new map', onclick: placeAnew }],
+        actions: [
+          { label: 'Place it on the new map', onclick: placeAnew },
+          ...(saves ? [{ label: 'Looks right', onclick: looksRight }] : []),
+        ],
       };
     if (restored)
       return {
         id: 'restored',
         kind: 'status',
-        text: `Not saved yet, from ${clock(restored.at)}`,
+        text: `Not saved yet, from ${clock(restored.at)}${restored.more ? `. ${restored.more}` : ''}`,
         actions: [{ label: 'Discard', onclick: discard }],
       };
     if (notice) return { id: `notice-${notice.id}`, kind: 'status', text: notice.text };
-    if (lookAt) return { id: 'look', kind: 'status', text: lookAt };
+    if (lookAt)
+      return {
+        id: 'look',
+        kind: 'status',
+        text: lookAt,
+        actions: saves ? [{ label: 'Looks right', onclick: looksRight }] : undefined,
+      };
     return null;
   });
 
@@ -695,7 +792,12 @@
   );
 
   const panel = $derived.by((): FramePanel | null => {
-    if (choosing) return { title: 'Which map did you dive?', content: moreContent, onclose: close };
+    if (choosing)
+      return {
+        title: 'Which map did you dive?',
+        content: moreContent,
+        onclose: () => void close(),
+      };
     const onclose = () => (panelOf = null);
     if (panelOf === 'details' && pinShown) return { title: 'Details', content: details, onclose };
     if (panelOf === 'marks') return { title: 'All marks', content: allMarks, onclose };
@@ -753,7 +855,12 @@
   };
 </script>
 
-<svelte:window onpagehide={flush} />
+<svelte:window
+  onpagehide={flush}
+  onbeforeunload={(e) => {
+    if (loses()) e.preventDefault();
+  }}
+/>
 <svelte:document
   onvisibilitychange={() => {
     if (document.visibilityState === 'hidden') flush();
@@ -854,9 +961,9 @@
     onmore={() => (panelOf = 'more')}
     canUndo={desk.canUndo}
     canRedo={desk.canRedo}
-    onundo={() => desk.undo()}
-    onredo={() => desk.redo()}
-    onclose={close}
+    onundo={() => step('undo')}
+    onredo={() => step('redo')}
+    onclose={() => void close()}
     canSave={!saving && !!desk.draw && (!saves || dirty)}
     saveLabel={saves ? 'Save' : 'Done'}
     onsave={() => void save()}

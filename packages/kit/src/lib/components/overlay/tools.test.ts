@@ -284,3 +284,118 @@ describe('Another passage of a loop', () => {
     expect(path()).toEqual(['a', 'b', 'e', 'b', 'c', 'd']);
   });
 });
+
+describe('Undo and where the next tap goes on', () => {
+  const start = () =>
+    ({ on: 'point', of: 'extra', id: `part:${desk.parts[0].id}`, index: 0 }) as const;
+
+  it('goes on from the start again after a step from the start is taken back', () => {
+    on(LAKE);
+    for (const x of [0, 50]) route.act(tap(x, 0), desk);
+    desk.use('select');
+    select.act(tap(0, 0, start()), desk);
+    route.act(tap(-40, 0), desk);
+    desk.undo();
+    route.act(tap(-20, 0), desk);
+    expect(path()).toEqual([
+      [-20, 0],
+      [0, 0],
+      [50, 0],
+    ]);
+  });
+
+  it('starts a new part again after the first point of one is taken back', () => {
+    on(LAKE);
+    for (const x of [0, 50]) route.act(tap(x, 0), desk);
+    route.command({ type: 'letter', letter: 'p' }, desk);
+    route.act(tap(50, 90), desk);
+    desk.undo();
+    route.act(tap(60, 90), desk);
+    expect(desk.parts).toHaveLength(2);
+    expect(path()).toHaveLength(2);
+    desk.undo();
+    desk.redo();
+    route.act(tap(80, 90), desk);
+    expect(path(1)).toEqual([
+      [60, 90],
+      [80, 90],
+    ]);
+  });
+
+  it('lets go of an end when its part is taken back', () => {
+    on(LAKE);
+    route.act(tap(0, 0), desk);
+    desk.set({ resume: { part: desk.parts[0].id, end: 'start' } });
+    desk.undo();
+    expect(desk.flags.resume).toBeNull();
+  });
+});
+
+describe('Going on from the start', () => {
+  beforeEach(() => {
+    on(LAKE);
+    for (const x of [0, 50, 100]) route.act(tap(x, 0), desk);
+    desk.set({ resume: { part: desk.parts[0].id, end: 'start' } });
+  });
+
+  it('draws by hand on from there', () => {
+    route.act(stroke(Array.from({ length: 11 }, (_, i) => ({ x: -i * 10, y: 0 }))), desk);
+    expect(path()[0]).toEqual([-100, 0]);
+    expect(path().at(-1)).toEqual([100, 0]);
+  });
+
+  it('takes the point there back with Delete', () => {
+    route.command({ type: 'delete' }, desk);
+    expect(path()).toEqual([
+      [50, 0],
+      [100, 0],
+    ]);
+  });
+});
+
+describe('The turning point', () => {
+  beforeEach(() => {
+    on(CAVE);
+    route.act(tapNode(CAVE, 'd'), desk);
+    turnedHere(desk);
+    desk.use('select');
+  });
+  const turn = () => {
+    const { part, point } = desk.overlay.turned!;
+    return desk.parts.find((p) => p.id === part)!.points[point];
+  };
+
+  it.each(['e', 'b'])('moves with the point that is dragged along the line to %s', (id) => {
+    const end = { on: 'point', of: 'extra', id: `part:${desk.parts[0].id}`, index: 3 } as const;
+    const to = CAVE.nodes.find((n) => n.id === id)!;
+    select.act(drag('end', end, to.x, to.y), desk);
+    expect(path().at(-1)).toBe(id);
+    expect(turn()).toMatchObject({ node: id });
+  });
+
+  it('is dragged along the route by a finger that is far beside it', () => {
+    const end = { on: 'point', of: 'extra', id: `part:${desk.parts[0].id}`, index: 3 } as const;
+    desk.select({ type: 'turn' });
+    select.act(drag('end', end, 150, 90), desk);
+    expect(turn()).toMatchObject({ x: 150, y: 0 });
+    expect(path().at(-1)).toBe('d');
+  });
+});
+
+describe('A mark moved with the arrow keys', () => {
+  it.each([
+    ['a station', { node: 'b' }],
+    ['a line', { edge: { from: 'a', to: 'b', at: 1 } }],
+    ['an object', { on: ['bus'] }],
+  ])('lets go of %s', (_, tie) => {
+    on(CAVE);
+    const pin = { id: 'p1', x: 100, y: 0, note: 'here', ...tie };
+    desk.commit({ ...desk.overlay, pins: [pin] });
+    desk.use('select');
+    desk.select({ type: 'pin', id: 'p1' });
+    select.command({ type: 'nudge', dx: 1, dy: 0, large: false }, desk);
+    const [moved] = desk.result!.pins;
+    expect(moved.x).toBeGreaterThan(100);
+    expect(moved).toEqual({ id: 'p1', x: moved.x, y: 0, note: 'here' });
+  });
+});

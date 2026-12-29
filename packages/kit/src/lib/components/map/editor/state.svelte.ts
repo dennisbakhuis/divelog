@@ -1,6 +1,6 @@
 /** The state of the map editor: the map, its undo steps, the selection and what is being made. */
 
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
   AREA_KINDS,
   LINE_KINDS,
@@ -32,11 +32,15 @@ import {
   changeThings,
   duplicateObject,
   extendLine,
+  givenIds,
   guessDepth,
   moveLabel,
   removePoint,
+  removePoints,
   removeStation,
   useLengthForMap,
+  withIds,
+  withTakenIds,
   type LineTap,
   type Named,
   type Things,
@@ -67,6 +71,8 @@ export interface Env {
   type: (field: Field, text: string) => void;
   /** Zoom by `factor` about a place of the map, which stays where it is. */
   zoom: (at: MapPoint, factor: number) => void;
+  /** Hand on what was typed in the field in use, for one that waits until it is left. */
+  leave: () => void;
 }
 
 export type Snap = 'auto' | 'off' | 0.1 | 0.5 | 1 | 5;
@@ -102,6 +108,34 @@ export const legKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a
 
 /** What the dot of a placing tool was last told, for the hint. */
 export type Note = { joined: string } | { split: true } | null;
+
+/** What is selected: whole things, lines between stations, and single points. */
+export type Picked = Required<Things> & {
+  edges: { from: string; to: string }[];
+  points: { of: 'line' | 'area'; id: string; index: number }[];
+};
+
+/** A hit on a station that got another id. */
+function renamedHit(hit: Hit, named: (id: string) => string): Hit {
+  if (hit.on === 'text') return { ...hit, of: renamedHit(hit.of, named) };
+  if (hit.on === 'node') return { ...hit, id: named(hit.id) };
+  return hit.on === 'edge' ? { ...hit, from: named(hit.from), to: named(hit.to) } : hit;
+}
+
+function renamedSnapshot(at: Snapshot, ids: ReadonlyMap<string, string>): Snapshot {
+  const named = (id: string) => ids.get(id) ?? id;
+  return {
+    ...at,
+    map: withIds(at.map, ids),
+    draft: at.draft.map((tap) => (tap.on ? { ...tap, on: named(tap.on) } : tap)),
+    selection: at.selection.map((hit) => renamedHit(hit, named)),
+    run: at.run.map(named),
+    legs: at.legs.map((leg) => {
+      const [a, b] = leg.split('|').map(named);
+      return legKey(a, b);
+    }),
+  };
+}
 
 export const NOTHING: Hit = { on: 'nothing' };
 
@@ -162,20 +196,26 @@ export class EditorState {
   snapping = $state<Snap>('auto');
   /** What was made last, per kind: whether it got its field says if the keyboard follows. */
   private placed: Partial<Record<Placed, string>> = {};
-  /** The sheet that is open. */
-  panel = $state<'more' | 'details' | 'picker' | null>(null);
+  private sheet = $state<'more' | 'details' | 'picker' | null>(null);
   /** The size of the traced picture, once it has loaded. */
   pictureSize = $state.raw<{ w: number; h: number } | null>(null);
   private dragStart: SiteMap | null = null;
+  /**
+   * Every id this map had in this session or in the file. Overlays hang on ids, so a new thing
+   * never gets the id of another one, also when that is gone by "Undo" or an earlier version.
+   */
+  private readonly taken = new SvelteSet<string>();
 
   constructor(
     value: SiteMap,
     readonly env: Env,
     private readonly changed: (map: SiteMap) => void,
-    start: { fresh?: boolean; shape?: UnfinishedShape | null } = {},
+    start: { fresh?: boolean; shape?: UnfinishedShape | null; stored?: SiteMap | null } = {},
   ) {
     this.map = value;
-    const { fresh = false, shape = null } = start;
+    const { fresh = false, shape = null, stored = null } = start;
+    this.take(value);
+    if (stored) this.take(stored);
     const water = value.kind === 'sitemap';
     this.lineKind = lastLineKind(value) ?? (water ? 'depth' : 'wall');
     this.areaKind = value.areas.at(-1)?.kind ?? 'outline';
@@ -192,6 +232,31 @@ export class EditorState {
       const last = value.nodes.findLast((n) => !isObjectNode(n));
       if (last) this.selection = [{ on: 'node', id: last.id }];
     }
+  }
+
+  /** The sheet that is open. */
+  get panel() {
+    return this.sheet;
+  }
+
+  set panel(next) {
+    if (this.sheet && this.sheet !== next) this.env.leave();
+    this.sheet = next;
+  }
+
+  private take(map: SiteMap) {
+    for (const { id } of [...map.nodes, ...map.lines, ...map.areas]) this.taken.add(id);
+    for (const id of map.retired_nodes ?? []) this.taken.add(id);
+    for (const id of Object.entries(map.renamed_nodes ?? {}).flat()) this.taken.add(id);
+  }
+
+  /** An id for a new station or object (`n`), line (`l`) or area (`a`). */
+  newId(prefix: 'n' | 'l' | 'a'): string {
+    const { nodes, lines, areas } = this.map;
+    let n = { n: nodes, l: lines, a: areas }[prefix].length + 1;
+    while (this.taken.has(`${prefix}${n}`)) n++;
+    this.taken.add(`${prefix}${n}`);
+    return `${prefix}${n}`;
   }
 
   get water() {
@@ -273,6 +338,7 @@ export class EditorState {
   /** Change the map as one undo step; changes with the same `tag` in a row are one step. */
   commit(next: SiteMap, tag: string | null = null) {
     if (next === this.map) return;
+    this.take(next);
     this.steps = record(this.steps, this.now(), tag);
     this.map = next;
     this.left = null;
@@ -304,6 +370,68 @@ export class EditorState {
     if (JSON.stringify(last) !== JSON.stringify(start)) this.commit(last);
   }
 
+  /**
+   * The map is stored: take over the ids it has there, in what can be undone too. Drawing may
+   * have gone on since `sent`. Gives `sent` as it is stored, to tell later changes from.
+   */
+  accept(sent: SiteMap, stored: SiteMap): SiteMap {
+    const given = givenIds(sent, stored);
+    const drawnHere = [...given.values()].filter((id) => this.taken.has(id));
+    this.take(stored);
+    const { past, future } = this.steps;
+    const old = [...past, this.now(), ...future];
+    const ids = old.map(() => new SvelteMap<string, string>());
+    const drawn = JSON.stringify(sent.nodes);
+    const isSent = (at: Snapshot) => JSON.stringify(at.map.nodes) === drawn;
+    // The step that was sent: the last one up to now, or one that "Undo" went back from.
+    let from = given.size ? old.findLastIndex((at, i) => i <= past.length && isSent(at)) : 0;
+    if (from < 0) from = old.findIndex(isSent);
+    if (from < 0) from = past.length;
+    for (const [was, now] of given) {
+      // Steps from before the station was there may hold the first one with its id.
+      const has = (i: number) => !!old[i] && !!findNode(old[i].map, was);
+      for (let i = from; has(i); i--) ids[i].set(was, now);
+      for (let i = from + 1; has(i); i++) ids[i].set(was, now);
+      if (!drawnHere.includes(now)) continue;
+      // A station drawn meanwhile has the id the server chose.
+      const place = findNode(stored, now)!;
+      const spare = this.newId('n');
+      old.forEach(({ map }, i) => {
+        const other = findNode(map, now);
+        const same = other && !findNode(map, was) && other.x === place.x && other.y === place.y;
+        if (other && !same) ids[i].set(now, spare);
+      });
+    }
+    const next = old.map((at, i) => {
+      const named = ids[i].size ? renamedSnapshot(at, ids[i]) : at;
+      const map = withTakenIds(named.map, stored);
+      return map === named.map ? named : { ...named, map };
+    });
+    this.steps = {
+      ...this.steps,
+      past: next.slice(0, past.length),
+      future: next.slice(past.length + 1),
+    };
+    const present = next[past.length];
+    if (present !== old[past.length]) {
+      const now = ids[past.length];
+      const named = (id: string | null) => (id && now.get(id)) || id;
+      if (this.dragStart) this.dragStart = withTakenIds(withIds(this.dragStart, now), stored);
+      this.connecting = named(this.connecting);
+      this.closing = named(this.closing);
+      if (this.note && 'joined' in this.note) this.note = { joined: named(this.note.joined)! };
+      for (const kind of ['station', 'object'] as const)
+        if (this.placed[kind]) this.placed[kind] = named(this.placed[kind])!;
+      this.map = present.map;
+      this.draft = present.draft;
+      this.selection = present.selection;
+      this.run = present.run;
+      this.legs = present.legs;
+      this.changed(this.map);
+    }
+    return withTakenIds(withIds(sent, given), stored);
+  }
+
   private restore(to: Snapshot) {
     this.map = to.map;
     this.draft = to.draft;
@@ -315,7 +443,9 @@ export class EditorState {
     this.note = null;
     this.connecting = null;
     this.closing = null;
-    this.going = null;
+    const line = this.goingLine;
+    if (!line || line.closed || to.draft.length || this.tool !== 'line') this.going = null;
+    else this.selection = [];
     this.left = null;
     this.changed(this.map);
   }
@@ -404,6 +534,24 @@ export class EditorState {
 
   // ── Lines and areas being drawn ──
 
+  /** The line "Go on" adds to, as it is now. */
+  private get goingLine() {
+    return this.map.lines.find((l) => l.id === this.going);
+  }
+
+  /** The kind of the line in the making: one that is gone on with has its own. */
+  get kindOfLine(): LineKind {
+    return this.goingLine?.kind ?? this.lineKind;
+  }
+
+  setKindOfLine(kind: LineKind) {
+    if (this.goingLine) this.commit(updateLine(this.map, this.goingLine.id, { kind }));
+    else {
+      this.lineKind = kind;
+      this.lineKindPicked = true;
+    }
+  }
+
   get finishable() {
     return this.draft.length >= (this.tool === 'area' ? 3 : 2);
   }
@@ -419,7 +567,7 @@ export class EditorState {
     if (stroke) this.draft = [];
     let made: Extract<Placed, 'contour' | 'area'> | null;
     if (this.tool === 'area') {
-      const { map, id } = addArea(this.map, this.areaKind, points.map(spot));
+      const { map, id } = addArea(this.map, this.areaKind, points.map(spot), this.newId('a'));
       this.commit(map);
       this.draft = [];
       this.selection = [{ on: 'area', id }];
@@ -427,9 +575,10 @@ export class EditorState {
     } else {
       const shut = this.lineClosed || (closed && points.length >= 3);
       const tied = points.some((p) => p.on);
+      const fresh = this.newId('l');
       const { map, id } = tied
-        ? addTiedLine(this.map, this.lineKind, points, shut)
-        : addLine(this.map, this.lineKind, points.map(spot), shut);
+        ? addTiedLine(this.map, this.lineKind, points, shut, fresh)
+        : addLine(this.map, this.lineKind, points.map(spot), shut, fresh);
       this.commit(map);
       this.draft = [];
       this.selection = [{ on: 'line', id }];
@@ -442,7 +591,7 @@ export class EditorState {
 
   /** Add tapped points to the line of "Go on", at the end nearest to the first of them. */
   goOn(taps: LineTap[]) {
-    const line = this.map.lines.find((l) => l.id === this.going);
+    const line = this.goingLine;
     if (!line) return;
     const far = (p: MapPoint) => Math.hypot(p.x - taps[0].x, p.y - taps[0].y);
     const from = far(line.points[0]) < far(line.points.at(-1)!) ? 'start' : 'end';
@@ -465,24 +614,28 @@ export class EditorState {
 
   // ── The selection ──
 
-  /** Everything that moves together: whole things, and single points of lines. */
-  get things(): Required<Things> & { points: { id: string; index: number }[] } {
-    const things = { nodes: [], lines: [], areas: [], points: [] } as Required<Things> & {
-      points: { id: string; index: number }[];
+  /** What is selected itself. */
+  get picked(): Picked {
+    const hits = this.selection.map(thingOf);
+    const ids = (on: Hit['on']) => hits.flatMap((h) => (h.on === on && 'id' in h ? [h.id] : []));
+    return {
+      nodes: ids('node'),
+      lines: ids('line'),
+      areas: ids('area'),
+      edges: hits.filter((h) => h.on === 'edge'),
+      points: hits.flatMap((h) =>
+        h.on === 'point' && h.of !== 'extra' ? [{ of: h.of, id: h.id, index: h.index }] : [],
+      ),
     };
-    for (const hit of this.selection.map(thingOf)) {
-      if (hit.on === 'node') things.nodes = [...things.nodes, hit.id];
-      else if (hit.on === 'line') things.lines = [...things.lines, hit.id];
-      else if (hit.on === 'area') things.areas = [...things.areas, hit.id];
-      else if (hit.on === 'point' && hit.of === 'line')
-        things.points.push({ id: hit.id, index: hit.index });
-      else if (hit.on === 'edge')
-        things.nodes = [
-          ...things.nodes,
-          ...[hit.from, hit.to].filter((id) => !things.nodes.includes(id)),
-        ];
-    }
-    return things;
+  }
+
+  /** Everything that moves together: a leg takes the stations at its ends along. */
+  get things(): Picked {
+    const picked = this.picked;
+    const ends = picked.edges
+      .flatMap((e) => [e.from, e.to])
+      .filter((id, i, all) => all.indexOf(id) === i && !picked.nodes.includes(id));
+    return { ...picked, nodes: [...picked.nodes, ...ends] };
   }
 
   /** Remove the last point of what is being drawn, or what is selected. */
@@ -495,17 +648,29 @@ export class EditorState {
   }
 
   private removeSeveral() {
-    const { nodes, lines, areas } = this.things;
-    const edges = this.selection.map(thingOf).filter((h) => h.on === 'edge');
-    let next = nodes.reduce(removeStation, this.map);
+    const { nodes, lines, areas, edges, points } = this.picked;
+    // The legs first: a station that goes with one of its legs joins no neighbours.
+    const without = {
+      ...this.map,
+      edges: this.map.edges.filter((e) => !edges.some((h) => sameEdge(e, h.from, h.to))),
+    };
+    let next = nodes.reduce((map, id) => removeStation(map, id), without);
     next = {
       ...next,
       lines: next.lines.filter((l) => !lines.includes(l.id)),
       areas: next.areas.filter((a) => !areas.includes(a.id)),
-      edges: next.edges.filter(
-        (e) => !edges.some((h) => h.on === 'edge' && sameEdge(e, h.from, h.to)),
-      ),
     };
+    for (const of of ['line', 'area'] as const) {
+      const own = points.filter((p) => p.of === of);
+      const ids = own.map((p) => p.id).filter((id, i, all) => all.indexOf(id) === i);
+      for (const id of ids)
+        next = removePoints(
+          next,
+          of,
+          id,
+          own.filter((p) => p.id === id).map((p) => p.index),
+        );
+    }
     this.commit(next);
     this.clearSelection();
   }
@@ -550,26 +715,27 @@ export class EditorState {
     if (this.selection.length > 1) return this.duplicateSeveral();
     const node = this.node;
     if (!node || !isObjectNode(node)) return;
-    const { map, id } = duplicateObject(this.map, node.id, 32 * this.env.pixel());
+    const { map, id } = duplicateObject(this.map, node.id, 32 * this.env.pixel(), this.newId('n'));
     if (!id) return;
     this.commit(map);
     this.selection = [{ on: 'node', id }];
   }
 
+  /** Whether a copy of what is selected can stand on its own: a leg or a point cannot. */
+  get canDuplicate(): boolean {
+    const { nodes, lines, areas } = this.picked;
+    return nodes.length + lines.length + areas.length > 0;
+  }
+
   private duplicateSeveral() {
-    const { nodes, lines, areas } = this.things;
+    if (!this.canDuplicate) return;
+    const { nodes, lines, areas } = this.picked;
     const by = 32 * this.env.pixel();
     let next = this.map;
     const ids = new SvelteMap<string, string>();
     const added: Hit[] = [];
-    let n = next.nodes.length;
-    const fresh = (prefix: string, existing: { id: string }[]) => {
-      do n++;
-      while (existing.some((item) => item.id === `${prefix}${n}`));
-      return `${prefix}${n}`;
-    };
     for (const node of this.map.nodes.filter((m) => nodes.includes(m.id))) {
-      const id = fresh('n', next.nodes);
+      const id = this.newId('n');
       ids.set(node.id, id);
       next = { ...next, nodes: [...next.nodes, { ...node, id }] };
       added.push({ on: 'node', id });
@@ -579,13 +745,13 @@ export class EditorState {
       .map((e) => ({ ...e, from: ids.get(e.from)!, to: ids.get(e.to)! }));
     next = { ...next, edges: [...next.edges, ...joined] };
     for (const line of this.map.lines.filter((l) => lines.includes(l.id))) {
-      const id = fresh('l', next.lines);
+      const id = this.newId('l');
       const on = line.on?.map((tie) => (tie === null ? null : (ids.get(tie) ?? null)));
       next = { ...next, lines: [...next.lines, { ...line, id, ...(on ? { on } : {}) }] };
       added.push({ on: 'line', id });
     }
     for (const area of this.map.areas.filter((a) => areas.includes(a.id))) {
-      const id = fresh('a', next.areas);
+      const id = this.newId('a');
       next = { ...next, areas: [...next.areas, { ...area, id }] };
       added.push({ on: 'area', id });
     }
@@ -715,7 +881,7 @@ export class EditorState {
 
   /** The two selected stations, for "Connect" of several. */
   connectBoth() {
-    const [a, b] = this.things.nodes;
+    const [a, b] = this.picked.nodes;
     this.connecting = a;
     this.connect(b);
   }
@@ -750,7 +916,7 @@ export class EditorState {
     const depth = parseNumber(numbers.depth);
     if (!distance || distance < 0 || azimuth === null || azimuth === undefined) return false;
     if (depth === undefined) return false;
-    const { map, id } = addSurveyShot(this.map, from.id, distance, azimuth, depth);
+    const { map, id } = addSurveyShot(this.map, from.id, distance, azimuth, depth, this.newId('n'));
     if (!id) return false;
     this.commit(map);
     this.selection = [{ on: 'node', id }];
@@ -762,7 +928,7 @@ export class EditorState {
 
   /** Metres of the line or area being drawn, or of the line "Go on" adds to. */
   get drawn(): { points: number; metres: number } {
-    const going = this.map.lines.find((l) => l.id === this.going);
+    const going = this.goingLine;
     const points = going ? going.points : this.draft;
     const metres = lineLength({ points, closed: false } as SiteMap['lines'][number]);
     return { points: points.length, metres };

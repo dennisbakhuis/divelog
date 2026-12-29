@@ -1,4 +1,4 @@
-/** What an editor hands to the frame around it (`EditorFrame`). */
+/** What an editor hands to the frame around it (`Frame`). */
 
 import type { Snippet } from 'svelte';
 

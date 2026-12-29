@@ -20,6 +20,11 @@
   export function replace(map: SiteMap) {
     editor?.replace(map);
   }
+
+  /** `sent` is stored as `answer`: go on with the ids it has there. Gives `sent` with them. */
+  export function accept(sent: SiteMap, answer: SiteMap): SiteMap {
+    return editor?.accept(sent, answer) ?? sent;
+  }
 </script>
 
 <MapEditor bind:this={editor} bind:expanded {...props} />

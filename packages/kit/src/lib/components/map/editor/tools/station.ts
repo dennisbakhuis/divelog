@@ -56,7 +56,7 @@ function tapStation(state: EditorState, id: string) {
 
 function split(state: EditorState, hit: Extract<Act['hit'], { on: 'edge' }>) {
   const ringed = end(state);
-  const { map, id } = splitEdge(state.map, hit, hit.at);
+  const { map, id } = splitEdge(state.map, hit, hit.at, state.newId('n'));
   if (!id) return;
   state.commit(map);
   if (state.legs.includes(legKey(hit.from, hit.to))) {
@@ -79,7 +79,7 @@ function split(state: EditorState, hit: Extract<Act['hit'], { on: 'edge' }>) {
 export function place(state: EditorState, at: { x: number; y: number }) {
   const from = end(state);
   const spot = state.snapped(at);
-  const { map, id } = addNode(state.map, spot.x, spot.y, from);
+  const { map, id } = addNode(state.map, spot.x, spot.y, from, state.newId('n'));
   state.commit(map);
   if (from) state.drew(from, id);
   state.run = [...state.run, id];

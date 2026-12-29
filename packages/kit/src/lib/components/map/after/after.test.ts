@@ -139,6 +139,33 @@ describe('the look after a map changed', () => {
     destroy();
   });
 
+  it('stores a dive that looks right as it shows, and goes to the next', async () => {
+    const stored: DiveMapAnnotation[] = [];
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const { client: read } = fakeClient(LOOK);
+    const client = (async (path: string, method?: string, body?: unknown) => {
+      if (method !== 'PUT') return read(path);
+      expect(path).toBe(`/admin/dives/${stored.length ? 640 : 612}/map-annotation`);
+      stored.push((body as { map_annotation: DiveMapAnnotation }).map_annotation);
+      return { map_annotation: stored.at(-1) };
+    }) as MapClient;
+    const onclose = vi.fn();
+    const { target, destroy } = render(OverlayLook, { dives: [612, 640], onclose, client });
+    await settle();
+    await settle();
+    named(target, 'Looks right')!.click();
+    await settle();
+    await settle();
+    expect(stored[0].revision).toBe(2);
+    expect(overlayView(now, stored[0]).placed.state).toBe('as-drawn');
+    expect(target.querySelector('.sentence')!.textContent).toContain('Dive 640');
+    named(target, 'Looks right')!.click();
+    await settle();
+    await settle();
+    expect(onclose).toHaveBeenCalledOnce();
+    destroy();
+  });
+
   it('still shows the dive when the old map is gone', async () => {
     const noVersion = Object.fromEntries(
       Object.entries(LOOK).filter(([path]) => !path.includes('/versions/')),

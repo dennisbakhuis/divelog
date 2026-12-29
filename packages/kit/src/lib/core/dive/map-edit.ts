@@ -13,9 +13,12 @@ import {
   isObjectNode,
   lineLength,
   nextNodeId,
+  removeArea,
+  removeLine,
   removeNode,
   toLatLon,
   updateArea,
+  updateLine,
   type LineKind,
   type MapArea,
   type MapEdge,
@@ -174,6 +177,7 @@ export function duplicateObject(
   map: SiteMap,
   id: string,
   gap: number,
+  copy = nextNodeId(map),
 ): { map: SiteMap; id: string } {
   const node = findNode(map, id);
   if (!node || !isObjectNode(node)) return { map, id: '' };
@@ -181,7 +185,6 @@ export function duplicateObject(
   const taken = (x: number) => map.nodes.some((n) => apart(n, { x, y: node.y }) < step * 0.6);
   let x = node.x + step;
   while (taken(x) && x < LIMIT) x += step;
-  const copy = nextNodeId(map);
   const twin = { ...node, id: copy, x: cm(x) };
   return { map: { ...map, nodes: [...map.nodes, twin] }, id: copy };
 }
@@ -197,9 +200,10 @@ export function addTiedLine(
   kind: LineKind,
   taps: readonly LineTap[],
   closed = false,
+  id?: string,
 ): { map: SiteMap; id: string } {
   const { points, ties } = landed(map, taps);
-  const added = addLine(map, kind, points, closed);
+  const added = addLine(map, kind, points, closed, id);
   if (!added.id) return added;
   return { map: withPoints(added.map, 'line', added.id, points, ties), id: added.id };
 }
@@ -238,34 +242,6 @@ export function extendLine(
 
 // ── Points of lines and areas ────────────────────────────────────────────────
 
-/** A place on a leg: the leg that starts at point `leg`, `share` (0 to 1) along it. */
-export type Spot = MapPoint & { leg: number; share: number; distance: number };
-
-/** The place on a line or an outline that is nearest to a point; null without a leg. */
-export function nearestSpot(points: readonly MapPoint[], p: MapPoint, closed = false): Spot | null {
-  let best: Spot | null = null;
-  const legs = closed && points.length > 2 ? points.length : points.length - 1;
-  for (let leg = 0; leg < legs; leg++) {
-    const a = points[leg];
-    const b = points[(leg + 1) % points.length];
-    const square = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-    const along = square ? ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / square : 0;
-    const share = Math.min(1, Math.max(0, along));
-    const spot = between(a, b, share);
-    const distance = apart(spot, p);
-    if (!best || distance < best.distance) best = { ...spot, leg, share, distance };
-  }
-  return best;
-}
-
-/** The middle of every leg, where a mark can be dragged out to make a bend. */
-export function bendMarks(points: readonly MapPoint[], closed = false): MapPoint[] {
-  const legs = closed && points.length > 2 ? points.length : points.length - 1;
-  return Array.from({ length: Math.max(0, legs) }, (_, leg) =>
-    between(points[leg], points[(leg + 1) % points.length], 0.5),
-  );
-}
-
 /** Put a bend in a line or an area, in the leg that starts at point `leg`. */
 export function insertPoint(
   map: SiteMap,
@@ -299,6 +275,33 @@ export function removePoint(map: SiteMap, kind: ShapeKind, id: string, index: nu
   if (!shape?.points[index] || !canRemovePoint(map, kind, id)) return map;
   const ties = kind === 'line' ? tiesOf(shape as MapLine) : [];
   return withPoints(map, kind, id, shape.points.toSpliced(index, 1), ties.toSpliced(index, 1));
+}
+
+/**
+ * Take several points out at once. A loop that keeps two points becomes an open line; a line or
+ * area that keeps too few to be one goes as a whole.
+ */
+export function removePoints(
+  map: SiteMap,
+  kind: ShapeKind,
+  id: string,
+  indexes: readonly number[],
+): SiteMap {
+  const shape = shapeOf(map, kind, id);
+  if (!shape) return map;
+  const kept = shape.points.map((_, i) => i).filter((i) => !indexes.includes(i));
+  if (kept.length === shape.points.length) return map;
+  if (kept.length < (kind === 'area' ? 3 : 2))
+    return kind === 'area' ? removeArea(map, id) : removeLine(map, id);
+  const ties = kind === 'line' ? tiesOf(shape as MapLine) : [];
+  const next = withPoints(
+    map,
+    kind,
+    id,
+    kept.map((i) => shape.points[i]),
+    kept.map((i) => ties[i] ?? null),
+  );
+  return kind === 'line' && kept.length < 3 ? updateLine(next, id, { closed: false }) : next;
 }
 
 /**
@@ -349,39 +352,6 @@ export function cleanStroke(
 const sameLeg = (e: MapEdgeRef, a: string, b: string) =>
   (e.from === a && e.to === b) || (e.from === b && e.to === a);
 
-/** A place on a line: the line, how far along from `from` (0..1), and the point. */
-export interface EdgeHit {
-  edge: MapEdge;
-  at: number;
-  x: number;
-  y: number;
-}
-
-/**
- * The line a tap was meant for, and the place on it; null when none is within `tolerance` metres.
- * As much is kept clear around its two stations: there the tap is theirs.
- */
-export function edgeAt(map: SiteMap, x: number, y: number, tolerance: number): EdgeHit | null {
-  let best: EdgeHit | null = null;
-  let least = Infinity;
-  for (const edge of map.edges) {
-    const a = findNode(map, edge.from);
-    const b = findNode(map, edge.to);
-    if (!a || !b) continue;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const long = Math.hypot(dx, dy);
-    if (!long) continue;
-    const at = ((x - a.x) * dx + (y - a.y) * dy) / (long * long);
-    if (at * long <= tolerance || (1 - at) * long <= tolerance) continue;
-    const aside = Math.hypot(a.x + at * dx - x, a.y + at * dy - y);
-    if (aside > tolerance || aside >= least) continue;
-    least = aside;
-    best = { edge, at, x: cm(a.x + at * dx), y: cm(a.y + at * dy) };
-  }
-  return best;
-}
-
 /** How far a bearing may be off the drawn line before it no longer describes it. */
 const AZIMUTH_TOLERANCE = 5;
 
@@ -406,6 +376,7 @@ export function splitEdge(
   map: SiteMap,
   edge: MapEdgeRef,
   share: number,
+  id = nextNodeId(map),
 ): { map: SiteMap; id: string; depth: number | null } {
   const index = map.edges.findIndex((e) => sameLeg(e, edge.from, edge.to));
   const old = map.edges[index];
@@ -413,7 +384,6 @@ export function splitEdge(
   const b = old && findNode(map, old.to);
   if (!a || !b || !(share > 0 && share < 1)) return { map, id: '', depth: null };
   const part = old.from === edge.from ? share : 1 - share;
-  const id = nextNodeId(map);
   const station: MapNode = {
     id,
     ...at(between(a, b, part)),
@@ -506,6 +476,43 @@ export function removeStation(map: SiteMap, id: string): SiteMap {
   };
   const place = Math.min(map.edges.indexOf(first), left.edges.length);
   return { ...left, edges: left.edges.toSpliced(place, 0, joined) };
+}
+
+// ── Ids from the server ──────────────────────────────────────────────────────
+
+/** The stations of `sent` that are stored under another id: old id to new. */
+export function givenIds(sent: SiteMap, stored: SiteMap): Map<string, string> {
+  const pairs = sent.nodes.map((node, i) => [node, stored.nodes[i]] as const);
+  const same = pairs.every(([a, b]) => b && a.type === b.type && apart(a, b) < 0.01);
+  if (!same || sent.nodes.length !== stored.nodes.length) return new Map();
+  return new Map(pairs.filter(([a, b]) => a.id !== b.id).map(([a, b]) => [a.id, b.id]));
+}
+
+/** The same drawing with other ids for some of its stations. */
+export function withIds(map: SiteMap, ids: ReadonlyMap<string, string>): SiteMap {
+  if (!map.nodes.some((n) => ids.has(n.id))) return map;
+  const named = (id: string) => ids.get(id) ?? id;
+  return {
+    ...map,
+    nodes: map.nodes.map((n) => ({ ...n, id: named(n.id) })),
+    edges: map.edges.map((e) => ({ ...e, from: named(e.from), to: named(e.to) })),
+    lines: map.lines.map((l) => (l.on ? { ...l, on: l.on.map((id) => id && named(id)) } : l)),
+  };
+}
+
+/** A drawing with the ids that are not free any more from the map as it is stored. */
+export function withTakenIds(map: SiteMap, stored: SiteMap): SiteMap {
+  const retired = [
+    ...new Set([...(stored.retired_nodes ?? []), ...(map.retired_nodes ?? [])]),
+  ].filter((id) => !findNode(map, id));
+  const renamed = stored.renamed_nodes ?? {};
+  const asked = JSON.stringify([retired, renamed]);
+  if (asked === JSON.stringify([map.retired_nodes ?? [], map.renamed_nodes ?? {}])) return map;
+  return {
+    ...without(map, 'retired_nodes', 'renamed_nodes'),
+    ...(retired.length ? { retired_nodes: retired } : {}),
+    ...(Object.keys(renamed).length ? { renamed_nodes: renamed } : {}),
+  };
 }
 
 // ── Several things at once, and the whole map ────────────────────────────────
@@ -635,21 +642,6 @@ export function changeThings(map: SiteMap, things: Things, change: Change): Site
 }
 
 const beyond = (p: MapPoint) => Math.abs(p.x) > LIMIT || Math.abs(p.y) > LIMIT;
-
-/** Move a whole line or area. */
-export function moveShape(map: SiteMap, kind: ShapeKind, id: string, dx: number, dy: number) {
-  return changeThings(map, kind === 'line' ? { lines: [id] } : { areas: [id] }, { dx, dy });
-}
-
-/** Take out everything that is selected; stations in the middle of a line join their neighbours. */
-export function removeThings(map: SiteMap, things: Things): SiteMap {
-  const next = (things.nodes ?? []).reduce(removeStation, map);
-  return {
-    ...next,
-    lines: next.lines.filter((l) => !things.lines?.includes(l.id)),
-    areas: next.areas.filter((a) => !things.areas?.includes(a.id)),
-  };
-}
 
 /**
  * Move, turn or scale the whole map with the picture it is traced from. By default it moves

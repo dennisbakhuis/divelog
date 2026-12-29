@@ -2,6 +2,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import OverlayEditor from './OverlayEditor.svelte';
 import type { DiveMapAnnotation, SiteMapOut } from '#lib/core/dive/sitemap.js';
+import { placeOverlay } from '#lib/core/dive/overlay.js';
+import type { OverlayHelp } from '#lib/core/dive/types.js';
 import type { Act, Hit } from '#lib/core/map/act.js';
 import { CAVE, LAKE, drag, drawn, node, tap } from './__fixtures__/overlay.js';
 
@@ -30,6 +32,7 @@ type Props = Partial<{
   number: number;
   siteId: string;
   saved: DiveMapAnnotation | null;
+  help: OverlayHelp | null;
 }>;
 
 function editor(maps: SiteMapOut[], props: Props = {}) {
@@ -46,6 +49,7 @@ function editor(maps: SiteMapOut[], props: Props = {}) {
       siteId: props.siteId ?? 'site',
       saved: props.saved,
       saves: props.saves ?? false,
+      help: props.help ?? null,
       number: props.number ?? null,
       get open() {
         return state.open;
@@ -556,5 +560,206 @@ describe('OverlayEditor saving', () => {
     expect(sent).toEqual(['/api/v1/admin/dives/7/map-annotation']);
     expect(ed.onsaved).toHaveBeenCalled();
     ed.destroy();
+  });
+});
+
+describe('OverlayEditor, nothing lost', () => {
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+  };
+  const text = (ed: ReturnType<typeof editor>) =>
+    ed.dialog().textContent?.replace(/\s+/g, ' ') ?? '';
+  const note = (words: string): DiveMapAnnotation => ({
+    map_id: 'lake',
+    revision: 3,
+    route: [],
+    turn: null,
+    pins: [{ id: 'p1', x: 1, y: 1, note: words }],
+    path: [],
+    turn_at: null,
+    note: '',
+  });
+  const draft = () => JSON.parse(localStorage.getItem('dl-overlay-draft:7') ?? 'null');
+  const saves = { saves: true, number: 7 };
+  /** A server with one dive and the maps of its site. */
+  function server(stored: DiveMapAnnotation | null, map: SiteMapOut = lake) {
+    const state = { stored, map, down: false };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const body = init.body ? JSON.parse(String(init.body)) : null;
+        const answer = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
+        if (url.includes('/sites/')) return answer({ maps: [{ drawn: state.map }] });
+        if (url.includes('/maps/')) {
+          state.map = { ...state.map, ...body.data, revision: state.map.revision + 1 };
+          return answer(state.map);
+        }
+        if (init.method === 'PUT') {
+          if (state.down) return new Response('{}', { status: 503 });
+          state.stored = body.map_annotation;
+        }
+        return answer({ map_annotation: state.stored });
+      }),
+    );
+    return state;
+  }
+  const full = () =>
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says on closing whether the drawing is only kept in the browser', () => {
+    const ed = editor([lake], saves);
+    ed.at(0, 0);
+    ed.press('Close');
+    expect(ed.onclose).toHaveBeenLastCalledWith(true);
+    const untouched = editor([lake], { saves: true, number: 8 });
+    untouched.press('Close');
+    expect(untouched.onclose).toHaveBeenLastCalledWith(false);
+  });
+
+  it('asks before it closes on a drawing that the browser cannot keep', async () => {
+    full();
+    const ask = vi.fn(() => false);
+    vi.stubGlobal('confirm', ask);
+    const ed = editor([lake], saves);
+    ed.at(0, 0);
+    ed.press('Close');
+    await settle();
+    expect(ask).toHaveBeenCalledOnce();
+    expect(ed.onclose).not.toHaveBeenCalled();
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    ask.mockReturnValue(true);
+    ed.press('Close');
+    await settle();
+    expect(ed.onclose).toHaveBeenLastCalledWith(false);
+  });
+
+  it('leaves the draft of another tab alone', () => {
+    const idle = editor([lake], saves);
+    const busy = editor([lake], saves);
+    busy.at(0, 0);
+    busy.press('Close');
+    expect(draft()).not.toBeNull();
+    idle.press('Close');
+    expect(draft()).not.toBeNull();
+  });
+
+  it('ties the drawing to the map that was stored when only the dive failed', async () => {
+    const at = server(null, CAVE);
+    at.down = true;
+    const ed = editor([CAVE], saves);
+    ed.at(200, 0, node('c'));
+    ed.press('Free line');
+    ed.at(200, 60);
+    ed.press('Select');
+    ed.at(200, 40, { on: 'extra', id: 'part:1', at: 2.6 });
+    ed.press('Add to the map');
+    ed.press('Save');
+    await settle();
+    expect(at.map.revision).toBe(4);
+    expect(text(ed)).toContain('No connection');
+    at.down = false;
+    ed.press('Save');
+    await settle();
+    expect(at.map.revision).toBe(4);
+    expect(text(ed)).not.toContain('could not be saved');
+    expect(at.stored?.parts?.[0].points.at(-1)?.node).toBeTruthy();
+    expect(at.stored?.revision).toBe(4);
+  });
+
+  it('places a kept drawing on the map that was changed since', () => {
+    const before = editor([CAVE], saves);
+    before.at(200, 0, node('c'));
+    before.press('Close');
+    before.destroy();
+    const nodes = CAVE.nodes.map((n) => (n.id === 'c' ? { ...n, y: 30 } : n));
+    const ed = editor([{ ...CAVE, revision: 4, nodes }], saves);
+    ed.press('Close');
+    expect(draft().overlay.revision).toBe(4);
+    expect(draft().overlay.parts[0].points.at(-1)).toEqual({ x: 200, y: 30, node: 'c' });
+  });
+
+  it('copies the route of a dive on an older map as it lies on this one', async () => {
+    const before = drawn({ a: [0, 0], b: [100, 0], m: [150, 0], c: [200, 0] }, [
+      'a-b',
+      'b-m',
+      'm-c',
+    ]);
+    const route = ['a-b', 'b-m', 'm-c'].map((leg) => ({ from: leg[0], to: leg[2] }));
+    const other = {
+      number: 5,
+      title: 'Earlier',
+      date: '2024-01-01',
+      map_annotation: { ...note(''), map_id: 'one', revision: 2, pins: [], route },
+      overlay: { state: 'follows', reason: '', old_map: false, was: { ...before, revision: 2 } },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (url: string) =>
+          new Response(JSON.stringify(url.includes('/maps/') ? [other] : other), { status: 200 }),
+      ),
+    );
+    const ed = editor([CAVE]);
+    ed.press('Select');
+    ed.press('Copy from a dive');
+    await settle();
+    ed.press('#5 Earlier');
+    expect(places(ed.current())).toEqual([
+      [0, 0],
+      [100, 0],
+      [150, 0],
+      [200, 0],
+    ]);
+  });
+
+  it('stores an overlay that needs a look and looks right with one press', async () => {
+    const stored: DiveMapAnnotation = {
+      ...note(''),
+      map_id: 'one',
+      pins: [],
+      route: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c' },
+      ],
+    };
+    const now = { ...CAVE, revision: 4, edges: CAVE.edges.filter((e) => e.to !== 'c') };
+    const at = server(stored, now);
+    const help = { state: 'look', reason: '', old_map: false, was: CAVE } as unknown as OverlayHelp;
+    const ed = editor([now], { ...saves, value: stored, help });
+    expect(ed.button('Save').disabled).toBe(true);
+    ed.press('Looks right');
+    await settle();
+    expect(ed.dialog().querySelector('.bar [role="status"]')!.textContent).toBe('Saved');
+    expect(ed.button('Looks right')).toBeUndefined();
+    expect(at.stored!.revision).toBe(4);
+    expect(placeOverlay(now, at.stored!).state).toBe('as-drawn');
+    expect(places(at.stored)).toEqual([
+      [0, 0],
+      [100, 0],
+      [200, 0],
+    ]);
+    ed.set(at.stored, false);
+    ed.set(at.stored, true);
+    expect(ed.button('Looks right')).toBeUndefined();
+  });
+
+  it('gives my drawing back with Undo after the other was taken', async () => {
+    server(note('theirs'));
+    const ed = editor([lake], saves);
+    ed.at(40, 40);
+    ed.press('Save');
+    await settle();
+    ed.press('Take the other');
+    expect(ed.button('Save').disabled).toBe(true);
+    ed.press('Undo');
+    expect(ed.button('Save').disabled).toBe(false);
+    ed.press('Close');
+    expect(places(draft().overlay)).toEqual([[40, 40]]);
   });
 });

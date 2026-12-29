@@ -592,10 +592,44 @@ describe('DiveForm map', () => {
     });
     const beside = target.querySelector<HTMLButtonElement>('.picker .draw')!;
     expect(beside.textContent!.trim()).toBe('Draw on the map');
+    const section = target.querySelector('#map')!.closest('details')!;
+    section.open = false;
+    section.dispatchEvent(new Event('toggle'));
     beside.click();
     flushSync();
     expect(target.querySelector('dialog.map-frame svg.sitemap')).not.toBeNull();
+    expect(section.open, 'in a closed section the editor is there but not seen').toBe(true);
     unmount(app);
+  });
+
+  it('opens "On the map" when this browser kept a drawing that is not stored', async () => {
+    fakeFetch();
+    const map = fakeMap({ id: 'm1', title: 'Main line' });
+    const site = fakeSite({ id: 'mex-tortuga', maps: [drawnRef(map)] });
+    localStorage.setItem('dl-disclosure:dive-form-map', '0');
+    const kept = {
+      map_id: 'm1',
+      revision: 2,
+      route: [],
+      turn: null,
+      pins: [],
+      path: [],
+      note: 'x',
+    };
+    localStorage.setItem(
+      'dl-overlay-draft:7',
+      JSON.stringify({ overlay: kept, base: 'null', savedAt: 5 }),
+    );
+    const { target, app } = render({
+      dive: fakeDiveAdmin({ site_id: 'mex-tortuga' }),
+      sites: [site],
+    });
+    await tick();
+    flushSync();
+    expect(target.querySelector('#map')!.closest('details')!.open).toBe(true);
+    expect(target.querySelector('#map')!.textContent).toContain('not saved yet');
+    unmount(app);
+    localStorage.clear();
   });
 
   it('picks the only drawn map of the site', () => {

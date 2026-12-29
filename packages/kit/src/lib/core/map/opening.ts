@@ -1,6 +1,13 @@
 /** Where an editor opens a map that is too large to work on as a whole. */
 
-import { edgeLength, findNode, mapBounds, type Box, type SiteMap } from '../dive/sitemap.js';
+import {
+  edgeLength,
+  findNode,
+  mapBounds,
+  type Box,
+  type MapNode,
+  type SiteMap,
+} from '../dive/sitemap.js';
 
 /** Pixels between two neighbouring stations on the opening view: a finger apart. */
 const APART = 44;
@@ -50,4 +57,13 @@ export function openingBox(
   const x = (Math.min(...xs) + Math.max(...xs)) / 2;
   const y = (Math.min(...ys) + Math.max(...ys)) / 2;
   return { minX: x - w / 2, minY: y - h / 2, maxX: x + w / 2, maxY: y + h / 2 };
+}
+
+/** How many metres to show around a station: it and its nearest neighbours. */
+export function spanAround(nodes: MapNode[], at: MapNode): number {
+  const near = nodes
+    .filter((other) => other.id !== at.id)
+    .map((other) => Math.hypot(other.x - at.x, other.y - at.y))
+    .sort((a, b) => a - b);
+  return Math.max(20, (near[2] ?? 10) * 5);
 }

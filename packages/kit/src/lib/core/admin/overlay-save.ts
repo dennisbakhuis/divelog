@@ -2,6 +2,7 @@
 
 import { AdminApiError, SAVE_TIMEOUT_MS, adminApi, adminJson } from './client.js';
 import { freePoints } from '#lib/core/dive/overlay-edit.js';
+import { versionOf, type MapClient } from './map-save.js';
 import type { DiveAdmin, Site } from '#lib/core/dive/types.js';
 import {
   normalizeSiteMap,
@@ -30,6 +31,12 @@ export type OverlaySaved =
       /** The map could not be saved: the part stays free. */
       mapFailed: boolean;
     }
+  | (NotSaved & {
+      /** The map as it was stored before the overlay failed. */
+      map?: SiteMapOut | null;
+    });
+
+type NotSaved =
   | { type: 'changed'; theirs: DiveMapAnnotation | null }
   | { type: 'signed-out' }
   | { type: 'offline' }
@@ -47,22 +54,30 @@ export function sameStored(a: unknown, b: unknown): boolean {
   return plain(a) === plain(b);
 }
 
-const theDive = (number: number) =>
-  adminJson<DiveAdmin>(adminApi('dives', number), 'GET', undefined, SAVE_TIMEOUT_MS);
+const theDive = (client: MapClient, number: number) =>
+  client<DiveAdmin>(adminApi('dives', number), 'GET', undefined, SAVE_TIMEOUT_MS);
 
-function failure(err: unknown): OverlaySaved {
+function failure(err: unknown): NotSaved {
   if (!(err instanceof AdminApiError)) return { type: 'offline' };
   if (err.status === 401) return { type: 'signed-out' };
   if (err.status >= 500) return { type: 'offline' };
   return { type: 'refused', message: err.message };
 }
 
-/** The stored map with its new stations, unless it was changed since. */
-async function saveMap(siteId: string, map: SiteMapOut): Promise<SiteMapOut | null> {
-  const site = await adminJson<Site>(adminApi('sites', siteId), 'GET', undefined, SAVE_TIMEOUT_MS);
+/**
+ * The stored map with its new stations; null when it was changed since. It is there already when
+ * an earlier try got no further than the map, or lost its answer.
+ */
+async function saveMap(
+  client: MapClient,
+  siteId: string,
+  map: SiteMapOut,
+): Promise<SiteMapOut | null> {
+  const site = await client<Site>(adminApi('sites', siteId), 'GET', undefined, SAVE_TIMEOUT_MS);
   const now = site.maps.find((m) => m.drawn?.id === map.id)?.drawn;
+  if (now && versionOf(now) === versionOf(map)) return now;
   if (!now || now.revision !== map.revision) return null;
-  return adminJson<SiteMapOut>(
+  return client<SiteMapOut>(
     adminApi('maps', map.id),
     'PUT',
     { data: normalizeSiteMap(map), note: 'Added from a dive' },
@@ -78,11 +93,14 @@ async function saveMap(siteId: string, map: SiteMapOut): Promise<SiteMapOut | nu
  * OverlaySaved
  *     `changed` when the dive got another overlay since `base` was read, and `force` is not set.
  */
-export async function saveOverlay(save: OverlaySave): Promise<OverlaySaved> {
+export async function saveOverlay(
+  save: OverlaySave,
+  client: MapClient = adminJson,
+): Promise<OverlaySaved> {
   const { number, base } = save;
   let overlay = save.overlay;
   try {
-    const dive = await theDive(number);
+    const dive = await theDive(client, number);
     const theirs = dive.map_annotation ?? null;
     if (!save.force && !sameStored(theirs, base) && !sameStored(theirs, overlay))
       return { type: 'changed', theirs };
@@ -93,7 +111,7 @@ export async function saveOverlay(save: OverlaySave): Promise<OverlaySaved> {
   let mapFailed = false;
   if (save.map && save.siteId) {
     try {
-      map = await saveMap(save.siteId, save.map);
+      map = await saveMap(client, save.siteId, save.map);
     } catch (err) {
       const why = failure(err);
       if (why.type !== 'refused') return why;
@@ -105,7 +123,7 @@ export async function saveOverlay(save: OverlaySave): Promise<OverlaySaved> {
         : { ...freePoints(overlay, save.added ?? []), revision: save.map.revision };
   }
   try {
-    const dive = await adminJson<DiveAdmin>(
+    const dive = await client<DiveAdmin>(
       adminApi('dives', number, 'map-annotation'),
       'PUT',
       { map_annotation: overlay },
@@ -114,9 +132,9 @@ export async function saveOverlay(save: OverlaySave): Promise<OverlaySaved> {
     return { type: 'saved', overlay: dive.map_annotation ?? null, map, mapFailed };
   } catch (err) {
     if (err instanceof AdminApiError && err.status === 409) {
-      const dive = await theDive(number).catch(() => null);
-      return { type: 'changed', theirs: dive?.map_annotation ?? null };
+      const dive = await theDive(client, number).catch(() => null);
+      return { type: 'changed', theirs: dive?.map_annotation ?? null, map };
     }
-    return failure(err);
+    return { ...failure(err), map };
   }
 }

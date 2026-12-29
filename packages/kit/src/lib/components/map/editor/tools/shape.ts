@@ -21,7 +21,7 @@ const TIED = new Set(['line', 'pipe', 'path', 'wall']);
 function tapped(state: EditorState, act: Act): LineTap {
   const on = state.tool === 'line' && act.hit.on === 'node' ? act.hit.id : null;
   if (on && !state.lineKindPicked && !state.draft.length && !state.going) state.lineKind = 'line';
-  if (on && TIED.has(state.lineKind)) {
+  if (on && TIED.has(state.kindOfLine)) {
     const node = findNode(state.map, on)!;
     return { x: node.x, y: node.y, on };
   }
