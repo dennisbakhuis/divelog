@@ -1033,17 +1033,18 @@ def _manual_profile_name(store: Store, dive: DiveRecord | None, number: int) -> 
     return free_profile_name(store, stem)
 
 
-def setup_dive_counts(store: Store) -> dict[str, int]:
+def setup_dive_counts(store: Store, owner: bool) -> dict[str, int]:
+    """Dives per gear setup, over the dives the viewer may see."""
     counts: dict[str, int] = {}
     for dive in store.dives.values():
-        if dive.gear_setup:
+        if dive.gear_setup and viewable(dive, owner):
             counts[dive.gear_setup] = counts.get(dive.gear_setup, 0) + 1
     return counts
 
 
-def item_dive_counts(store: Store) -> dict[str, int]:
-    """Dives per gear item, via the setups the item is part of."""
-    per_setup = setup_dive_counts(store)
+def item_dive_counts(store: Store, owner: bool) -> dict[str, int]:
+    """Dives per gear item the viewer may see, via the setups the item is part of."""
+    per_setup = setup_dive_counts(store, owner)
     counts: dict[str, int] = {}
     for setup in store.gear_setups.values():
         for item_id in setup.items:

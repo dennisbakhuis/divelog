@@ -43,7 +43,11 @@ def _record(dive: DiveRecord | None, value: float | None, sites: Sites) -> Recor
 
 
 def compute_stats(dives: list[DiveRecord], sites: Sites) -> DiveStats:
-    """Aggregate every counted dive; private dives count but never surface as records."""
+    """Aggregate ``dives``, which are already filtered for the viewer; drafts never count.
+
+    Private dives, which only the owner passes in, count in the totals but never surface as
+    records, map sites or countries of the breakdown.
+    """
     counted = [d for d in dives if d.visibility != "draft"]
     public = [d for d in counted if d.visibility == "public"]
 
@@ -174,9 +178,10 @@ def undived_markers(sites: Iterable[SiteRecord], markers: list[MapSite]) -> list
 
 
 def compute_summary(dives: list[DiveRecord], sites: Sites) -> DiveSummary:
-    counted = [d for d in dives if d.visibility != "draft"]
+    """The home-page numbers, from public dives only."""
+    counted = [d for d in dives if d.visibility == "public"]
     last = max(counted, key=lambda d: (d.date, d.number), default=None)
-    last_site = _site(last, sites) if last and last.visibility == "public" else None
+    last_site = _site(last, sites) if last else None
     return DiveSummary(
         total_dives=len(counted),
         total_hours=round(sum(d.duration_min for d in counted) / 60, 1),

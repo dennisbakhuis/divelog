@@ -68,7 +68,7 @@ def _by_date(dives: list[DiveRecord]) -> list[DiveRecord]:
 async def dive_stats(store: StoreDep, owner: OptionalOwnerDep, response: Response) -> DiveStats:
     is_owner = owner is not None
     _cache(response, is_owner)
-    return stats_service.compute_stats(list(store.dives.values()), store.listed_sites(is_owner))
+    return stats_service.compute_stats(_visible(store, is_owner), store.listed_sites(is_owner))
 
 
 @router.get("/summary", response_model=DiveSummary)
@@ -79,11 +79,11 @@ async def dive_summary(store: StoreDep, response: Response) -> DiveSummary:
 
 @router.get("/timeline", response_model=DiveTimeline)
 async def dive_timeline(store: StoreDep, response: Response) -> DiveTimeline:
-    """Front-page timeline: dives per year and the latest public dive to link to."""
+    """Front-page timeline: public dives per year and the latest one to link to."""
     _cache(response, False)
-    counted = [d for d in store.dives.values() if d.visibility != "draft"]
+    public = _visible(store, False)
     per_year: dict[int, int] = {}
-    for d in counted:
+    for d in public:
         per_year[d.date.year] = per_year.get(d.date.year, 0) + 1
     years = (
         [
@@ -93,7 +93,6 @@ async def dive_timeline(store: StoreDep, response: Response) -> DiveTimeline:
         if per_year
         else []
     )
-    public = [d for d in counted if d.visibility == "public"]
     last = max(public, key=lambda d: (d.date, d.number), default=None)
     latest = None
     if last is not None:
@@ -369,11 +368,12 @@ def _person_out(
 
 @router.get("/gear", response_model=GearPage)
 async def gear(store: StoreDep, owner: OptionalOwnerDep, response: Response) -> GearPage:
-    _cache(response, owner is not None)
+    is_owner = owner is not None
+    _cache(response, is_owner)
     setups = sorted(store.gear_setups.values(), key=lambda s: (s.sort, s.name))
     items = sorted(store.gear_items.values(), key=lambda i: (i.sort, i.name))
-    setup_counts = dive_service.setup_dive_counts(store)
-    item_counts = dive_service.item_dive_counts(store)
+    setup_counts = dive_service.setup_dive_counts(store, is_owner)
+    item_counts = dive_service.item_dive_counts(store, is_owner)
 
     def item_out(item_id: str) -> GearItemOut | None:
         item = store.gear_items.get(item_id)

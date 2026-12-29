@@ -81,11 +81,13 @@ async def test_owner_sees_private_dive_and_neighbours(owner_client: AsyncClient)
     assert response.json()["sac_l_min"] is None
 
 
-async def test_stats_and_summary(client: AsyncClient) -> None:
+async def test_stats_and_summary(client: AsyncClient, owner_client: AsyncClient) -> None:
     stats = (await client.get("/api/v1/dive/stats")).json()
-    assert stats["total_dives"] == 3
-    assert stats["private_dives"] == 1
-    assert stats["max_depth_m"] == 55.0
+    assert stats["total_dives"] == 2
+    assert stats["private_dives"] == 0
+    assert stats["max_depth_m"] == 40.0
+    owned = (await owner_client.get("/api/v1/dive/stats")).json()
+    assert (owned["total_dives"], owned["private_dives"], owned["max_depth_m"]) == (3, 1, 55.0)
     summary = (await client.get("/api/v1/dive/summary")).json()
     assert summary["cave_dives"] == 1
     assert summary["scooter_dives"] == 1
@@ -93,7 +95,7 @@ async def test_stats_and_summary(client: AsyncClient) -> None:
 
 async def test_timeline(client: AsyncClient) -> None:
     body = (await client.get("/api/v1/dive/timeline")).json()
-    assert body["years"] == [{"year": 2024, "dives": 3}]
+    assert body["years"] == [{"year": 2024, "dives": 2}]
     assert body["latest"]["number"] == 2
     assert body["latest"]["date"] == "2024-01-02"
 

@@ -68,7 +68,7 @@ export interface paths {
     };
     /**
      * Dive Timeline
-     * @description Front-page timeline: dives per year and the latest public dive to link to.
+     * @description Front-page timeline: public dives per year and the latest one to link to.
      */
     get: operations['dive_timeline_api_v1_dive_timeline_get'];
     put?: never;
