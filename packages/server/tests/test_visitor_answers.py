@@ -128,7 +128,7 @@ def hidden_things(fresh_data: None, tmp_path: Path, state: AuthState) -> None:
     _dive(root, 10, site_name_raw="RAWPLACE", area_raw="RAWAREA")
     _dive(root, 11, site="hidden-spring", gas_raw="RAWGAS")
     _dive(root, 12, site_name_raw="RAWPLACE", area_raw="RAWAREA")
-    _dive(root, 13, map_annotation={"map_id": "hidden-spring-1"})
+    _dive(root, 13, date="2025-07-01", map_annotation={"map_id": "hidden-spring-1"})
     state.sign_invites[hash_token(TOKEN)] = SignInvite(
         dive=11,
         person="kim_de_boer",
