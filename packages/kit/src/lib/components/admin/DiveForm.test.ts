@@ -2540,7 +2540,7 @@ describe('DiveForm and what visitors see', () => {
     const { target, app } = render({ dive: fakeDiveAdmin() });
     const section = (name: string) => target.querySelector(`[data-section="${name}"]`)!;
     expect(section('private').querySelector('#dl-dive-guide, #dl-dive-computer')).toBeNull();
-    expect(section('essentials').querySelector('#dl-dive-guide')).not.toBeNull();
+    expect(section('story').querySelector('#dl-dive-guide')).not.toBeNull();
     expect(section('gas').querySelector('#dl-dive-computer')).not.toBeNull();
     unmount(app);
   });

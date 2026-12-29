@@ -1561,9 +1561,6 @@
           </Combobox>
         {/snippet}
       </Field>
-      <Field label="Guide" id={fieldId('guide')} error={err('guide')}>
-        {#snippet children(c)}<input {...c} type="text" bind:value={form.guide} />{/snippet}
-      </Field>
       <Field
         label="Trip"
         id={fieldId('trip_id')}
@@ -2071,6 +2068,9 @@
               placeholder="Optional — defaults to the site name"
             />
           {/snippet}
+        </Field>
+        <Field label="Guide" id={fieldId('guide')} error={err('guide')}>
+          {#snippet children(c)}<input {...c} type="text" bind:value={form.guide} />{/snippet}
         </Field>
         <Field label="Course / purpose" id={fieldId('course')} error={err('course')} class="wide">
           {#snippet children(c)}<input {...c} type="text" bind:value={form.course} />{/snippet}

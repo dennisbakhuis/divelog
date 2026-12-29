@@ -34,7 +34,7 @@ unless a section says otherwise.
 - Kit: slugs and ids are encoded in one place for every API path and page link; `createUrls`
   takes them raw, so a host must no longer encode them itself.
 - Kit: videos, exports and other files that are not photos start private in the upload forms.
-- Kit: in the dive editor the guide sits under Essentials and the computer records under Gas &
+- Kit: in the dive editor the guide sits under Story and the computer records under Gas &
   kit, as visitors see both. "Dive facts" leaves out hidden people and uses aliases.
 - Kit: a source of a site is a link only when it is a web address, and the download link of an
   import file saves the file.

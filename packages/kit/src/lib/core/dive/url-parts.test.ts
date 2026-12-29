@@ -62,7 +62,7 @@ describe('slugs and ids in addresses', () => {
 
 describe('the sections of the dive editor', () => {
   it('keeps only fields visitors never see under "private"', () => {
-    expect(sectionOf('guide')).toBe('essentials');
+    expect(sectionOf('guide')).toBe('story');
     expect(sectionOf('computer')).toBe('gas');
     expect(sectionOf('operator')).toBe('private');
   });

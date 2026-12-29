@@ -679,6 +679,7 @@ export const FIELD_SECTIONS: Partial<Record<keyof DiveInput, DiveSection>> = {
   rating: 'conditions',
   tags: 'conditions',
   map_annotation: 'map',
+  guide: 'story',
   title: 'story',
   body_md: 'story',
   course: 'story',
