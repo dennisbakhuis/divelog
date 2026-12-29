@@ -66,6 +66,9 @@
     return positive && typeof next === 'number' && next <= 0 ? undefined : next;
   }
 
+  /** The first click takes the whole number, so typing replaces it; a second one sets the caret. */
+  let entering = false;
+
   function hand() {
     const next = read(text);
     if (next === undefined || next === value || (required && next === null)) return;
@@ -93,6 +96,14 @@
     onblur={() => {
       if (lazy) hand();
       if (required && !text.trim()) text = value?.toString() ?? '';
+    }}
+    onpointerdown={(e) => (entering = framed && document.activeElement !== e.currentTarget)}
+    onfocus={(e) => {
+      if (framed) e.currentTarget.select();
+    }}
+    onmouseup={(e) => {
+      if (entering) e.preventDefault();
+      entering = false;
     }}
     onkeydown={(e) => {
       if (e.key !== 'Enter' || plain) return;

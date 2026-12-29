@@ -14,6 +14,7 @@ export interface Action {
     | 'put-back'
     | 'branch'
     | 'close-loop'
+    | 'end-line'
     | 'offer'
     | 'finish'
     | 'undo-last'

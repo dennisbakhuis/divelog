@@ -15,4 +15,21 @@ describe('NumberField', () => {
     expect(plain.target.querySelector('label')!.className).not.toContain('dl-field');
     plain.destroy();
   });
+
+  it('takes the whole number on the first click, and leaves the caret on the second', () => {
+    const { target, destroy } = field(true);
+    document.body.append(target);
+    const input = target.querySelector('input')!;
+    const click = () => {
+      input.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      input.focus();
+      const up = new MouseEvent('mouseup', { bubbles: true, cancelable: true });
+      input.dispatchEvent(up);
+      return up.defaultPrevented;
+    };
+    expect(click()).toBe(true);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 1]);
+    expect(click()).toBe(false);
+    destroy();
+  });
 });

@@ -83,6 +83,22 @@ describe('station and point', () => {
     expect(e.state.map.edges.at(-1)).toMatchObject({ from: 'n1' });
   });
 
+  it('ends a line, so the next tap on an old station starts a side passage there', () => {
+    const e = editor(empty(), { fresh: true });
+    e.tap(0, 0);
+    expect(e.actions()).not.toContain('End line');
+    e.tap(30, 0);
+    e.tap(60, 0);
+    e.action('End line');
+    e.tapNode('n2');
+    e.tap(30, 30);
+    expect(e.state.map.edges.map((x) => [x.from, x.to])).toEqual([
+      ['n1', 'n2'],
+      ['n2', 'n3'],
+      ['n2', 'n4'],
+    ]);
+  });
+
   it('branches from a station of the run, or closes the loop', () => {
     const e = editor(empty(), { fresh: true });
     for (const [x, y] of [

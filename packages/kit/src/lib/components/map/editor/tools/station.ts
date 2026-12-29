@@ -106,6 +106,12 @@ function tap(act: Act, state: EditorState) {
   else place(state, act);
 }
 
+/** The line is done: the next tap starts another one, at an old station or on an empty spot. */
+function endLine(state: EditorState) {
+  state.run = [];
+  state.clearSelection();
+}
+
 function actions(state: EditorState): Action[] {
   if (state.numbers) {
     if (!state.numbers.added) return [];
@@ -137,6 +143,9 @@ function actions(state: EditorState): Action[] {
             },
           } as const,
         ]
+      : []),
+    ...(!state.water && !closing && state.run.length > 1
+      ? [{ id: 'end-line', label: 'End line', run: () => endLine(state) } as const]
       : []),
     remove(state),
     details(state),

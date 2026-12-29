@@ -693,6 +693,7 @@
         {shown ? 'Hide' : 'Show'}
       </button>
       <button type="button" class="dl-chip" onclick={() => chooseUnderlay('')}>Remove</button>
+      {#if !ed.env.coarse()}<span aria-hidden="true">Fade</span>{/if}
       <input
         type="range"
         min="0"
