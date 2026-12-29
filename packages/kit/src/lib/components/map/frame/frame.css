@@ -1,0 +1,124 @@
+/* The buttons and fields inside a drawing frame, shared by its parts. */
+
+:where(.map-frame) button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:where(.map-frame) button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dl-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dl-radius);
+  background: none;
+}
+
+.dl-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--dl-color-border-control);
+  border-radius: var(--dl-radius);
+  background: none;
+  font-size: 14px !important;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dl-chip[aria-pressed='true'],
+.dl-chip[aria-checked='true'] {
+  border: 2px solid var(--dl-color-accent2);
+  padding: 0 11px;
+  background: var(--dl-color-surface);
+}
+
+.dl-chip.dl-main {
+  border-color: transparent;
+  background: var(--dl-color-button-bg);
+  color: var(--dl-color-button-text);
+  font-weight: 600;
+}
+
+.dl-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 48px;
+  margin: 0;
+  padding: 5px 10px 0;
+  border: 1px solid var(--dl-color-border-control);
+  border-radius: var(--dl-radius);
+  background: var(--dl-color-bg);
+  color: var(--dl-color-text-muted);
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.dl-field:focus-within {
+  padding: 4px 9px 0;
+  border: 2px solid var(--dl-color-accent2);
+}
+
+.dl-field:has([aria-invalid='true']) {
+  border-color: var(--dl-color-error);
+}
+
+.dl-field > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dl-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--dl-color-text);
+  caret-color: var(--dl-color-accent2);
+  font: inherit;
+  font-size: 16px !important;
+  line-height: 22px;
+}
+
+.dl-field input::placeholder {
+  color: var(--dl-color-text-faint);
+  opacity: 0.85;
+}
+
+/* A phone on its side with the keyboard: the label beside what is typed. */
+.map-frame.only-field .dl-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding-block: 0;
+}
+
+.map-frame.only-field .dl-field > span {
+  flex: none;
+}

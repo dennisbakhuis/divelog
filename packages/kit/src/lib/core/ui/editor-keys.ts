@@ -13,10 +13,33 @@ export type EditorCommand =
         | 'zoom-in'
         | 'zoom-out'
         | 'zoom-reset'
-        | 'help';
+        | 'help'
+        | 'find'
+        | 'select-all'
+        | 'finish'
+        | 'space';
     }
   | { type: 'nudge'; dx: number; dy: number; large: boolean }
+  | { type: 'go'; dx: number; dy: number }
+  | { type: 'turn'; dir: -1 | 1 }
+  | { type: 'letter'; letter: EditorLetter }
   | { type: 'digit'; digit: string };
+
+/** The keys that work without Cmd in the full set; they can be switched off. */
+export const EDITOR_LETTERS = ['v', 'a', 'l', 'r', 'o', 'n', 'c', 's', 'f', 'p', 't', 'm'] as const;
+export type EditorLetter = (typeof EDITOR_LETTERS)[number];
+
+/** What of the editor's state decides what a key means. */
+export interface EditorKeyContext {
+  /** A station is selected, so digits are its depth. */
+  station?: boolean;
+  /** Every key of the drawing frame; without it only those of the older editors. */
+  full?: boolean;
+  /** Letters without Cmd count; only in the full set, on unless switched off. */
+  letters?: boolean;
+  /** Nothing was typed in the focused field, so undo and redo are the drawing's. */
+  clean?: boolean;
+}
 
 /** What of a `keydown` event decides the command. */
 export interface EditorKey {
@@ -71,41 +94,65 @@ function onControl(target: unknown): boolean {
  * event
  *     The `keydown` event.
  * context
- *     `station`: a station is selected, so digits are its depth.
+ *     `full` adds Find, select all, finishing with Enter, turning with `[` and `]`, going with
+ *     Option and an arrow, letters, the space bar, and digits with comma and point at any time.
  *
  * Returns
  * -------
  * EditorCommand or null
- *     Ctrl counts as Cmd. A field keeps its keys, except for saving.
+ *     Ctrl counts as Cmd. A field keeps its keys, except for saving, and in the full set for
+ *     Escape, Find, and undo when nothing was typed in it.
  */
 export function editorCommand(
   event: EditorKey,
-  context: { station?: boolean } = {},
+  context: EditorKeyContext = {},
 ): EditorCommand | null {
-  const { key, altKey, shiftKey = false, target } = event;
-  if (event.isComposing || event.keyCode === 229 || altKey) return null;
+  const { key, altKey = false, shiftKey = false, target } = event;
+  const { full = false } = context;
+  if (event.isComposing || event.keyCode === 229) return null;
   const command = !!(event.metaKey || event.ctrlKey);
   const letter = key.toLowerCase();
-  if (command && letter === 's' && !shiftKey) return { type: 'save' };
-  if (event.defaultPrevented || inField(target)) return null;
+  if (command && !altKey && letter === 's' && !shiftKey) return { type: 'save' };
+  if (event.defaultPrevented) return null;
+  if (full && !command && !altKey && key === 'Escape') return { type: 'escape' };
+  if (full && command && !altKey && letter === 'f' && !shiftKey) return { type: 'find' };
+  if (inField(target)) {
+    if (!full || !context.clean || !command || altKey) return null;
+    if (letter === 'z') return { type: shiftKey ? 'redo' : 'undo' };
+    return letter === 'y' && !shiftKey ? { type: 'redo' } : null;
+  }
+  // A Dutch keyboard needs Option for the brackets.
+  if (full && !command && (key === '[' || key === ']'))
+    return { type: 'turn', dir: key === '[' ? -1 : 1 };
+  if (altKey) {
+    if (!full || command || !ARROWS[key]) return null;
+    const [dx, dy] = ARROWS[key];
+    return { type: 'go', dx, dy };
+  }
   if (command) {
     if (letter === 'z') return { type: shiftKey ? 'redo' : 'undo' };
     if (letter === 'y' && !shiftKey) return { type: 'redo' };
     if (letter === 'd' && !shiftKey) return { type: 'duplicate' };
+    if (full && letter === 'a' && !shiftKey) return { type: 'select-all' };
     return null;
   }
   if (key === 'Delete' || key === 'Backspace') return { type: 'delete' };
   if (key === 'Escape') return { type: 'escape' };
-  if (key === 'Enter') return onControl(target) ? null : { type: 'enter' };
+  if (key === 'Enter') return onControl(target) ? null : { type: full ? 'finish' : 'enter' };
   if (ARROWS[key]) {
     const [dx, dy] = ARROWS[key];
     return { type: 'nudge', dx, dy, large: shiftKey };
   }
-  if (context.station && /^[0-9]$/.test(key)) return { type: 'digit', digit: key };
+  if ((full && /^[0-9.,]$/.test(key)) || (context.station && /^[0-9]$/.test(key)))
+    return { type: 'digit', digit: key };
   if (key === '+' || key === '=') return { type: 'zoom-in' };
   if (key === '-') return { type: 'zoom-out' };
   if (key === '0') return { type: 'zoom-reset' };
   if (key === '?') return { type: 'help' };
+  if (!full) return null;
+  if (key === ' ') return onControl(target) ? null : { type: 'space' };
+  if (context.letters !== false && (EDITOR_LETTERS as readonly string[]).includes(letter))
+    return { type: 'letter', letter: letter as EditorLetter };
   return null;
 }
 

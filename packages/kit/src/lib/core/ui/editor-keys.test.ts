@@ -84,6 +84,66 @@ describe('editorCommand', () => {
   });
 });
 
+describe('editorCommand, the full set of the frame', () => {
+  const full = (event: EditorKey, context = {}) => editorCommand(event, { full: true, ...context });
+  const field = { tagName: 'INPUT', type: 'text' };
+
+  it('adds nothing to the older editors', () => {
+    for (const key of ['v', ' ', '[', ']', ',', '5']) expect(type({ key })).toBeNull();
+    expect(type({ key: 'f', metaKey: true })).toBeNull();
+    expect(type({ key: 'a', metaKey: true })).toBeNull();
+    expect(type({ key: 'ArrowUp', altKey: true })).toBeNull();
+    expect(type({ key: 'Enter' })).toBe('enter');
+  });
+
+  it('knows Find, select all, finish and space', () => {
+    expect(full({ key: 'f', metaKey: true })).toEqual({ type: 'find' });
+    expect(full({ key: 'a', ctrlKey: true })).toEqual({ type: 'select-all' });
+    expect(full({ key: 'Enter' })).toEqual({ type: 'finish' });
+    expect(full({ key: ' ' })).toEqual({ type: 'space' });
+    expect(full({ key: ' ', target: { tagName: 'BUTTON' } })).toBeNull();
+  });
+
+  it('turns with the brackets, also when Option makes them', () => {
+    expect(full({ key: '[' })).toEqual({ type: 'turn', dir: -1 });
+    expect(full({ key: ']', altKey: true })).toEqual({ type: 'turn', dir: 1 });
+  });
+
+  it('goes to the next thing with Option and an arrow', () => {
+    expect(full({ key: 'ArrowLeft', altKey: true })).toEqual({ type: 'go', dx: -1, dy: 0 });
+    expect(full({ key: 'ArrowDown', altKey: true })).toEqual({ type: 'go', dx: 0, dy: 1 });
+    expect(full({ key: 'x', altKey: true })).toBeNull();
+  });
+
+  it('takes digits, comma and point as parts of a number', () => {
+    for (const key of ['0', '7', ',', '.'])
+      expect(full({ key })).toEqual({ type: 'digit', digit: key });
+  });
+
+  it('knows the letters, which can be switched off', () => {
+    for (const key of ['v', 'A', 'l', 'r', 'o', 'n', 'c', 's', 'f', 'p', 't', 'm']) {
+      expect(full({ key })).toEqual({ type: 'letter', letter: key.toLowerCase() });
+      expect(full({ key }, { letters: false })).toBeNull();
+    }
+    expect(full({ key: 'q' })).toBeNull();
+    expect(full({ key: 'v', metaKey: true })).toBeNull();
+  });
+
+  it('leaves a field its keys, but for Escape, Find, Save and an undo it cannot use', () => {
+    for (const key of ['v', ' ', '[', '5', 'Delete', 'Enter'])
+      expect(full({ key, target: field })).toBeNull();
+    expect(full({ key: 'Escape', target: field })).toEqual({ type: 'escape' });
+    expect(full({ key: 'f', metaKey: true, target: field })).toEqual({ type: 'find' });
+    expect(full({ key: 'z', metaKey: true, target: field })).toBeNull();
+    expect(full({ key: 'z', metaKey: true, target: field }, { clean: true })).toEqual({
+      type: 'undo',
+    });
+    expect(
+      full({ key: 'z', metaKey: true, shiftKey: true, target: field }, { clean: true }),
+    ).toEqual({ type: 'redo' });
+  });
+});
+
 describe('behindDialog', () => {
   it('counts every open dialog but the drawing frame', () => {
     const root = document.createElement('div');

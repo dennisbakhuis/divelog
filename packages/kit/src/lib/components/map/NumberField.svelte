@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import './frame/frame.css';
 
   let {
     label,
@@ -23,6 +24,7 @@
     lazy = false,
     required = false,
     positive = false,
+    framed = false,
   }: {
     label: string;
     value: number | null;
@@ -40,6 +42,8 @@
     /** Cannot be empty: an emptied field gets its number back when it is left. */
     required?: boolean;
     positive?: boolean;
+    /** The look of the drawing frame: the label inside the field. */
+    framed?: boolean;
   } = $props();
 
   let text = $state('');
@@ -65,7 +69,7 @@
   }
 </script>
 
-<label class={{ number: !plain }}>
+<label class={{ number: !plain && !framed, 'dl-field framed': framed }}>
   <span>{label}</span>
   <input
     bind:this={element}
@@ -119,7 +123,13 @@
     font: inherit;
     font-size: 16px;
   }
-  label input[aria-invalid='true'] {
+  .framed {
+    flex: 0 0 var(--dl-field-width, 96px);
+  }
+  :global(.map-frame.wide) .framed {
+    flex-basis: var(--dl-field-width, 110px);
+  }
+  label:not(.framed) input[aria-invalid='true'] {
     border-color: var(--dl-color-error);
   }
 </style>
