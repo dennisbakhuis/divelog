@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from divelog_server.core.config import get_settings
 from divelog_server.store.files import read_markdown, write_markdown
 from divelog_server.tools import media
 
@@ -156,6 +157,32 @@ def test_upload_processes_pending_entries_once(tmp_path: Path) -> None:
     again = io.StringIO()
     assert media.run_upload(args, again) == 0
     assert "uploaded 0 files, updated 0 records" in again.getvalue()
+
+
+def test_upload_goes_on_after_a_photo_it_cannot_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log, scans = tmp_path / "log", tmp_path / "scans"
+    monkeypatch.setenv("PHOTO_MEMORY_MB", "30")
+    get_settings.cache_clear()
+    jpeg(scans / "a.jpg")
+    Image.new("RGB", (3000, 2000)).save(scans / "a.jpg")
+    (scans / "b.jpg").write_bytes(b"no photo")
+    jpeg(scans / "c.jpg")
+    pages = {1: "a", 2: "a", 3: "b", 4: "c"}
+    for number, page in pages.items():
+        entry = {"key": f"scans/{page}.jpg"}
+        write_markdown(log / "dives" / f"0000{number}.md", {"number": number, "media": [entry]}, "")
+    out = io.StringIO()
+    args = parse("upload", "--log", str(log), "--media", str(tmp_path / "m"), "--scans", str(scans))
+    assert media.run_upload(args, out) == 1
+    said = out.getvalue()
+    assert said.count(f"{scans / 'a.jpg'}: This photo is too large") == 1
+    assert f"{scans / 'b.jpg'}: not a photo" in said
+    assert "uploaded 1 files, updated 1 records" in said
+    assert "not processed: 2" in said
+    assert read_markdown(log / "dives" / "00004.md")[0]["media"][0]["variants"]
+    assert read_markdown(log / "dives" / "00001.md")[0]["media"] == [{"key": "scans/a.jpg"}]
 
 
 def test_upload_dry_run_writes_nothing(tmp_path: Path) -> None:

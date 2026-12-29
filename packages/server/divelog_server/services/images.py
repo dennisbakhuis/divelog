@@ -161,23 +161,31 @@ def _open_photo(data: bytes) -> Image.Image:
     """Open a photo without decoding it, refusing one that takes too much memory to process.
 
     A large JPEG is set to decode at a half, a quarter or an eighth of its size when that keeps
-    at least ``DRAFT_MIN`` pixels on its longest side.
+    at least ``DRAFT_MIN`` pixels on its longest side. A smaller one that does not fit at its
+    full size is decoded at half of it.
     """
     try:
         image: Image.Image = Image.open(io.BytesIO(data))
     except Image.DecompressionBombError as exc:
         raise PhotoTooLarge(TOO_LARGE) from exc
-    stored = image.width * image.height
-    factor = max(image.size) // DRAFT_MIN
-    if factor > 1 and image.format in ("JPEG", "MPO"):
-        image.draft(None, (image.width // factor, image.height // factor))
-    if len(data) + memory_needed(image, stored) > get_settings().PHOTO_MEMORY_MB * 1_000_000:
-        image.close()
-        raise PhotoTooLarge(TOO_LARGE)
-    return image
+    scales = [1]
+    if image.format in ("JPEG", "MPO"):
+        largest = max(image.size) // DRAFT_MIN
+        scales = [next((s for s in (8, 4, 2) if s <= largest), 1)]
+        if scales == [1]:
+            scales.append(2)
+    limit = get_settings().PHOTO_MEMORY_MB * 1_000_000 - len(data)
+    for scale in scales:
+        size = max(1, image.width // scale), max(1, image.height // scale)
+        if memory_needed(image, size) <= limit:
+            if scale > 1:
+                image.draft(None, size)
+            return image
+    image.close()
+    raise PhotoTooLarge(TOO_LARGE)
 
 
-def memory_needed(image: Image.Image, stored: int) -> int:
+def memory_needed(image: Image.Image, size: tuple[int, int]) -> int:
     """About how many bytes processing an opened photo takes at its peak, beside its file.
 
     The figures were measured on Linux with photos of 1 to 48 megapixels in every format. The
@@ -188,17 +196,17 @@ def memory_needed(image: Image.Image, stored: int) -> int:
     Parameters
     ----------
     image
-        The photo as it will be decoded.
-    stored
-        How many pixels the file has; more than are decoded for a large JPEG.
+        The photo, opened and not decoded.
+    size
+        The size to decode it at; for a JPEG that can be a part of its own.
     """
-    decoded = image.width * image.height
-    kept = min(1.0, ORIGINAL_MAX / max(image.size)) ** 2 * decoded
+    decoded = size[0] * size[1]
+    kept = min(1.0, ORIGINAL_MAX / max(size)) ** 2 * decoded
     peak = RESULT_BYTES * kept + SOURCE_BYTES.get(image.format or "", SOURCE_BYTES_OTHER) * decoded
     if image.info.get("progressive"):
         sampling = JpegImagePlugin.get_sampling(image)
         coefficients = {2: 3, 1: 4}.get(sampling, 6)
-        peak = max(peak, coefficients * stored + RESULT_BYTES * decoded)
+        peak = max(peak, coefficients * image.width * image.height + RESULT_BYTES * decoded)
     if image.mode in ALPHA_MODES:
         peak = max(peak, PNG_RESULT_BYTES * kept)
     return int(WORKING_MEMORY + peak)

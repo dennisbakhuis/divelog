@@ -123,14 +123,15 @@ About how large a photo may be, in megapixels:
 
 | `PHOTO_MEMORY_MB` | Container | JPEG | Progressive JPEG | PNG | HEIC | WebP |
 | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| 130 (default) | 256 MB | 13, or 24 to 46 | 10 | 11 | 14 | 5 |
-| 260 | 384 MB | 177 | 22 | 31 | 38 | 14 |
+| 130 (default) | 256 MB | 46 | 14 | 11 | 14 | 5 |
+| 260 | 384 MB | 177 | 31 | 31 | 38 | 14 |
 | 390 | 512 MB | 177 | 49 | 51 | 63 | 24 |
 
-A JPEG of 5600 pixels or more on its longest side is decoded at half its size, which is why a
-photo of 24 megapixels fits where one of 16 does not. The size of the file counts too, so a very
-detailed photo has to be a little smaller than the table says. A progressive JPEG with the usual
-colour subsampling may be larger, and a PNG with transparency must be smaller (7 by default).
+A JPEG that does not fit at its full size is decoded at half of it: with the default that happens
+above 13 megapixels, so the stored photo of 14 to 23 megapixels is 2200 to 2800 pixels long
+instead of 3200. The size of the file counts too, so a very detailed photo has to be a little
+smaller than the table says. A progressive JPEG with the usual colour subsampling may be larger,
+and a PNG with transparency must be smaller (7 by default).
 
 ## First start
 

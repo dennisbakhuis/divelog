@@ -1,6 +1,7 @@
 """What ``/media`` sends, in which form, and to whom."""
 
 import asyncio
+import errno
 import io
 import json
 import os
@@ -469,12 +470,35 @@ async def test_files_stay_when_the_record_cannot_be_saved(
                 f"{ADMIN}/{upload_to}", files={"file": ("b.jpg", jpeg(), "image/jpeg")}
             )
         assert reply.status_code == 422
+    stem = photo["url"].rpartition("/")[2].partition(".")[0]
+    files = [p for p in Path(get_settings().MEDIA_ROOT).rglob("*") if p.is_file()]
+    assert files and all(p.name.startswith(stem) for p in files)
     assert (await owner_client.get(photo["url"])).status_code == 200
     if writer == "save_gear":
         assert [m.id for m in store.gear_items["lamp"].media] == [photo["id"]]
     if writer.startswith("delete"):
         assert (await owner_client.delete(f"{ADMIN}/{target}")).status_code == 204
         assert (await owner_client.get(photo["url"])).status_code == 404
+
+
+async def test_a_sign_link_goes_with_its_dive_when_the_storage_fails(
+    owner_client: AsyncClient,
+    store: Store,
+    state: AuthState,
+    links: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await upload(owner_client, "dives/3/attachments", "a.jpg", jpeg())
+    await invite(owner_client, store, 3, "kim_de_boer")
+    assert state.sign_invites
+
+    async def broken(*args: Any) -> None:
+        raise OSError("the storage is away")
+
+    monkeypatch.setattr(storage.LocalStorage, "delete", broken)
+    with pytest.raises(OSError, match="the storage is away"):
+        await owner_client.delete(f"{ADMIN}/dives/3")
+    assert 3 not in store.dives and not state.sign_invites
 
 
 # ── the commons beside the log ─────────────────────────────────────────────
@@ -723,11 +747,15 @@ MP5, MP6, MP8 = (2592, 1944), (2828, 2121), (3264, 2448)
 MP12, MP16, MP24, MP48 = (4032, 3024), (4608, 3456), (5712, 4284), (8064, 6048)
 
 
+class Taken(Exception):
+    """Raised in place of decoding a photo that the server takes."""
+
+
 def fits(monkeypatch: pytest.MonkeyPatch, data: bytes) -> bool:
     """Whether the server takes a photo, without decoding it."""
 
     def taken(*args: Any) -> None:
-        raise ZeroDivisionError
+        raise Taken
 
     monkeypatch.setattr(images, "_capped", taken)
     try:
@@ -735,7 +763,7 @@ def fits(monkeypatch: pytest.MonkeyPatch, data: bytes) -> bool:
     except PhotoTooLarge as exc:
         assert "save it as JPEG, or make it smaller" in str(exc)
         return False
-    except ZeroDivisionError:
+    except Taken:
         return True
     raise AssertionError("neither refused nor taken")
 
@@ -743,8 +771,8 @@ def fits(monkeypatch: pytest.MonkeyPatch, data: bytes) -> bool:
 @pytest.mark.parametrize(
     ("fmt", "params", "taken", "refused"),
     [
-        ("JPEG", {}, [MP12, MP24, MP48], [MP16]),
-        ("JPEG", {"progressive": True, "subsampling": 0}, [MP6], [MP12, MP24]),
+        ("JPEG", {}, [MP12, MP16, (5472, 3648), MP24, MP48, (5700, 1), (1, 5700)], []),
+        ("JPEG", {"progressive": True, "subsampling": 0}, [MP6, MP12], [MP24]),
         ("PNG", {}, [MP12], [MP16]),
         ("HEIF", {}, [MP12], [MP16, MP24]),
         ("WEBP", {}, [MP5], [MP8, MP12]),
@@ -792,7 +820,10 @@ async def test_a_photo_that_is_too_large_is_refused_with_advice(
     )
 
 
-@pytest.mark.parametrize(("size", "half"), [(MP24, (2142, 2856)), (MP48, (2400, 3200))])
+@pytest.mark.parametrize(
+    ("size", "half"),
+    [((5472, 3648), (1824, 2736)), (MP24, (2142, 2856)), (MP48, (2400, 3200))],
+)
 def test_a_large_jpeg_is_decoded_at_half_its_size(
     monkeypatch: pytest.MonkeyPatch, size: tuple[int, int], half: tuple[int, int]
 ) -> None:
@@ -995,6 +1026,35 @@ async def test_a_cached_picture_does_not_wait_for_a_render(
         raise AssertionError("waited for the queue")
 
     monkeypatch.setattr(media_api, "run_photo_job", stuck)
+    assert (await commons_client.get(url)).status_code == 200
+
+
+@pytest.mark.parametrize("failure", ["memory", "disk"])
+async def test_a_photo_shows_again_once_a_passing_failure_is_over(
+    commons_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    url = f"/media/commons/media/sites/{SITE}-thumb.webp"
+    variants = media_api._Variants.of(f"commons:{PHOTO}", Path(get_settings().COMMONS_ROOT) / PHOTO)
+
+    def no_memory(*args: Any, **kwargs: Any) -> Any:
+        raise MemoryError
+
+    real = Path.write_bytes
+
+    def disk_full(path: Path, data: bytes) -> int:
+        if data:
+            real(path, data[:10])
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(path, data)
+
+    with monkeypatch.context() as failing:
+        if failure == "memory":
+            failing.setattr(media_api, "process_image", no_memory)
+        else:
+            failing.setattr(Path, "write_bytes", disk_full)
+        with pytest.raises((MemoryError, OSError)):
+            variants.render("thumb")
+    assert list(variants.stem.parent.iterdir()) == []
     assert (await commons_client.get(url)).status_code == 200
 
 

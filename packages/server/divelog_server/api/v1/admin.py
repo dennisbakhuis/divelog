@@ -248,8 +248,8 @@ async def admin_delete_dive(number: int, store: StoreDep, state: StateDep) -> No
     dive = _dive_or_404(store, number)
     files = list(dive.media)
     await store.delete_dive(number, f"Delete dive #{number}")
-    await _delete_unused(store, files)
     await signing.follow_dive(state, number, None)
+    await _delete_unused(store, files)
 
 
 @router.patch("/dives/{number}", response_model=DiveAdminOut)
@@ -479,7 +479,11 @@ async def admin_upload_avatar(
     old = [m for m in person.media if m.kind == "avatar"]
     kept = [m for m in person.media if m.kind != "avatar"]
     changed = person.model_copy(update={"media": [*kept, media], "avatar": media.id})
-    await store.save_person(changed, f"Set avatar for {person.id}")
+    try:
+        await store.save_person(changed, f"Set avatar for {person.id}")
+    except Exception:
+        await _delete_unused(store, [media])
+        raise
     await _delete_unused(store, old)
     return dive_service.attachment_out(media)
 
@@ -502,6 +506,7 @@ async def admin_upload_gear_photo(
         await store.save_gear(f"Set photo for gear item {item_id}")
     except Exception:
         item.media = old
+        await _delete_unused(store, [media])
         raise
     await _delete_unused(store, old)
     return dive_service.attachment_out(media)

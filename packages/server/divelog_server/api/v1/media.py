@@ -124,31 +124,49 @@ class _Variants:
 
     def write(self, path: Path, blob: bytes, stamp: int) -> None:
         temporary = path.with_name(f".{path.name}.tmp")
-        temporary.write_bytes(blob)
-        os.utime(temporary, ns=(stamp, stamp))
-        temporary.replace(path)
+        try:
+            temporary.write_bytes(blob)
+            os.utime(temporary, ns=(stamp, stamp))
+            temporary.replace(path)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
+
+    def _sizes(self, data: bytes, square: bool) -> dict[str, bytes] | None:
+        """The rendered variants by name, or None for a photo that no attempt can render."""
+        try:
+            return process_image(data, square=square).variants
+        except MemoryError:
+            raise
+        except Exception:
+            logger.warning("%s could not be rendered", self.original, exc_info=True)
+            return None
 
     def render(self, variant: str) -> None:
         """Write every variant of the photo, unless ``variant`` or its marker is there already.
 
         The markers are written first: a photo that takes the whole server down is not tried
-        again after the restart.
+        again after the restart. They stay for a photo that is too large or cannot be read, and
+        go when something else failed, such as a full disk, which may be over at the next request.
         """
         if self.fresh(self.file(variant)) or self.fresh(self.marker(variant)):
             return
         stamp = self.original.stat().st_mtime_ns
         data = self.original.read_bytes()
         self.stem.parent.mkdir(parents=True, exist_ok=True)
-        for name in VARIANT_NAMES:
-            self.write(self.marker(name), b"", stamp)
         square = variant == "avatar"
         try:
-            rendered = process_image(data, square=square).variants
-        except Exception:
-            logger.warning("%s could not be rendered", self.original, exc_info=True)
-            return
-        for name, blob in rendered.items():
-            self.write(self.file(name), blob, stamp)
+            for name in VARIANT_NAMES:
+                self.write(self.marker(name), b"", stamp)
+            rendered = self._sizes(data, square)
+            if rendered is None:
+                return
+            for name, blob in rendered.items():
+                self.write(self.file(name), blob, stamp)
+        except (OSError, MemoryError):
+            for name in VARIANT_NAMES:
+                self.marker(name).unlink(missing_ok=True)
+            raise
         for name in VARIANT_NAMES:
             if name in rendered or (name == "avatar" and not square):
                 self.marker(name).unlink(missing_ok=True)
