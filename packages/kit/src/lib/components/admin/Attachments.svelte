@@ -3,7 +3,7 @@
   import { refreshAll } from '$app/navigation';
   import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { fetchLicences } from '#lib/core/admin/lookups.js';
-  import { startsPublic } from '#lib/core/admin/uploads.js';
+  import { startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
   import type {
     Attachment,
     AttachmentPatch,
@@ -61,10 +61,7 @@
     uploading = list.length;
     for (const file of list) {
       try {
-        await adminUpload(base, file, {
-          kind,
-          public: String(kind === 'scan' ? false : makePublic),
-        });
+        await adminUpload(base, file, uploadFields(kind, makePublic));
       } catch (err) {
         toast.show({
           kind: 'error',

@@ -6,6 +6,7 @@
     edgeEndpoints,
     edgeKey,
     edgeLength,
+    extentOf,
     mapBounds,
     maxDepth,
     orderedAreas,
@@ -301,16 +302,16 @@
             .flatMap((a) => a.points),
         ];
     if (!points.length) return null;
-    const xs = points.map((p) => p.x);
-    const ys = points.map((p) => p.y);
+    const found = extentOf(points);
     const span = Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY);
     // Never closer than a fifth of the site (or 25 m), so one object still shows its setting.
     const least = Math.max(25, span * 0.2);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const half = (v: number[]) =>
-      Math.max(least, Math.max(...v) - Math.min(...v)) / 2 + least * 0.3;
-    return { minX: cx - half(xs), minY: cy - half(ys), maxX: cx + half(xs), maxY: cy + half(ys) };
+    const cx = (found.minX + found.maxX) / 2;
+    const cy = (found.minY + found.maxY) / 2;
+    const half = (size: number) => Math.max(least, size) / 2 + least * 0.3;
+    const w = half(found.maxX - found.minX);
+    const h = half(found.maxY - found.minY);
+    return { minX: cx - w, minY: cy - h, maxX: cx + w, maxY: cy + h };
   });
   // The opening view, framing the dive zone; reset returns here.
   const home = $derived(zone ? fitView(box, zone, 8) : IDENTITY);
@@ -346,6 +347,7 @@
   const hk = $derived(k * zoom);
   const visible = $derived(visibleBox(view, box));
   const visibleWidth = $derived(Math.min(visible.maxX - visible.minX, visible.maxY - visible.minY));
+  const MAX_GRID_LINES = 1000;
   const gridStep = $derived(
     visibleWidth > 3000
       ? 500
@@ -366,6 +368,9 @@
   const gridLines = $derived.by(() => {
     const xs: number[] = [];
     const ys: number[] = [];
+    const longer = Math.max(visible.maxX - visible.minX, visible.maxY - visible.minY);
+    // A frame far longer than it is wide would take more lines than a page can hold.
+    if (!(longer / gridStep <= MAX_GRID_LINES)) return { xs, ys };
     for (let x = Math.ceil(visible.minX / gridStep) * gridStep; x <= visible.maxX; x += gridStep)
       xs.push(x);
     for (let y = Math.ceil(visible.minY / gridStep) * gridStep; y <= visible.maxY; y += gridStep)
@@ -1174,7 +1179,9 @@
   }
 
   const scaleBar = $derived(gridStep);
-  const areas = $derived(orderedAreas(map));
+  // A shape without points has no place for its name.
+  const areas = $derived(orderedAreas(map).filter((a) => a.points.length));
+  const lines = $derived(map.lines.filter((l) => l.points.length));
   const deepest = $derived(maxDepth(map) ?? 0);
   const underlay = $derived(showUnderlay && underlayHref && map.underlay ? map.underlay : null);
 
@@ -1483,7 +1490,7 @@
       });
     }
 
-    for (const line of map.lines) {
+    for (const line of lines) {
       const text = lineText(line);
       if (!text) continue;
       const size = line.label ? NAME - 1 : SOUNDING;
@@ -1770,7 +1777,7 @@
       </g>
 
       <g class="lines">
-        {#each map.lines as line (line.id)}
+        {#each lines as line (line.id)}
           {const at = $derived(lineLabelAt(line))}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g

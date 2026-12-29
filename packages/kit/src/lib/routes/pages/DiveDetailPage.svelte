@@ -11,6 +11,7 @@
     splitProvenance,
     ordinal,
     pluralize,
+    cssUrl,
   } from '#lib/core/dive/format.js';
   import type { Attachment, BuddyNote, Dive } from '#lib/core/dive/types.js';
   import SignBox from '#lib/components/dive/SignBox.svelte';
@@ -34,6 +35,7 @@
     routeHighlights,
     routeKeys,
     routeLength,
+    normalizeSiteMap,
   } from '#lib/core/dive/sitemap.js';
   import {
     buddyRawAddsNothing,
@@ -115,19 +117,21 @@
       null
     );
   });
+  /** Broken shapes are left out, as on the site page; the map's id and revision stay. */
+  const diveMap = $derived(dive.map ? { ...dive.map, ...normalizeSiteMap(dive.map) } : null);
   const routeAnnotation = $derived(
-    dive.map_annotation && dive.map ? fitAnnotation(dive.map, dive.map_annotation) : null,
+    dive.map_annotation && diveMap ? fitAnnotation(diveMap, dive.map_annotation) : null,
   );
   const drawnMap = $derived.by(() => {
-    if (dive.map) return dive.map;
+    if (diveMap) return diveMap;
     const site = dive.site;
     if (!site) return null;
     const ref =
       site.maps.find((m) => m.ref === site.default_map && m.drawn) ??
       site.maps.find((m) => m.drawn);
-    return ref?.drawn ?? null;
+    return ref?.drawn ? normalizeSiteMap(ref.drawn) : null;
   });
-  const drawnAnnotation = $derived(dive.map ? routeAnnotation : null);
+  const drawnAnnotation = $derived(diveMap ? routeAnnotation : null);
   const headerBg = $derived.by(() => {
     if (coverPhoto) return { url: photoSrc(coverPhoto, 'w1600', 'w800'), kind: 'photo' };
     if (sitePhoto) return { url: photoSrc(sitePhoto, 'w1600', 'w800'), kind: 'photo' };
@@ -163,15 +167,15 @@
   const hasPills = $derived(!!dive.trip || !!dive.day_index || factPills.length > 0);
 
   const mapLine = $derived.by(() => {
-    if (!dive.map) return '';
+    if (!diveMap) return '';
     if (!routeAnnotation) return 'No route marked';
     const line = routeLine(
-      routeLength(dive.map, routeAnnotation),
-      routeHighlights(dive.map, routeAnnotation),
+      routeLength(diveMap, routeAnnotation),
+      routeHighlights(diveMap, routeAnnotation),
     );
     return line ? line.charAt(0).toUpperCase() + line.slice(1) : '';
   });
-  const noRoute = $derived(!!dive.map && !routeAnnotation);
+  const noRoute = $derived(!!diveMap && !routeAnnotation);
 
   let backTo = $state<string | undefined>();
   const prevHref = $derived(dive.prev_number ? urls.dive(dive.prev_number) : null);
@@ -279,7 +283,7 @@
     {:else if headerBg?.url}
       <div
         class={['head-bg', { map: headerBg.kind === 'map' }]}
-        style:background-image={`url("${headerBg.url}")`}
+        style:background-image={cssUrl(headerBg.url)}
         aria-hidden="true"
       ></div>
     {/if}
@@ -333,7 +337,7 @@
       signer={signing.signer}
       state={ownNote ? 'used' : signing.state}
       note={ownNote}
-      mapHref={dive.map ? '#dive-map' : null}
+      mapHref={diveMap ? '#dive-map' : null}
       onsigned={(note) => (signedHere = { token: signing.token, note })}
     />
   {/if}
@@ -467,17 +471,17 @@
     <p class="provenance">{provenance}</p>
   {/if}
 
-  {#if dive.map}
+  {#if diveMap}
     <section class="block" id="dive-map">
       <div class="map-head">
         <h2>On the map</h2>
         <p class="map-title">
-          {dive.map.title || defaultTitle(dive.map.kind)}
+          {diveMap.title || defaultTitle(diveMap.kind)}
         </p>
       </div>
       {#if mapLine}<p class="map-summary dl-num">{mapLine}</p>{/if}
       <SiteMapView
-        map={dive.map}
+        map={diveMap}
         title={routeAnnotation
           ? `Route of dive ${dive.number}`
           : `Map of ${dive.site?.name ?? 'the site'}`}
@@ -488,8 +492,8 @@
         turn={routeAnnotation?.turn ?? null}
         pins={routeAnnotation?.pins ?? []}
       />
-      <MapLegend map={dive.map} />
-      {#if dive.site && mapFromCommons({ ref: dive.map.id, collection: 'drawn' }, dive.site.origin)}
+      <MapLegend map={diveMap} />
+      {#if dive.site && mapFromCommons({ ref: diveMap.id, collection: 'drawn' }, dive.site.origin)}
         <SiteAttribution
           origin={dive.site.origin}
           attribution={dive.site.attribution}

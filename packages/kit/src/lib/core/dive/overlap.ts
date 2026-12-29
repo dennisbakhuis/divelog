@@ -9,7 +9,14 @@
  * overlapping shapes of the same kind count once, not twice.
  */
 
-import type { AreaKind, Box, MapArea, MapPoint, SiteMap } from './sitemap.js';
+import {
+  extentOf,
+  type AreaKind,
+  type Box,
+  type MapArea,
+  type MapPoint,
+  type SiteMap,
+} from './sitemap.js';
 
 export type OverlapResult = {
   /** Grid resolution the comparison ran at, in metres. */
@@ -50,14 +57,8 @@ function inPolygon(x: number, y: number, points: MapPoint[]): boolean {
 export function boundsOf(groups: MapPoint[][], pad = 0): Box {
   const points = groups.flat();
   if (points.length === 0) return { minX: -pad, minY: -pad, maxX: pad, maxY: pad };
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  return {
-    minX: Math.min(...xs) - pad,
-    minY: Math.min(...ys) - pad,
-    maxX: Math.max(...xs) + pad,
-    maxY: Math.max(...ys) + pad,
-  };
+  const { minX, minY, maxX, maxY } = extentOf(points);
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
 
 /** A cell size that keeps the grid around TARGET_CELLS on its longest side. */

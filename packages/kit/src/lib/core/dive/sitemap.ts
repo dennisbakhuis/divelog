@@ -401,6 +401,13 @@ export function isObjectNode(node: MapNode): boolean {
   return node.type === 'object' || node.type === 'platform' || node.type === 'wreck';
 }
 
+/** No dive site is a thousand kilometres across: a point further out is broken. */
+const MAX_METRES = 1_000_000;
+
+function onMap(p: Record<string, unknown>): boolean {
+  return Math.abs(Number(p.x)) <= MAX_METRES && Math.abs(Number(p.y)) <= MAX_METRES;
+}
+
 /** Fill in defaults so partially stored maps (or hand-written JSON) render. */
 export function normalizeSiteMap(input: unknown): SiteMap {
   const raw = (input ?? {}) as Record<string, unknown>;
@@ -413,7 +420,7 @@ export function normalizeSiteMap(input: unknown): SiteMap {
   const cleanNodes: MapNode[] = [];
   for (const n of nodes) {
     if (!n || typeof n.id !== 'string' || !n.id || ids.has(n.id)) continue;
-    if (!Number.isFinite(Number(n.x)) || !Number.isFinite(Number(n.y))) continue;
+    if (!onMap(n)) continue;
     ids.add(n.id);
     cleanNodes.push({
       id: n.id,
@@ -429,11 +436,14 @@ export function normalizeSiteMap(input: unknown): SiteMap {
     });
   }
   const cleanEdges: MapEdge[] = [];
+  const edgeKeys = new Set<string>();
   for (const e of edges) {
     if (!e || typeof e.from !== 'string' || typeof e.to !== 'string') continue;
     if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to) continue;
     const candidate = { from: e.from, to: e.to };
-    if (cleanEdges.some((x) => sameEdge(x, candidate))) continue;
+    const key = JSON.stringify([e.from, e.to].sort());
+    if (edgeKeys.has(key)) continue;
+    edgeKeys.add(key);
     cleanEdges.push({
       ...candidate,
       distance: numberOrNull(e.distance),
@@ -447,7 +457,7 @@ export function normalizeSiteMap(input: unknown): SiteMap {
   for (const a of areas) {
     if (!a || typeof a.id !== 'string' || !a.id || areaIds.has(a.id)) continue;
     const points = (Array.isArray(a.points) ? (a.points as Record<string, unknown>[]) : [])
-      .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+      .filter((p) => p && onMap(p))
       .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
     if (points.length < 3) continue;
     areaIds.add(a.id);
@@ -464,7 +474,7 @@ export function normalizeSiteMap(input: unknown): SiteMap {
   for (const l of lines) {
     if (!l || typeof l.id !== 'string' || !l.id || lineIds.has(l.id)) continue;
     const points = (Array.isArray(l.points) ? (l.points as Record<string, unknown>[]) : [])
-      .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+      .filter((p) => p && onMap(p))
       .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
     if (points.length < 2) continue;
     lineIds.add(l.id);
@@ -810,6 +820,18 @@ export function mapSummary(map: SiteMap): string {
 
 export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
+/** The smallest box around the points; spreading them into `Math.min` fails for very many. */
+export function extentOf(points: readonly MapPoint[]): Box {
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const { x, y } of points) {
+    if (x < box.minX) box.minX = x;
+    if (y < box.minY) box.minY = y;
+    if (x > box.maxX) box.maxX = x;
+    if (y > box.maxY) box.maxY = y;
+  }
+  return box;
+}
+
 export function mapBounds(map: SiteMap, pad = 12): Box {
   const points: MapPoint[] = [
     ...map.nodes,
@@ -817,14 +839,8 @@ export function mapBounds(map: SiteMap, pad = 12): Box {
     ...map.lines.flatMap((l) => l.points),
   ];
   if (points.length === 0) return { minX: -pad, minY: -pad, maxX: pad, maxY: pad };
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  return {
-    minX: Math.min(...xs) - pad,
-    minY: Math.min(...ys) - pad,
-    maxX: Math.max(...xs) + pad,
-    maxY: Math.max(...ys) + pad,
-  };
+  const { minX, minY, maxX, maxY } = extentOf(points);
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
 
 export function snap(value: number, grid: number): number {

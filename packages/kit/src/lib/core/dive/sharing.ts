@@ -20,7 +20,13 @@ export function shortRef(ref: string | null | undefined): string | null {
 
 /** Whether `value` is an http(s) URL worth linking. */
 export function isUrl(value: string | null | undefined): value is string {
-  return !!value && /^https?:\/\/\S+$/i.test(value);
+  if (!value || !/^https?:\/\/\S+$/i.test(value)) return false;
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The name to credit for a commons source: its last path segment when it is a URL. */

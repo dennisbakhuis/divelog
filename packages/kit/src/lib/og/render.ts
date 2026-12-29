@@ -7,7 +7,7 @@
  * rewrite `new URL('./fonts/…', import.meta.url)`, and Vite's inline-asset
  * query is not portable.
  */
-import { Resvg } from '@resvg/resvg-js';
+import { renderAsync } from '@resvg/resvg-js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,7 +36,7 @@ function fonts(): Promise<string[]> {
 }
 
 export async function renderPng(svg: string): Promise<Uint8Array> {
-  const resvg = new Resvg(svg, {
+  const image = await renderAsync(svg, {
     font: {
       fontFiles: await fonts(),
       loadSystemFonts: false,
@@ -45,7 +45,7 @@ export async function renderPng(svg: string): Promise<Uint8Array> {
       monospaceFamily: FONT_SOUNDING,
     },
   });
-  return new Uint8Array(resvg.render().asPng());
+  return new Uint8Array(image.asPng());
 }
 
 export const OG_CACHE = 'public, max-age=86400';

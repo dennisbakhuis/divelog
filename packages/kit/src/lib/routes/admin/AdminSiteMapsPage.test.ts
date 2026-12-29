@@ -583,3 +583,42 @@ describe('AdminSiteMapsPage with a commons map', () => {
     destroy();
   });
 });
+
+describe('a commons map with an odd id', () => {
+  it('is copied by its own address only', async () => {
+    const calls = fakeFetch({});
+    const site = fakeSite({
+      maps: [
+        drawnRef(
+          fakeMap({
+            id: '..\\repo\\pull?',
+            site_id: 'nld-example',
+            from_commons: true,
+          }),
+        ),
+      ],
+    });
+    const { target, destroy } = mountPage(site);
+    target.querySelector<HTMLButtonElement>('button[aria-label^="Edit"]')!.click();
+    await settle();
+    expect(calls.map((c) => c.url)).toEqual(['/api/v1/admin/maps/..%5Crepo%5Cpull%3F/copy']);
+    destroy();
+  });
+});
+
+describe('deleting a map with an odd id', () => {
+  it('asks for that map only', async () => {
+    const calls = fakeFetch({});
+    vi.mocked(globalThis.confirm).mockReturnValue(true);
+    const site = fakeSite({
+      maps: [drawnRef(fakeMap({ id: '../dives/650', site_id: 'nld-example', title: 'Mine' }))],
+    });
+    const { button, destroy } = mountPage(site);
+    button('Delete Mine')!.click();
+    await settle();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'DELETE /api/v1/admin/maps/..%2Fdives%2F650',
+    ]);
+    destroy();
+  });
+});

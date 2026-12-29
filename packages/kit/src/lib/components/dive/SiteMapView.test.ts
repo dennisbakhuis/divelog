@@ -528,3 +528,28 @@ describe('pins beside stations', () => {
     destroy();
   });
 });
+
+describe('SiteMapView with broken shapes', () => {
+  const draw = (broken: SiteMap) => {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: broken } });
+    flushSync();
+    return { target, app };
+  };
+
+  it('draws past a line and a band without points', () => {
+    const { target, app } = draw({
+      ...map,
+      lines: [{ id: 'l', kind: 'line', label: 'Rope', depth: null, closed: false, points: [] }],
+      areas: [{ id: 'a', kind: 'depth', label: '', depth: 5, points: [] }],
+    });
+    expect(target.querySelector('svg')).not.toBeNull();
+    unmount(app);
+  });
+
+  it('draws no grid where it would take more lines than a page can hold', () => {
+    const { target, app } = draw({ ...map, nodes: [node('a', 0), node('b', 900_000)], edges: [] });
+    expect(target.querySelectorAll('.grid line').length).toBeLessThan(1000);
+    unmount(app);
+  });
+});

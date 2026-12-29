@@ -2,7 +2,7 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, refreshAll } from '$app/navigation';
-  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import type { PersonPrivate } from '#lib/core/dive/types.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
@@ -53,7 +53,7 @@
     error = '';
     fieldErrors = {};
     try {
-      await adminJson(`/admin/people/${data.person.id}`, 'PUT', body());
+      await adminJson(adminApi('people', data.person.id), 'PUT', body());
       toast.show({ kind: 'success', message: `${form.first_name} saved` });
       await refreshAll();
     } catch (err) {
@@ -65,7 +65,7 @@
   async function uploadAvatar(files: FileList | null) {
     if (!files?.length) return;
     try {
-      await adminUpload(`/admin/people/${data.person.id}/avatar`, files[0]);
+      await adminUpload(adminApi('people', data.person.id, 'avatar'), files[0]);
       toast.show({ kind: 'success', message: 'Avatar updated' });
       await refreshAll();
     } catch (err) {
@@ -78,7 +78,7 @@
     if (!(await confirmDialog({ title: `Delete ${data.person.name}?`, danger: true }))) return;
     deleteError = '';
     try {
-      await adminJson(`/admin/people/${data.person.id}`, 'DELETE');
+      await adminJson(adminApi('people', data.person.id), 'DELETE');
       await goto(urls.admin.people());
     } catch (err) {
       deleteError = err instanceof AdminApiError ? err.message : 'Could not delete';

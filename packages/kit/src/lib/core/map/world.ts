@@ -46,13 +46,24 @@ export type Inset = {
 type Countries = typeof countries;
 export type BBox = [number, number, number, number];
 
+const countryBounds = new WeakMap<object, [[number, number], [number, number]]>();
+
+function boundsOfCountry(country: Countries['features'][number]) {
+  let bounds = countryBounds.get(country);
+  if (!bounds) {
+    bounds = geoBounds(country);
+    countryBounds.set(country, bounds);
+  }
+  return bounds;
+}
+
 /** Only the countries whose bounds touch the box; the rest would be clipped to nothing anyway. */
 function countriesNear(bbox: BBox, source: Countries = countries) {
   const [w, s, e, n] = bbox;
   return {
     type: 'FeatureCollection' as const,
     features: source.features.filter((feature) => {
-      const [[fw, fs], [fe, fn]] = geoBounds(feature);
+      const [[fw, fs], [fe, fn]] = boundsOfCountry(feature);
       return fe >= w && fw <= e && fn >= s && fs <= n;
     }),
   };
@@ -154,6 +165,9 @@ async function detailedCountries(): Promise<Countries> {
   return detailed;
 }
 
+const panels = new Map<string, Inset>();
+const MAX_PANELS = 64;
+
 /** A region-sized Mercator panel fitted around ``points``, with the detailed coastline. */
 export async function makeRegionMap(
   id: string,
@@ -162,10 +176,17 @@ export async function makeRegionMap(
 ): Promise<Inset | null> {
   const bbox = fitBBox(points, REGION_MAP_WIDTH / REGION_MAP_HEIGHT);
   if (!bbox) return null;
-  return fitPanel(
-    { id, label, bbox },
-    REGION_MAP_WIDTH,
-    REGION_MAP_HEIGHT,
-    await detailedCountries(),
-  );
+  const key = bbox.join();
+  let panel = panels.get(key);
+  if (!panel) {
+    panel = fitPanel(
+      { id, label, bbox },
+      REGION_MAP_WIDTH,
+      REGION_MAP_HEIGHT,
+      await detailedCountries(),
+    );
+    if (panels.size >= MAX_PANELS) panels.delete(panels.keys().next().value!);
+    panels.set(key, panel);
+  }
+  return { ...panel, id, label };
 }

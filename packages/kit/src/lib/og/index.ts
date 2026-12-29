@@ -5,7 +5,8 @@ import type { OgKind } from '#lib/core/dive/config.js';
 import { ApiError } from '../server/api.js';
 import type { Divelog } from '../server/divelog.js';
 import { diveCardSvg, siteCardSvg } from './card.js';
-import { OG_CACHE, renderPng } from './render.js';
+import { pngFor } from './cache.js';
+import { OG_CACHE } from './render.js';
 
 async function fetchOrError<T>(divelog: Divelog, fetchFn: typeof fetch, path: string): Promise<T> {
   try {
@@ -53,7 +54,8 @@ export async function diveOg(
   event: Pick<RequestEvent, 'fetch'>,
 ): Promise<Response> {
   if (!isKind(kind) || !ID_PATTERN[kind].test(id)) error(404, 'Not found');
-  const png = await renderPng(await cardSvg(divelog, kind, id, event.fetch));
+  const png = await pngFor(await cardSvg(divelog, kind, id, event.fetch));
+  if (!png) return new Response(null, { status: 503, headers: { 'retry-after': '5' } });
   return new Response(png as BodyInit, {
     headers: { 'content-type': 'image/png', 'cache-control': OG_CACHE },
   });

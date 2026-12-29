@@ -1,5 +1,6 @@
 <script lang="ts">
   import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { apiPath } from '#lib/core/dive/config.js';
   import { signedOn } from '#lib/core/dive/buddy-notes.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { SIGNATURE_LIMITS } from '#lib/core/dive/signature.js';
@@ -78,7 +79,7 @@
     };
     try {
       const out = await adminJson<{ note: BuddyNote }>(
-        `/dive/sign/${encodeURIComponent(token)}`,
+        apiPath('dive', 'sign', token),
         'POST',
         body,
       );

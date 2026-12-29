@@ -666,7 +666,7 @@
               {row.updated.length}<span class="count-label">&nbsp;updated</span>
             </td>
             <td class="download">
-              <a href={row.url}>
+              <a href={row.url} download={row.original_name}>
                 download<span class="dl-visually-hidden"> {row.original_name}</span>
               </a>
             </td>

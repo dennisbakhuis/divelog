@@ -190,3 +190,10 @@ describe('commons search', () => {
     expect(known.map((h) => h.id)).toEqual(['fra-emergence-du-ressel', 'fra-goul']);
   });
 });
+
+describe('a source that only looks like an address', () => {
+  it('is named as written', () => {
+    expect(sourceName('https://[')).toBe('https://[');
+    expect(isUrl('https://[')).toBe(false);
+  });
+});
