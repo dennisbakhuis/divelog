@@ -69,6 +69,14 @@ export function straightInstead(state: OverlayState): void {
   state.commit(drawTo(state.shownMap!, followed.before, followed.spot, { free: true }));
 }
 
+/** The route ends at the point that was tapped, without the way back to it. */
+export function endThere(state: OverlayState): void {
+  const { wentBack } = state.flags;
+  if (!wentBack) return;
+  state.commit(shorten(state.shownMap!, wentBack.before, wentBack.place));
+  state.set({ resume: null });
+}
+
 /** The way from the entrance to a first tap, when there is one along the line. */
 function fromEntrance(state: OverlayState, spot: OverlayPoint): DiveMapAnnotation | null {
   const map = state.shownMap!;
@@ -108,7 +116,14 @@ function place(state: OverlayState, spot: OverlayPoint): void {
     return;
   }
   state.commit(drawTo(map, before, spot, { part: resume?.part, end: on.end, free: loose }));
-  state.set({ begun: null, ...(free && spot.node ? { free: false } : {}) });
+  const passed = spot.node ? on.part.points.findLastIndex((p) => p.node === spot.node) : -1;
+  const back = !loose && on.end === 'end' && passed >= 0 && passed < on.part.points.length - 1;
+  const leg = Math.max(0, passed - 1);
+  state.set({
+    begun: null,
+    wentBack: back ? { before, place: { part: on.part.id, leg, at: passed ? 1 : 0 } } : null,
+    ...(free && spot.node ? { free: false } : {}),
+  });
 }
 
 /** A tap on the start of the last part closes it into a round. */
@@ -164,7 +179,7 @@ function deepest(state: OverlayState): number | null {
 }
 
 function hint(state: OverlayState): HintState {
-  const { free, followed, missed, wentOn, begun, lifted } = state.flags;
+  const { free, followed, missed, wentOn, wentBack, begun, lifted } = state.flags;
   const last = state.parts.at(-1);
   if (wentOn) return { at: 'going-on' };
   if (free) return { at: 'route-free' };
@@ -174,6 +189,7 @@ function hint(state: OverlayState): HintState {
     return { at: 'route-none', cave: state.cave };
   }
   if (lifted) return { at: 'route-lifted' };
+  if (wentBack) return { at: 'route-back' };
   if (followed) return { at: 'route-followed', what: followed.what };
   const metres = totalMetres(state);
   if (last.closed) return { at: 'route-closed', metres };

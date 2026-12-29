@@ -57,6 +57,8 @@ export type Flags = {
   missed: boolean;
   /** The last leg followed a drawn line; the way back to a straight one. */
   followed: { before: DiveMapAnnotation; spot: OverlayPoint; what: string } | null;
+  /** The last tap swam back to a point of the route, which may be meant as its end. */
+  wentBack: { before: DiveMapAnnotation; place: { part: string; leg: number; at: number } } | null;
   /** Going on from this end of a part. */
   resume: { part: string; end: End } | null;
   wentOn: boolean;
@@ -71,6 +73,7 @@ const NO_FLAGS: Flags = {
   begun: null,
   missed: false,
   followed: null,
+  wentBack: null,
   resume: null,
   wentOn: false,
   said: null,
@@ -180,7 +183,7 @@ export class OverlayState {
     if (same(overlay, draw.overlay) && !rest.map) return;
     this.steps = record(this.steps, this.#step, tag);
     this.draw = { ...draw, ...rest, overlay };
-    this.set({ missed: false, followed: null, wentOn: false, said: null });
+    this.set({ missed: false, followed: null, wentBack: null, wentOn: false, said: null });
   }
 
   preview(overlay: DiveMapAnnotation | null): void {

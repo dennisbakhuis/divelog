@@ -739,7 +739,8 @@ describe('AdminSiteMapsPage after a save, with dives on the map', () => {
     await settle();
   }
 
-  const said = (target: Element) => target.querySelector('.said')?.textContent ?? '';
+  const said = (target: Element) =>
+    [...target.querySelectorAll('.message')].map((m) => m.textContent).join(' ');
 
   it('says how many dives follow, and offers to show the one that needs a look', async () => {
     fakeFetch({
@@ -750,6 +751,10 @@ describe('AdminSiteMapsPage after a save, with dives on the map', () => {
     await editAndSave(view, 'Changed');
     expect(said(view.target)).toContain('Saved. 2 dives follow, 1 needs a look.');
     expect(view.button('Show it')).toBeDefined();
+    expect(
+      view.button('Show it')!.closest('dialog.map-frame'),
+      'the drawing stays open',
+    ).not.toBeNull();
     view.destroy();
   });
 
@@ -849,8 +854,6 @@ describe('AdminSiteMapsPage after a save, with dives on the map', () => {
     await editAndSave(view, 'Changed');
     expect(said(view.target)).toContain('1 dive needs a look');
     expect(view.button('Save map')!.disabled).toBe(true);
-    view.button('Draw on the map')!.click();
-    await settle();
     titleField(view.target).value = 'Again';
     titleField(view.target).dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();

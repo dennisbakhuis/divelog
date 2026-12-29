@@ -335,7 +335,7 @@ describe('OverlayEditor on a site map', () => {
     ed.at(5, 5, { on: 'pin', id: ed.current()!.pins[0].id });
     expect(ed.hint()).toBe('1. Note. Drag it.');
     ed.at(90, 90);
-    expect(ed.hint()).toBe('Click the route or a mark to change it. Drag its end to go less far.');
+    expect(ed.hint()).toBe('Click the route or a mark to change it. Click a point to end there.');
     expect(ed.current()?.pins).toHaveLength(1);
     ed.destroy();
   });

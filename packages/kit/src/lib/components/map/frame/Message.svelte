@@ -66,8 +66,9 @@
     right: 8px;
     left: 8px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
     padding: 4px 4px 4px 12px;
     border: 1px solid var(--dl-color-accent2);
     border-radius: var(--dl-radius);
@@ -82,11 +83,15 @@
   .alert {
     border: 2px solid var(--dl-color-error);
   }
+  /* On a phone the text has its own row beside the cross, and the buttons come under it. */
   p {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
     margin: 0;
     padding: 6px 0;
+  }
+  :global(.map-frame:not(.wide)) .message .dl-chip {
+    order: 2;
   }
   a {
     text-decoration: none;
@@ -102,6 +107,7 @@
     left: 50%;
     right: auto;
     width: max-content;
+    flex-wrap: nowrap;
     max-width: calc(100% - 140px);
     transform: translateX(-50%);
   }

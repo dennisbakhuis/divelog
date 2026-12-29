@@ -4,7 +4,14 @@ import { CAVE, LAKE, drag, drawn, node, stroke, tap, tapNode } from './__fixture
 import { hintFor } from './hints.js';
 import { OverlayState } from './state.svelte.js';
 import { mark } from './tools/mark.js';
-import { clearRoute, route, startHere, straightInstead, turnedHere } from './tools/route.js';
+import {
+  clearRoute,
+  endThere,
+  route,
+  startHere,
+  straightInstead,
+  turnedHere,
+} from './tools/route.js';
 import { extrasFor, removeChosen, select, setStretchKind, turnHereChosen } from './tools/select.js';
 
 let desk: OverlayState;
@@ -53,6 +60,22 @@ describe('Route on a cave map', () => {
     expect(path()).toEqual(['a', 'b', 'c', 'b', 'e']);
     expect(route.command({ type: 'delete' }, desk)).toBe(true);
     expect(path()).toEqual(['a', 'b', 'c', 'b']);
+  });
+
+  it('swims back to a point it passed, and offers to end there instead', () => {
+    route.act(tapNode(CAVE, 'e'), desk);
+    const there = path();
+    route.act(tapNode(CAVE, 'b'), desk);
+    expect(path()).toEqual([...there, 'b']);
+    expect(words()).toBe('You swam back to there. Tap on, or did the dive end there?');
+    endThere(desk);
+    expect(path()).toEqual(['a', 'b']);
+    expect(desk.flags.wentBack).toBeNull();
+    desk.undo();
+    expect(path()).toEqual([...there, 'b']);
+    route.act(tapNode(CAVE, 'a'), desk);
+    endThere(desk);
+    expect(path()).toEqual(['a']);
   });
 
   it('takes no tap beside the line, and loose points on a free line until a station', () => {

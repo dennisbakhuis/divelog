@@ -510,10 +510,9 @@
 
   // ── After a save: around the editor as it is mounted now ──
 
-  /** A message with a choice needs the page: the drawing steps back where it covers it. */
+  /** Said in the editor when it is open, so a save never ends the drawing; else on the page. */
   function tell(message: FrameMessage) {
     said = message;
-    if (message.actions?.length) expanded = false;
   }
 
   /** The page may be scrolled down to the drawing when the message comes. */
