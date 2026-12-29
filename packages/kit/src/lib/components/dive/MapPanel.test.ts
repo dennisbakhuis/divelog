@@ -289,3 +289,20 @@ describe('MapPanel dive overlays', () => {
     unmount(own);
   });
 });
+
+it('opens the map that a link asks for, though another is shown first', () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  const second = { ...maps[0], ref: 'drawn:m2', title: 'Shore', drawn: { ...drawn, id: 'm2' } };
+  const target = document.createElement('div');
+  document.body.append(target);
+  location.hash = '#map-m2';
+  const app = mount(MapPanel, { target, props: { maps: [maps[0], second], siteName: 'S' } });
+  flushSync();
+  expect(target.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toContain(
+    'Shore',
+  );
+  expect(scrolled).toHaveBeenCalled();
+  location.hash = '';
+  unmount(app);
+});

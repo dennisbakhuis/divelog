@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import MapLegend from './MapLegend.svelte';
   import MapList from './MapList.svelte';
   import MapSheet from './MapSheet.svelte';
@@ -39,6 +40,15 @@
   } = $props();
 
   let current = $state(0);
+  let panel = $state<HTMLElement>();
+
+  // The map editor links to the map that was drawn, which need not be the first.
+  onMount(() => {
+    const linked = maps.findIndex((m) => m.drawn && location.hash === `#map-${m.drawn.id}`);
+    if (linked < 0) return;
+    current = linked;
+    panel?.scrollIntoView({ block: 'start' });
+  });
   const active = $derived(maps[Math.min(current, maps.length - 1)]);
   const drawn = $derived(
     active?.drawn ? { ...active.drawn, ...normalizeSiteMap(active.drawn) } : null,
@@ -106,7 +116,7 @@
 </script>
 
 {#if maps.length}
-  <section class="panel dl-card">
+  <section class="panel dl-card" bind:this={panel}>
     <Tabs
       tabs={maps.map((m) => ({ id: m.ref, label: m.title, class: m.public ? '' : 'private' }))}
       bind:active={
@@ -234,6 +244,7 @@
     min-height: var(--dl-tap-min, 44px);
   }
   .panel {
+    scroll-margin-top: calc(var(--dl-header-h, 0px) + 16px);
     padding: 12px;
     background: var(--dl-color-bg-elevated);
     display: flex;

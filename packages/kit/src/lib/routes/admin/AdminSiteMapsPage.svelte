@@ -805,7 +805,7 @@
           fresh={isNew}
           bind:expanded
           history={shownMap ? earlier : undefined}
-          viewHref={isNew ? undefined : urls.site(siteId)}
+          viewHref={isNew ? undefined : `${urls.site(siteId)}#map-${openId}`}
           status={saving
             ? 'Saving…'
             : isNew

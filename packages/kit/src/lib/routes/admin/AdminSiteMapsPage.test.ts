@@ -305,6 +305,8 @@ describe('AdminSiteMapsPage list', () => {
     const { target, button, destroy } = mountPage(site());
     button('Edit Shore')!.click();
     await settle();
+    const seen = [...target.querySelectorAll('dialog a')].find((l) => l.textContent === 'View');
+    expect(seen?.getAttribute('href'), 'the site with this map open').toMatch(/#map-m1$/);
     expect(button('Save map')!.disabled).toBe(true);
     const title = target.querySelector<HTMLInputElement>('.editor [data-field="title"] input')!;
     title.value = 'Shore and pier';
