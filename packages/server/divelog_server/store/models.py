@@ -328,7 +328,7 @@ class SiteCore(Record):
     verified: str | None = None
     geo_source: str | None = None
     revision: int = Field(default=1, ge=1)
-    changelog: list[ChangeEntry] = Field(default_factory=list)
+    changelog: list[ChangeEntry] = Field(default_factory=list, fail_fast=True)
 
     @model_validator(mode="after")
     def _changelog_fits(self) -> Self:
@@ -499,10 +499,10 @@ class SiteMapRecord(SiteMap):
     site_id: RecordId = Field(min_length=1)
     sort: int = 0
     revision: int = Field(default=1, ge=1)
-    changelog: list[ChangeEntry] = Field(default_factory=list)
+    changelog: list[ChangeEntry] = Field(default_factory=list, fail_fast=True)
     copied_from: str | None = None
     updated_at: datetime | None = None
-    retired_nodes: list[str] = Field(default_factory=list)
+    retired_nodes: list[str] = Field(default_factory=list, fail_fast=True)
     renamed_nodes: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")

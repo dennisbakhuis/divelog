@@ -12,17 +12,32 @@ import yaml
 
 _FRONTMATTER = re.compile(r"^---\n(.*?)\n---\n?(.*)$", re.S)
 MAX_DEPTH = 40
+TOO_DEEP = f"nested deeper than {MAX_DEPTH} levels"
+MAX_VALUES = 1_000_000
 MAX_INTEGER = 2**63
 
 
 class _PlainLoader(yaml.SafeLoader):
-    """Reads YAML without aliases, so a file is never larger in memory than on disk."""
+    """Reads YAML without aliases, up to ``max_values`` values."""
+
+    def __init__(self, text: str, max_values: int) -> None:
+        super().__init__(text)
+        self.left = max_values
+        self.depth = 0
 
     def compose_node(self, parent: Any, index: Any) -> Any:
+        self.left -= 1
+        if self.left < 0:
+            raise ValueError("too many values")
+        if self.depth > MAX_DEPTH:
+            raise ValueError(TOO_DEEP)
         if self.check_event(yaml.AliasEvent):
             mark = self.peek_event().start_mark  # type: ignore[no-untyped-call]
             raise yaml.composer.ComposerError(None, None, "aliases are not supported", mark)
-        return super().compose_node(parent, index)
+        self.depth += 1
+        node = super().compose_node(parent, index)
+        self.depth -= 1
+        return node
 
 
 class _PlainDumper(yaml.SafeDumper):
@@ -32,31 +47,42 @@ class _PlainDumper(yaml.SafeDumper):
         return True
 
 
-def parse_yaml(text: str) -> Any:
+def parse_yaml(text: str, max_values: int = MAX_VALUES) -> Any:
     """The value of a YAML document without aliases.
 
     Raises
     ------
     yaml.YAMLError
         The text is not YAML, or uses an alias.
+    ValueError
+        It has more than ``max_values`` keys and values, or is nested too deep.
     """
-    return yaml.load(text, Loader=_PlainLoader)
+    loader = _PlainLoader(text, max_values)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
 
 
-def check_plain(value: Any) -> None:
-    """Refuse a parsed record that the API could not send on as JSON.
+def check_plain(value: Any, max_values: int = MAX_VALUES) -> int:
+    """Refuse a parsed record that the API could not send on as JSON; the number of its values.
 
     Raises
     ------
     ValueError
-        A number that is infinite, not a number or beyond 64 bits, broken Unicode, a type JSON
-        does not have, or nesting deeper than ``MAX_DEPTH``.
+        More than ``max_values`` keys and values, a number that is infinite, not a number or
+        beyond 64 bits, broken Unicode, a type JSON does not have, or nesting deeper than
+        ``MAX_DEPTH``.
     """
     pending: list[tuple[Any, int]] = [(value, 0)]
+    count = 0
     while pending:
         item, depth = pending.pop()
+        count += 1
+        if count > max_values:
+            raise ValueError("too many values")
         if depth > MAX_DEPTH:
-            raise ValueError(f"nested deeper than {MAX_DEPTH} levels")
+            raise ValueError(TOO_DEEP)
         if isinstance(item, dict):
             pending.extend((part, depth + 1) for pair in item.items() for part in pair)
         elif isinstance(item, list):
@@ -71,6 +97,7 @@ def check_plain(value: Any) -> None:
                 raise ValueError(f"{item} is not a finite number")
         elif item is not None and not isinstance(item, date):
             raise ValueError(f"a value of type {type(item).__name__} is not supported")
+    return count
 
 
 def regular_file(root: Path, relative: str) -> Path | None:
@@ -92,13 +119,13 @@ def regular_file(root: Path, relative: str) -> Path | None:
         return None
 
 
-def read_markdown(path: Path) -> tuple[dict[str, Any], str]:
+def read_markdown(path: Path, max_values: int = MAX_VALUES) -> tuple[dict[str, Any], str]:
     """Return (frontmatter, body) for a Markdown file; a file without frontmatter is all body."""
     text = path.read_text(encoding="utf-8")
     match = _FRONTMATTER.match(text)
     if match is None:
         return {}, text
-    meta = parse_yaml(match.group(1)) or {}
+    meta = parse_yaml(match.group(1), max_values) or {}
     if not isinstance(meta, dict):
         raise ValueError(f"{path}: frontmatter is not a mapping")
     return meta, match.group(2).lstrip("\n")

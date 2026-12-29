@@ -10,8 +10,8 @@ from typing import Protocol
 
 from divelog_server.store.files import parse_yaml, regular_file
 from divelog_server.store.git import GitRepo
-from divelog_server.store.loader import Loader, git_head
-from divelog_server.store.manifest import MANIFEST_FILE, MEDIA_MANIFEST, MediaManifest
+from divelog_server.store.loader import Budget, Loader, git_head
+from divelog_server.store.manifest import MANIFEST_FILE
 from divelog_server.store.models import (
     MediaRef,
     RegionRecord,
@@ -27,8 +27,7 @@ PUBLIC_FILE_TYPES = {
 }
 """What may be served from a repository: the directories and the file types in each."""
 PUBLIC_REPO_DIRS = tuple(PUBLIC_FILE_TYPES)
-COMMONS_MAX_BYTES = 500_000
-"""The largest record read from a commons; its biggest map is a tenth of this."""
+MANIFEST_MAX_BYTES = 50_000
 MAX_NAME = 100
 REPO_PREFIX = "repo:"
 COMMONS_PREFIX = "commons:"
@@ -137,7 +136,6 @@ class LogSiteSource(_RepoSites):
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.overlays: dict[str, SiteOverlayRecord] = {}
-        self.photos: dict[str, bool] | None = {}
 
     def load(self) -> list[str]:
         """Read sites, overlays, regions and maps; returns the load errors."""
@@ -154,20 +152,7 @@ class LogSiteSource(_RepoSites):
             if record is not None:
                 self.sites[record.site_id] = record
         self._load_common(loader)
-        self.photos = self._load_photos(loader)
         return loader.errors
-
-    def _load_photos(self, loader: Loader) -> dict[str, bool] | None:
-        """Path → whether ``media/manifest.json`` marks it public; None when it is unreadable."""
-        path = self.root / MEDIA_MANIFEST
-        if not path.exists():
-            return {}
-        try:
-            entries = MediaManifest(loader.read_json(path)).entries
-        except Exception as exc:
-            loader.error(path, str(exc))
-            return None
-        return {photo: entry.get("public") is True for photo, entry in entries.items()}
 
 
 class CommonsSource(_RepoSites):
@@ -201,7 +186,7 @@ class CommonsSource(_RepoSites):
 
     def _manifest_name(self) -> str | None:
         manifest = regular_file(self.root, MANIFEST_FILE)
-        if manifest is None or manifest.stat().st_size > COMMONS_MAX_BYTES:
+        if manifest is None or manifest.stat().st_size > MANIFEST_MAX_BYTES:
             return None
         try:
             meta = parse_yaml(manifest.read_text(encoding="utf-8"))
@@ -246,9 +231,19 @@ class CommonsSource(_RepoSites):
         return kept
 
 
-def commons_loader(root: Path, label: str = "") -> Loader:
-    """The loader for a commons: small files only, each named after its record."""
-    return Loader(root, label=label, max_bytes=COMMONS_MAX_BYTES, names_match=True)
+def commons_loader(root: Path, label: str = "", names_match: bool = True) -> Loader:
+    """The loader for a commons, which others can fill.
+
+    The limits are far above a few hundred sites and maps, and low enough that a server with
+    256 MB can hold a commons that reaches all of them.
+    """
+    return Loader(
+        root,
+        label=label,
+        markdown_budget=Budget(50_000, 2_000, 2_000_000, 100_000),
+        json_budget=Budget(500_000, 30_000, 10_000_000, 600_000),
+        names_match=names_match,
+    )
 
 
 def commons_media(media: MediaRef) -> MediaRef:

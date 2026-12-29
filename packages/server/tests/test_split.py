@@ -21,7 +21,7 @@ from divelog_server.store.split import (
 )
 from divelog_server.store.store import Store
 from divelog_server.store.validate import Problem, validate_commons, validate_log
-from tests.logbuilder import CABOUY_BODY, LONG_BODY, RESSEL_BODY, build_log, drawn_map
+from tests.logbuilder import CABOUY_BODY, LONG_BODY, RESSEL_BODY, build_log, drawn_map, photo
 
 TODAY = date(2026, 10, 10)
 
@@ -148,11 +148,18 @@ def test_long_body_without_sources_stays_personal(result: SplitResult, log: Path
     assert body(log / "sites" / "fra-longbody.md").strip() == LONG_BODY.strip()
 
 
-def test_empty_overlay_is_removed_and_hidden_site_exported(
-    result: SplitResult, log: Path, to: Path
-) -> None:
-    assert not (log / "sites" / "nld-clipper-anna.md").exists()
+def test_empty_overlay_is_removed(log: Path, to: Path) -> None:
+    path = log / "sites" / "fra-plain.md"
+    write_markdown(path, {"site_id": "fra-plain", "name": "Plain", "summary": "A lake."}, "")
+    assert run_split(options(log, to)).problems == []
+    assert not path.exists()
+    assert (to / "sites" / "fra-plain.md").exists()
+
+
+def test_hidden_site_is_exported(result: SplitResult, log: Path, to: Path) -> None:
     assert meta(to / "sites" / "nld-clipper-anna.md")["location_visibility"] == "region_only"
+    notes = meta(log / "sites" / "nld-clipper-anna.md")["notes"]
+    assert notes == "Source of the position: Owner GPS"
 
 
 def test_unknown_keys_stay_in_the_overlay(result: SplitResult, log: Path) -> None:
@@ -223,7 +230,7 @@ def test_regions_and_seed_maps_move(result: SplitResult, log: Path, to: Path) ->
 
 
 def test_cc_photo_moves_to_the_commons(result: SplitResult, log: Path, to: Path) -> None:
-    assert (to / "media" / "sites" / "nld-zeelandbrug.jpg").read_bytes() == b"cc photo"
+    assert (to / "media" / "sites" / "nld-zeelandbrug.jpg").read_bytes() == photo("cc")
     assert not (log / "media" / "sites" / "nld-zeelandbrug.jpg").exists()
     entry = read_json(to / "media" / "manifest.json")["media/sites/nld-zeelandbrug.jpg"]
     assert entry["licence"] == "CC-BY-2.0"
@@ -253,7 +260,7 @@ def test_media_store_key_with_a_log_copy_moves_to_the_commons(log: Path, to: Pat
         {"id": "zb-orphan", "key": "sites/nld-zeelandbrug-orphan.jpg", "public": True},
     ]
     write_markdown(site_path, site_meta, site_body)
-    (log / "media" / "sites" / "nld-zeelandbrug-store.jpg").write_bytes(b"store photo")
+    (log / "media" / "sites" / "nld-zeelandbrug-store.jpg").write_bytes(photo("store"))
     manifest = read_json(log / "media" / "manifest.json")
     manifest["sites"]["nld-zeelandbrug-store"] = {
         "file": "nld-zeelandbrug-store.jpg",
@@ -266,7 +273,7 @@ def test_media_store_key_with_a_log_copy_moves_to_the_commons(log: Path, to: Pat
     done = run_split(options(log, to))
 
     assert done.problems == []
-    assert (to / "media" / "sites" / "nld-zeelandbrug-store.jpg").read_bytes() == b"store photo"
+    assert (to / "media" / "sites" / "nld-zeelandbrug-store.jpg").read_bytes() == photo("store")
     assert not (log / "media" / "sites" / "nld-zeelandbrug-store.jpg").exists()
     entry = read_json(to / "media" / "manifest.json")["media/sites/nld-zeelandbrug-store.jpg"]
     assert entry["licence"] == "CC-BY-SA-2.5"

@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from divelog_server.services.storage import REPO_PREFIX, media_base
+from divelog_server.services.storage import media_base
 from divelog_server.store.files import remove, write_json, write_markdown
 from divelog_server.store.git import GitRepo
 from divelog_server.store.loader import Loader
@@ -83,6 +83,15 @@ class CommonsEditError(ValueError):
 
 class NothingToPinError(LookupError):
     """A pin on a site that has no commons record, or no overlay or fork of one; 404."""
+
+
+class MapInUseError(ValueError):
+    """A drawn map that goes while dives have a route on it; ``dives`` are their numbers; 409."""
+
+    def __init__(self, dives: list[int]) -> None:
+        which = f"Dive {dives[0]}" if len(dives) == 1 else f"Dives {', '.join(map(str, dives))}"
+        super().__init__(f"{which} still {'has' if len(dives) == 1 else 'have'} a route on the map")
+        self.dives = dives
 
 
 class SiteIdTakenError(ValueError):
@@ -159,32 +168,9 @@ class Store(LogRepo):
         """The log file of a drawn map."""
         return self.log_sites.map_path(map_id)
 
-    def public_file(self, relative: str, owner: bool = False) -> Path | None:
-        """A publishable file of the log repository, or None.
-
-        A photo is for visitors only when the media manifest or a record that names it marks it
-        public and neither marks it private; the ``owner`` sees every one.
-        """
-        if not owner and relative.startswith("media/") and not self._photo_is_public(relative):
-            return None
+    def public_file(self, relative: str) -> Path | None:
+        """A file under one of the publishable directories of the log repository, or None."""
         return self.log_sites.public_file(relative)
-
-    def _photo_is_public(self, relative: str) -> bool:
-        photos = self.log_sites.photos
-        if photos is None:
-            return False
-        key = REPO_PREFIX + relative
-        records = (self.dives, self.sites, self.people, self.gear_items)
-        marks = [
-            media.public
-            for collection in records
-            for record in collection.values()
-            for media in record.media
-            if media.key == key
-        ]
-        if relative in photos:
-            marks.append(photos[relative])
-        return bool(marks) and all(marks)
 
     def commons_file(self, relative: str) -> Path | None:
         """A file under one of the publishable directories of the commons, or None."""
@@ -269,7 +255,11 @@ class Store(LogRepo):
         for region_id in self.log_sites.regions:
             if region_id in base_regions:
                 status.append(f"region {region_id} shadows the commons record")
-        base_maps = commons.maps if commons else {}
+        base_maps = {
+            map_id: drawn
+            for map_id, drawn in (commons.maps if commons else {}).items()
+            if self._takes_commons_maps(drawn.site_id)
+        }
         map_origin: dict[str, MapOrigin] = dict.fromkeys(base_maps, "commons")
         for map_id in self.log_sites.maps:
             if map_id in base_maps:
@@ -287,6 +277,11 @@ class Store(LogRepo):
         self.seed_maps = self.log_sites.seed_maps | (commons.seed_maps if commons else set())
         self.status = status
         self.errors = [*self._load_errors, *errors]
+
+    def _takes_commons_maps(self, site_id: str) -> bool:
+        """Not a personal site that merely has the id of a commons site: that one has its own."""
+        own = self.log_sites.sites.get(site_id)
+        return own is None or bool(own.forked_from)
 
     def commons_index(self) -> SiteIndex:
         """The search index over the commons records, built on first use after each load."""
@@ -568,10 +563,17 @@ class Store(LogRepo):
 
         A ``commons`` site loses its overlay only; a ``fork`` falls back to the commons record.
         Both keep their personal maps, as the site stays.
+
+        Raises
+        ------
+        MapInUseError
+            A dive, at whichever site, has a route on one of the maps.
         """
         async with self.lock:
             if self.site_origin.get(site_id) == "log":
-                for map_id in [i for i, m in self.log_sites.maps.items() if m.site_id == site_id]:
+                drawn = [i for i, m in self.log_sites.maps.items() if m.site_id == site_id]
+                self._check_maps_unused(drawn)
+                for map_id in drawn:
                     remove(self.map_path(map_id))
                     del self.log_sites.maps[map_id]
             remove(self.site_path(site_id))
@@ -612,6 +614,16 @@ class Store(LogRepo):
         if self.map_origin.get(map_id) == "commons":
             raise CommonsEditError(COMMONS_MAP)
 
+    def _check_maps_unused(self, map_ids: Iterable[str]) -> None:
+        going = set(map_ids)
+        dives = [
+            number
+            for number in self.sorted_numbers
+            if (self.dives[number].map_annotation or {}).get("map_id") in going
+        ]
+        if dives:
+            raise MapInUseError(dives)
+
     async def save_map(self, record: SiteMapRecord, message: str) -> None:
         """Write a drawn map to the log.
 
@@ -647,9 +659,12 @@ class Store(LogRepo):
         ------
         CommonsEditError
             The id belongs to a commons map.
+        MapInUseError
+            A dive has a route on it.
         """
         async with self.lock:
             self._check_map_writable(map_id)
+            self._check_maps_unused([map_id])
             remove(self.map_path(map_id))
             self.log_sites.maps.pop(map_id, None)
             self._refresh()

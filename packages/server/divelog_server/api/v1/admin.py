@@ -101,7 +101,7 @@ from divelog_server.store.overlay import (
 from divelog_server.store.slug import SITE_ID, UNKNOWN_COUNTRY, site_id_for
 from divelog_server.store.sources import PERSONAL_MAP_ID
 from divelog_server.store.state import AuthState
-from divelog_server.store.store import NothingToPinError, SiteIdTakenError, Store
+from divelog_server.store.store import MapInUseError, NothingToPinError, SiteIdTakenError, Store
 from divelog_server.store.trips import Trip
 from divelog_server.tools.sitemap_osm import RADIUS, starter_map
 
@@ -848,7 +848,10 @@ async def admin_delete_site(site_id: str, store: StoreDep) -> None:
     if origin == "log" and store.dives_by_site.get(site_id):
         raise HTTPException(status_code=409, detail="Site still has dives")
     what = {"log": "site", "fork": "fork of site", "commons": "overlay of site"}[origin]
-    await store.delete_site(site_id, f"Delete {what} {site_id}")
+    try:
+        await store.delete_site(site_id, f"Delete {what} {site_id}")
+    except MapInUseError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc}s of this site") from exc
 
 
 def _site_from(body: SiteIn, existing: SiteRecord | None) -> SiteRecord:
@@ -988,7 +991,10 @@ async def admin_update_map(map_id: str, body: SiteMapIn, store: StoreDep) -> Sit
 @router.delete("/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_map(map_id: str, store: StoreDep) -> None:
     _map_or_404(store, map_id)
-    await store.delete_map(map_id, f"Delete map {map_id}")
+    try:
+        await store.delete_map(map_id, f"Delete map {map_id}")
+    except MapInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.put("/sites/{site_id}/maps/order", response_model=list[SiteMapOut])

@@ -20,6 +20,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
+from divelog_server.services.images import without_metadata
 from divelog_server.store.files import (
     read_json,
     read_markdown,
@@ -28,6 +29,7 @@ from divelog_server.store.files import (
     write_json,
     write_markdown,
 )
+from divelog_server.store.hidden import exact_values, fields_with_position, position_message
 from divelog_server.store.log_repo import frontmatter
 from divelog_server.store.manifest import (
     MEDIA_MANIFEST,
@@ -222,10 +224,10 @@ class MapCopy:
 
 @dataclass
 class PhotoCopy:
-    """One photo copied into the commons with its manifest entry."""
+    """One photo copied into the commons, without its metadata, with its manifest entry."""
 
     media_id: str
-    source: Path
+    data: bytes
     target: str
     entry: dict[str, Any]
     reuse: bool = False
@@ -265,7 +267,8 @@ def plan_propose(options: ProposeOptions) -> ProposePlan:
     Raises
     ------
     ProposeError
-        The site does not exist in the log, or is a commons site without a fork.
+        The site does not exist in the log, is a commons site without a fork, or hides its
+        position while a text still names it.
     """
     site_id = options.site_id
     commons = CommonsSource(options.commons)
@@ -301,7 +304,9 @@ def plan_propose(options: ProposeOptions) -> ProposePlan:
 
     public = coarse_position(source)
     if public != source:
-        plan.notes.append("the site hides its position: rounded, access point left out")
+        plan.notes.append(
+            "the site hides its position: rounded, access point and geo_source left out"
+        )
     payload = public.model_dump(mode="json", include=set(SiteCore.model_fields))
     payload.update(
         maps=maps,
@@ -314,7 +319,23 @@ def plan_propose(options: ProposeOptions) -> ProposePlan:
     record = SiteRecord.model_validate(payload)
     record.body_md = body
     plan.record = record
+    if source.location_visibility == "region_only":
+        _check_hidden(plan, source, payload)
     return plan
+
+
+def _check_hidden(plan: ProposePlan, source: SiteRecord, payload: dict[str, Any]) -> None:
+    exact = exact_values(source)
+    fields = list(fields_with_position(payload, exact, ""))
+    for copy in plan.maps:
+        fields += fields_with_position(copy.payload, exact, f"map {copy.old_id} ")
+    for photo in plan.photos:
+        fields += fields_with_position(photo.entry, exact, f"photo {photo.media_id} ")
+    if plan.region_file:
+        region = (plan.options.log_root / plan.region_file).read_text(encoding="utf-8")
+        fields += fields_with_position(region, exact, plan.region_file)
+    if fields:
+        raise ProposeError(position_message(plan.site_id, fields))
 
 
 def _versioning(plan: ProposePlan, base: SiteRecord | None) -> tuple[int, list[dict[str, Any]]]:
@@ -368,8 +389,7 @@ def _plan_maps(plan: ProposePlan, store: Store, commons: CommonsSource) -> dict[
         if underlay and not _underlay_resolves(plan, underlay, store, commons):
             payload.pop("underlay", None)
             note = f"underlay {underlay} dropped"
-        hidden = store.log_sites.sites[site_id].location_visibility == "region_only"
-        if hidden and payload.pop("origin", None):
+        if _hides_position(store, site_id) and payload.pop("origin", None):
             note = "; ".join(filter(None, [note, "origin left out, the site hides its position"]))
         if first_person(payload.get("notes")):
             payload["notes"] = ""
@@ -399,11 +419,15 @@ def _underlay_resolves(plan: ProposePlan, ref: str, store: Store, commons: Commo
     return collection in SAFE_UNDERLAYS
 
 
+def _hides_position(store: Store, site_id: str) -> bool:
+    return store.log_sites.sites[site_id].location_visibility == "region_only"
+
+
 def _seed_available(plan: ProposePlan, name: str, store: Store, commons: CommonsSource) -> bool:
     """Whether a seed sketch is in the commons, copying it from the log when only there."""
     if name in commons.seed_maps:
         return True
-    if name not in store.log_sites.seed_maps:
+    if name not in store.log_sites.seed_maps or _hides_position(store, plan.site_id):
         return False
     for path in sorted((store.root / "maps" / "seed").glob(f"{name}.*")):
         relative = str(path.relative_to(store.root))
@@ -475,7 +499,12 @@ def _plan_photos(plan: ProposePlan, store: Store, record: SiteRecord) -> list[Me
         if source is None:
             plan.skipped_photos.append((media.id, "file not found"))
             continue
-        target = _photo_target(plan.site_id, media.key, repo_path, source, commons_root, targets)
+        try:
+            data = without_metadata(source.read_bytes())
+        except OSError:
+            plan.skipped_photos.append((media.id, "not a photo that can be read"))
+            continue
+        target = _photo_target(plan.site_id, media.key, repo_path, data, commons_root, targets)
         targets.add(target)
         reuse = (commons_root / target).is_file()
         manifest_entry = {
@@ -485,7 +514,7 @@ def _plan_photos(plan: ProposePlan, store: Store, record: SiteRecord) -> list[Me
             "licence": licence,
             "public": True,
         }
-        plan.photos.append(PhotoCopy(media.id, source, target, manifest_entry, reuse))
+        plan.photos.append(PhotoCopy(media.id, data, target, manifest_entry, reuse))
         ref = media.model_dump(mode="json")
         for key in LICENCE_KEYS:
             ref.pop(key, None)
@@ -519,7 +548,7 @@ def _photo_target(
     site_id: str,
     key: str,
     repo_path: str | None,
-    source: Path,
+    data: bytes,
     commons_root: Path,
     taken: set[str],
 ) -> str:
@@ -532,14 +561,14 @@ def _photo_target(
     stem, suffix = Path(wanted).stem, Path(wanted).suffix
     folder = str(Path(wanted).parent)
     candidate, n = wanted, 1
-    while candidate in taken or _differs(commons_root / candidate, source):
+    while candidate in taken or _differs(commons_root / candidate, data):
         n += 1
         candidate = f"{folder}/{stem}-{n}{suffix}"
     return candidate
 
 
-def _differs(path: Path, source: Path) -> bool:
-    return path.is_file() and path.read_bytes() != source.read_bytes()
+def _differs(path: Path, data: bytes) -> bool:
+    return path.is_file() and path.read_bytes() != data
 
 
 def _plan_text(plan: ProposePlan, record: SiteRecord, store: Store) -> tuple[str, str | None]:
@@ -606,7 +635,7 @@ def write_proposal(plan: ProposePlan) -> None:
         if not photo.reuse:
             destination = target / photo.target
             destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(photo.source, destination)
+            destination.write_bytes(photo.data)
         payload.setdefault(photo.target, photo.entry)
     write_json(manifest_path, dict(sorted(payload.items())))
 
@@ -752,14 +781,15 @@ def load_merged(log_root: Path, commons_root: Path) -> Store:
     return store
 
 
-def _drawing(record: SiteMapRecord) -> dict[str, Any]:
-    return record.model_dump(mode="json", by_alias=True, include={"kind", *MAP_GEOMETRY})
+def _content(record: SiteMapRecord) -> dict[str, Any]:
+    fields = {"kind", "title", "notes", *MAP_GEOMETRY}
+    return record.model_dump(mode="json", by_alias=True, include=fields)
 
 
 def is_copy(copy: SiteMapRecord, personal: SiteMapRecord) -> bool:
-    """Whether a commons map holds the same drawing as the log map it says it was copied from."""
+    """Whether a commons map has all the log map has that it says it was copied from."""
     same_revision = copy.copied_from == f"{personal.id}@{personal.revision}"
-    return same_revision and _drawing(copy) == _drawing(personal)
+    return same_revision and _content(copy) == _content(personal)
 
 
 def claimed_maps(store: Store, site_id: str) -> dict[str, SiteMapRecord]:
@@ -923,6 +953,16 @@ def _rewrite_annotations(store: Store, renames: dict[str, tuple[str, int | None]
     return changed
 
 
+def _is_copy_of_photo(theirs: Path, ours: Path) -> bool:
+    shared, own = theirs.read_bytes(), ours.read_bytes()
+    if shared == own:
+        return True
+    try:
+        return shared == without_metadata(own)
+    except OSError:
+        return False
+
+
 def _drop_copied_photos(
     store: Store,
     record: SiteRecord,
@@ -948,7 +988,7 @@ def _drop_copied_photos(
             continue
         theirs = store.commons_file(commons_key.removeprefix(COMMONS_PREFIX))
         ours = photo_file(store.root, media_root, media.key)
-        if theirs is None or ours is None or theirs.read_bytes() != ours.read_bytes():
+        if theirs is None or ours is None or not _is_copy_of_photo(theirs, ours):
             result.photos_kept.append(media.id)
             continue
         record.media.remove(media)
@@ -983,7 +1023,7 @@ def render_adopt(result: AdoptResult) -> list[str]:
     for old, new in sorted(result.maps_renamed.items()):
         lines.append(f"  map {old} kept as personal map {new}")
     for old, new in sorted(result.maps_kept.items()):
-        lines.append(f"  map {old} stays personal: {new} in the commons is not the same drawing")
+        lines.append(f"  map {old} stays personal: {new} in the commons is not the same")
     if result.dives:
         lines.append(f"  dive annotations rewritten: {', '.join(str(n) for n in result.dives)}")
     for path in result.photos_removed:

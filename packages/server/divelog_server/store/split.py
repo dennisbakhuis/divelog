@@ -23,6 +23,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
+from divelog_server.services.images import without_metadata
 from divelog_server.store import commons_files
 from divelog_server.store.countries import COUNTRIES
 from divelog_server.store.files import (
@@ -33,6 +34,7 @@ from divelog_server.store.files import (
     write_json,
     write_markdown,
 )
+from divelog_server.store.hidden import exact_values, fields_with_position, position_message
 from divelog_server.store.loader import git_head
 from divelog_server.store.log_repo import frontmatter
 from divelog_server.store.manifest import (
@@ -293,7 +295,8 @@ def plan_split(options: SplitOptions) -> SplitPlan:
     Raises
     ------
     SplitError
-        The log already names a commons source.
+        The log already names a commons source, or a site hides its position while a text still
+        names it.
     """
     root = options.log_root
     store = Store(root)
@@ -321,24 +324,64 @@ def plan_split(options: SplitOptions) -> SplitPlan:
             plan.sites.append(SiteDecision(site_id, exported=False, reason=blocker))
         else:
             exportable[site_id] = record
-    personal_by_site = _plan_maps(plan, log.maps, exportable)
+    hidden_seeds = _hidden_seeds(log.sites)
+    seed_maps = log.seed_maps - hidden_seeds
+    personal_by_site = _plan_maps(plan, log.maps, exportable, seed_maps)
     _plan_renames(plan, personal_by_site, set(log.maps))
     plan.regions = sorted(log.regions)
     seed_dir = root / "maps" / "seed"
     plan.seed_files = (
-        sorted(str(p.relative_to(root)) for p in seed_dir.glob("*") if p.is_file())
+        sorted(
+            str(p.relative_to(root))
+            for p in seed_dir.glob("*")
+            if regular_file(root, str(p.relative_to(root))) and p.stem not in hidden_seeds
+        )
         if seed_dir.is_dir()
         else []
     )
     for record in exportable.values():
         region = log.regions.get(record.region) if record.region else None
-        _plan_site(plan, record, log.seed_maps, region.name if region else None)
+        _plan_site(plan, record, seed_maps, region.name if region else None)
     for number, dive in sorted(store.dives.items()):
         old = _annotation_map(dive.map_annotation)
         if old in plan.renames:
             plan.annotation_renames[number] = plan.renames[old]
     plan.sites.sort(key=lambda s: s.site_id)
+    problems = [p for r in exportable.values() if (p := _hidden_problem(plan, r))]
+    if problems:
+        raise SplitError("\n".join(problems))
     return plan
+
+
+def _hidden_seeds(sites: dict[str, SiteRecord]) -> set[str]:
+    """The seed sketches of sites that hide their position: a sketch has its origin in it."""
+    found: set[str] = set()
+    for site_id, record in sites.items():
+        if record.location_visibility == "region_only":
+            refs = [*record.maps, record.default_map or ""]
+            found |= {site_id, *(r.removeprefix("seed:") for r in refs if r.startswith("seed:"))}
+    return found
+
+
+def _hidden_problem(plan: SplitPlan, record: SiteRecord) -> str | None:
+    """Which exported texts still name the position a site hides, or None."""
+    if record.location_visibility != "region_only":
+        return None
+    exact = exact_values(record)
+    core = plan.cores[record.site_id]
+    payload = {**core.model_dump(mode="json"), "body_md": core.body_md}
+    fields = list(fields_with_position(payload, exact, ""))
+    for map_id, drawn in plan.commons_maps.items():
+        if drawn.get("site_id") == record.site_id:
+            fields += fields_with_position(drawn, exact, f"map {map_id} ")
+    for media in core.media:
+        entry = plan.photos.get(media.key.removeprefix(REPO_PREFIX), {})
+        fields += fields_with_position(entry, exact, f"photo {media.id} ")
+    if record.region in plan.regions:
+        path = f"regions/{record.region}.md"
+        text = (plan.options.log_root / path).read_text(encoding="utf-8")
+        fields += fields_with_position(text, exact, path)
+    return position_message(record.site_id, fields) if fields else None
 
 
 def _annotation_map(annotation: dict[str, Any] | None) -> str | None:
@@ -347,7 +390,10 @@ def _annotation_map(annotation: dict[str, Any] | None) -> str | None:
 
 
 def _plan_maps(
-    plan: SplitPlan, maps: dict[str, SiteMapRecord], exportable: dict[str, SiteRecord]
+    plan: SplitPlan,
+    maps: dict[str, SiteMapRecord],
+    exportable: dict[str, SiteRecord],
+    seed_maps: set[str],
 ) -> dict[str, list[SiteMapRecord]]:
     options = plan.options
     author = options.author
@@ -375,7 +421,9 @@ def _plan_maps(
         )
         commons["revision"] = record.revision
         commons["changelog"] = [entry.model_dump(mode="json")]
-        if underlay and underlay.partition(":")[0] not in (*SAFE_UNDERLAYS, "reference"):
+        collection, _, name = (underlay or "").partition(":")
+        gone = collection == "seed" and name not in seed_maps
+        if underlay and (gone or collection not in (*SAFE_UNDERLAYS, "reference")):
             commons.pop("underlay", None)
             decision.note = f"underlay {underlay} dropped (it does not resolve in the commons)"
         plan.commons_maps[record.id] = commons
@@ -511,7 +559,12 @@ def _commons_photo(plan: SplitPlan, media: MediaRef) -> str | None:
     if entry is None or entry.get("public") is not True:
         return None
     licence = normalise_licence(entry.get("licence"))
-    if licence is None or regular_file(plan.options.log_root, path) is None:
+    source = regular_file(plan.options.log_root, path)
+    if licence is None or source is None:
+        return None
+    try:
+        without_metadata(source.read_bytes())
+    except OSError:
         return None
     plan.photos[path] = {**entry, "licence": licence}
     return path
@@ -547,7 +600,9 @@ def write_commons(plan: SplitPlan, target: Path) -> None:
     for relative in plan.seed_files:
         _copy(log / relative, target / relative)
     for relative in plan.photos:
-        _copy(log / relative, target / relative)
+        photo = target / relative
+        photo.parent.mkdir(parents=True, exist_ok=True)
+        photo.write_bytes(without_metadata((log / relative).read_bytes()))
     if plan.photos:
         write_json(target / MEDIA_MANIFEST, dict(sorted(plan.photos.items())))
     write_manifest(target, Manifest(kind="sites", name=target.name))

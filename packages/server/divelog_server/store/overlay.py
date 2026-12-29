@@ -26,8 +26,8 @@ COARSE_DECIMALS = 2
 def coarse_position(record: SiteRecord) -> SiteRecord:
     """``record`` as the commons may hold it: a ``region_only`` site without its exact position.
 
-    Latitude and longitude are rounded and the access point is left out; any other site is
-    returned as it is.
+    Latitude and longitude are rounded; the access point and ``geo_source``, which often names
+    the exact spot, are left out. Any other site is returned as it is.
     """
     if record.location_visibility != "region_only":
         return record
@@ -35,7 +35,8 @@ def coarse_position(record: SiteRecord) -> SiteRecord:
         None if value is None else round(value, COARSE_DECIMALS)
         for value in (record.lat, record.lon)
     )
-    return record.model_copy(deep=True, update={"lat": lat, "lon": lon, "access": None})
+    changes = {"lat": lat, "lon": lon, "access": None, "geo_source": None}
+    return record.model_copy(deep=True, update=changes)
 
 
 def notes_with_position(record: SiteRecord, shared: SiteRecord) -> str | None:
@@ -53,7 +54,9 @@ def notes_with_position(record: SiteRecord, shared: SiteRecord) -> str | None:
         point = record.access
         where = f"{point.lat}, {point.lon}" if point.lat is not None else None
         lost.append(f"Access: {'; '.join(filter(None, [where, point.note]))}")
-    return "\n\n".join(filter(None, [record.notes, " ".join(lost)])) or None
+    if record.geo_source and shared.geo_source != record.geo_source:
+        lost.append(f"Source of the position: {record.geo_source}")
+    return "\n\n".join(filter(None, [record.notes, "\n".join(lost)])) or None
 
 
 def photo_clashes(base: SiteRecord, overlay: SiteOverlayRecord | None) -> set[str]:

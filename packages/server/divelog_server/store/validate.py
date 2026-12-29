@@ -25,12 +25,12 @@ from divelog_server.store.models import ChangeEntry, RegionRecord, SiteMapRecord
 from divelog_server.store.overlay import COARSE_DECIMALS
 from divelog_server.store.slug import SITE_ID
 from divelog_server.store.sources import (
-    COMMONS_MAX_BYTES,
     COMMONS_PREFIX,
     PERSONAL_MAP_ID,
     PUBLIC_REPO_DIRS,
     REPO_PREFIX,
     CommonsSource,
+    commons_loader,
     is_publishable,
     seed_names,
 )
@@ -183,7 +183,7 @@ def owner_voice_lines(text: str) -> list[tuple[int, str]]:
 
 def load_commons_tree(root: Path) -> tuple[CommonsTree, list[Problem]]:
     """Read a commons checkout for the rules; files that fail their model are problems."""
-    loader = Loader(root, max_bytes=COMMONS_MAX_BYTES)
+    loader = commons_loader(root, names_match=False)
     tree = CommonsTree(links=find_links(root))
     for path, payload in loader.markdown_files("sites"):
         record = loader.validate(path, SiteRecord, payload)
@@ -194,7 +194,7 @@ def load_commons_tree(root: Path) -> tuple[CommonsTree, list[Problem]]:
         if region is not None:
             tree.regions[region.region] = region
             tree.region_paths[region.region] = loader.where(path)
-    for path in sorted((root / "maps" / "drawn").glob("*.json")):
+    for path in loader.files("maps/drawn", "*.json", loader.json_budget):
         try:
             payload = loader.read_json(path)
         except Exception as exc:
@@ -354,11 +354,12 @@ def _underlay_problem(ref: str, seed_maps: set[str]) -> str | None:
 
 
 def check_provenance(tree: CommonsTree) -> list[Problem]:
-    """Coordinates name their ``geo_source``; a body over 400 characters names its ``sources``."""
+    """Exact coordinates name their ``geo_source``; a long body names its ``sources``."""
     problems: list[Problem] = []
     for site in tree.sites:
         record = site.record
-        has_coordinates = record.lat is not None or record.lon is not None
+        exact = record.location_visibility == "exact"
+        has_coordinates = exact and (record.lat is not None or record.lon is not None)
         if has_coordinates and not (record.geo_source or "").strip():
             problems.append(Problem(site.path, "lat/lon set without geo_source"))
         length = len(record.body_md.strip())

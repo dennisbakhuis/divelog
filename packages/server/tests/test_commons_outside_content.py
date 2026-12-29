@@ -1,5 +1,6 @@
 """What a commons may hold when others write in it: bad records are reported, never obeyed."""
 
+import io
 import json
 import math
 import os
@@ -8,14 +9,17 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 from divelog_server.core import deps
+from divelog_server.services.images import without_metadata
 from divelog_server.services.markdown import render
 from divelog_server.store.files import read_json, read_markdown, write_json, write_markdown
 from divelog_server.store.models import MediaRef
 from divelog_server.store.proposals import load_merged
 from divelog_server.store.sources import CommonsSource
-from divelog_server.store.split import SplitOptions, run_split
+from divelog_server.store.split import SplitError, SplitOptions, run_split
 from divelog_server.store.store import Store
 from divelog_server.store.validate import validate_commons
 from tests.commons_repos import (
@@ -28,7 +32,7 @@ from tests.commons_repos import (
     merge_proposal,
     run,
 )
-from tests.logbuilder import build_log, drawn_map, site
+from tests.logbuilder import build_log, drawn_map, photo, site
 
 PUBLIC = "/api/v1/dive"
 ADMIN = "/api/v1/admin"
@@ -77,44 +81,8 @@ async def test_links_in_the_commons_are_not_served(
         assert response.status_code == 404, name
 
 
-async def test_log_photos_not_marked_public_are_the_owners(
-    store: Store, client: AsyncClient, owner_client: AsyncClient
-) -> None:
-    folder = store.root / "media" / "sites"
-    folder.mkdir(parents=True)
-    names = ("open", "closed", "unlisted", "closed-by-record", "open-by-record")
-    for name in names:
-        (folder / f"{name}.jpg").write_bytes(b"photo")
-    write_json(
-        store.root / "media" / "manifest.json",
-        {
-            f"media/sites/{name}.jpg": {"public": public}
-            for name, public in (("open", True), ("closed", False), ("closed-by-record", True))
-        },
-    )
-    change(
-        store.root / "sites" / "ressel.md",
-        media=[
-            {"id": "a", "key": "repo:media/sites/closed-by-record.jpg", "public": False},
-            {"id": "b", "key": "repo:media/sites/open-by-record.jpg"},
-        ],
-    )
-    store.load()
-    seen = {}
-    for name in names:
-        url = f"/media/repo/media/sites/{name}.jpg"
-        seen[name] = (await client.get(url)).status_code
-        mine = await owner_client.get(url)
-        assert mine.status_code == 200
-        if seen[name] == 404:
-            assert mine.headers["cache-control"] == "private, no-store"
-    assert seen == {
-        "open": 200,
-        "closed": 404,
-        "unlisted": 404,
-        "closed-by-record": 404,
-        "open-by-record": 200,
-    }
+async def test_the_manifest_of_the_log_is_not_served(store: Store, client: AsyncClient) -> None:
+    write_json(store.root / "media" / "manifest.json", {})
     assert (await client.get("/media/repo/media/manifest.json")).status_code == 404
 
 
@@ -181,14 +149,70 @@ def test_a_linked_record_is_not_read(commons_root: Path, tmp_path: Path) -> None
 
 
 def test_an_oversized_record_is_not_read(commons_root: Path) -> None:
-    commons_site(commons_root, "fra-big", "x" * 600_000)
+    commons_site(commons_root, "fra-big", "x" * 60_000)
     big = drawn_map("big", COMMONS_SITE)
     big["padding"] = "x" * 600_000
     write_json(commons_root / "maps" / "drawn" / "big.json", big)
     source, errors = commons_load(commons_root)
     assert "fra-big" not in source.sites and "big" not in source.maps
-    assert sum("larger than 500 kB" in e for e in errors) == 2
-    assert sum("larger than 500 kB" in p.message for p in validate_commons(commons_root)) == 2
+    for file, limit in (("fra-big.md", 50), ("big.json", 500)):
+        message = f"{file}: larger than {limit} kB, skipped"
+        assert any(e.endswith(message) for e in errors)
+        assert any(str(p).endswith(message) for p in validate_commons(commons_root))
+
+
+def test_a_record_with_too_many_values_is_not_read(commons_root: Path) -> None:
+    path = commons_root / "sites" / "fra-many.md"
+    path.write_text(f"---\nsite_id: fra-many\nname: A\nx: [{'[],' * 10_000}]\n---\n")
+    many = drawn_map("many", COMMONS_SITE)
+    many["x"] = [[]] * 60_000
+    write_json(commons_root / "maps" / "drawn" / "many.json", many)
+    source, errors = commons_load(commons_root)
+    assert "fra-many" not in source.sites and "many" not in source.maps
+    assert sum("too many values" in e for e in errors) == 2
+
+
+def test_many_records_together_have_a_limit(commons_root: Path) -> None:
+    for n in range(4000):
+        path = commons_root / "sites" / f"nld-{n:04}.md"
+        path.write_text(f"---\nsite_id: nld-{n:04}\nname: A\n---\n")
+    source, errors = commons_load(commons_root)
+    assert COMMONS_SITE in source.sites and 1000 < len(source.sites) < 4000
+    assert sum("too large together" in e for e in errors) >= 1
+    assert any("too large together" in p.message for p in validate_commons(commons_root))
+
+
+def test_large_records_together_have_a_limit(commons_root: Path) -> None:
+    for n in range(45):
+        commons_site(commons_root, f"nld-{n:02}", "x" * 49_000)
+    for n in range(25):
+        drawn = drawn_map(f"m{n:02}", COMMONS_SITE)
+        write_json(commons_root / f"maps/drawn/m{n:02}.json", {**drawn, "x": "x" * 480_000})
+    source, errors = commons_load(commons_root)
+    assert len(source.sites) < 45 and len(source.maps) < 25
+    assert sum("too large together" in e for e in errors) >= 2
+
+
+@pytest.mark.parametrize("x", [1e17, -1_000_001, 1_000_000.5])
+def test_a_map_point_far_out_is_skipped(commons_root: Path, x: float) -> None:
+    folder = commons_root / "maps" / "drawn"
+    point = {"x": x, "y": 0}
+    far: dict[str, dict[str, object]] = {
+        "node": {"nodes": [{"id": "a", **point}]},
+        "line": {"lines": [{"id": "a", "points": [point]}]},
+        "area": {"areas": [{"id": "a", "points": [{"x": 0, "y": x}]}]},
+        "leg": {"edges": [{"from": "a", "to": "b", "distance": x}]},
+        "deep": {"nodes": [{"id": "a", "x": 0, "y": 0, "depth": x}]},
+        "wide": {"nodes": [{"id": "a", "x": 0, "y": 0, "left": abs(x)}]},
+        "under": {"underlay": {"ref": "osm", "dx": x}},
+        "scale": {"underlay": {"ref": "osm", "scale": abs(x)}},
+    }
+    for name, part in far.items():
+        write_json(folder / f"{name}.json", {**drawn_map(name, COMMONS_SITE), **part})
+    edge = {"nodes": [{"id": "a", "x": 1_000_000, "y": -1_000_000}], "edges": []}
+    write_json(folder / "edge.json", {**drawn_map("edge", COMMONS_SITE), **edge})
+    source, errors = commons_load(commons_root)
+    assert set(source.maps) == {DRAWN, "edge"} and len(errors) == len(far)
 
 
 @pytest.mark.parametrize("position", [math.inf, math.nan, 91.0])
@@ -260,6 +284,20 @@ def test_commons_maps_stay_with_commons_sites(commons_root: Path, commons_store:
     assert any("personal map id" in e for e in commons_store.errors)
 
 
+async def test_a_personal_site_takes_no_maps_from_a_commons_site_with_its_id(
+    commons_root: Path, commons_store: Store
+) -> None:
+    store = commons_store
+    commons_site(commons_root, "zeelandbrug")
+    write_json(
+        commons_root / "maps/drawn/zeelandbrug-9.json", drawn_map("zeelandbrug-9", "zeelandbrug")
+    )
+    store.load()
+    assert store.maps_by_site["zeelandbrug"] == [] and "zeelandbrug-9" not in store.maps
+    await store.save_site(store.sites[COMMONS_SITE].model_copy(deep=True), "Fork", fork=True)
+    assert store.maps_by_site[COMMONS_SITE] == [DRAWN]
+
+
 # ── the owner's own photos and maps ───────────────────────────────────────
 
 
@@ -296,6 +334,27 @@ async def test_deleting_a_site_deletes_its_maps(
     store.load()
     assert store.site_origin["fra-gone"] == "commons"
     assert store.maps_by_site["fra-gone"] == []
+
+
+async def test_a_map_with_a_route_on_it_is_not_deleted(
+    store: Store, owner_client: AsyncClient
+) -> None:
+    site(store.root, "fra-old", name="Old")
+    path = store.root / "maps/drawn/fra-old-1.json"
+    write_json(path, drawn_map("fra-old-1", "fra-old"))
+    for number in (1, 3):
+        change(store.dive_path(number), map_annotation={"map_id": "fra-old-1"})
+    store.load()
+    for url in ("sites/fra-old", "maps/fra-old-1"):
+        response = await owner_client.delete(f"{ADMIN}/{url}")
+        assert response.status_code == 409, url
+        assert "Dives 1, 3 still have a route" in response.json()["detail"]
+    assert path.is_file() and store.site_path("fra-old").is_file()
+    for number in (1, 3):
+        change(store.dive_path(number), map_annotation=None)
+    store.load()
+    assert (await owner_client.delete(f"{ADMIN}/sites/fra-old")).status_code == 204
+    assert not path.exists()
 
 
 def test_a_map_without_its_site_is_reported(store: Store) -> None:
@@ -450,6 +509,123 @@ def test_propose_rounds_a_hidden_position(repos: Repos) -> None:
     assert path.is_file()
 
 
+SPELLINGS = [
+    "https://www.openstreetmap.org/#map=17/44.61234/1.71987",
+    "https://maps.example.org/?q=44.612%2C1.720",
+    "Park at 44,6123",
+    "44,612, 1,719",
+    "N 44\u00b036.740' E 1\u00b043.192'",
+    "44 36 44.4 N",
+    "44\u00b036\u203244\u2033N",
+]
+HARMLESS = ["44.61, 1.72", "1,720 metres of line", "44\u00b036'N", "dived on 2026-01-44", "44.625"]
+
+
+@pytest.mark.parametrize("text", SPELLINGS)
+def test_a_text_with_the_hidden_position_stops_the_proposal(repos: Repos, text: str) -> None:
+    change(repos.log / "sites" / f"{SITE}.md", **HIDDEN, sources=["A book", text])
+    code, output = propose(repos)
+    assert code == 1 and f"{SITE} hides its position, but sources[1] shows it" in output
+    assert f"propose/{SITE}" not in git(repos.commons, "branch", "--list")
+
+
+def test_a_text_without_the_hidden_position_is_proposed(repos: Repos) -> None:
+    change(repos.log / "sites" / f"{SITE}.md", **HIDDEN, sources=HARMLESS)
+    code, output = propose(repos)
+    assert code == 0, output
+
+
+def test_the_hidden_position_is_found_in_every_text(repos: Repos) -> None:
+    path = repos.log / "sites" / f"{SITE}.md"
+    media = read_markdown(path)[0]["media"]
+    media[0]["caption"] = "At 44.6123"
+    change(path, **HIDDEN, media=media, summary="A spring at 44.6123.")
+    drawn = repos.log / "maps" / "drawn" / f"{SITE}-p1.json"
+    write_json(drawn, {**read_json(drawn), "notes": "See 44.6123"})
+    manifest = repos.log / "media" / "manifest.json"
+    entries = read_json(manifest)
+    entries["media/sites/fra-newsite.jpg"]["page"] = "https://example.org/44.6123"
+    write_json(manifest, entries)
+    code, output = propose(repos)
+    assert code == 1
+    for field in ("summary", "media[0].caption", f"map {SITE}-p1 notes", "photo ns-cc page"):
+        assert field in output, field
+
+
+def test_split_stops_at_a_text_with_a_hidden_position(tmp_path: Path) -> None:
+    log, to = build_log(tmp_path / "log"), tmp_path / "divelog-sites"
+    change(log / "sites" / "fra-ressel.md", **HIDDEN, sources=["geo:44.61234,1.71987"])
+    with pytest.raises(SplitError, match=r"fra-ressel hides its position, but sources\[0\]"):
+        run_split(SplitOptions(log_root=log, to=to, author="Tester", git=False))
+    assert not to.exists() and "extends" not in read_markdown(log / "sites/fra-ressel.md")[0]
+
+
+def test_a_hidden_site_keeps_its_source_and_sketch_at_home(repos: Repos) -> None:
+    seeds = repos.log / "maps" / "seed"
+    seeds.mkdir(parents=True)
+    write_json(seeds / f"{SITE}.json", {"origin": {"lat": 44.61234, "lon": 1.71987}})
+    path = repos.log / "sites" / f"{SITE}.md"
+    change(path, **HIDDEN, geo_source="OSM node/123", maps=[f"seed:{SITE}"])
+    propose_and_merge(repos)
+    history = git(repos.commons, "log", "--all", "-p")
+    assert "OSM node/123" not in history and f"maps/seed/{SITE}" not in history
+    code, output = adopt(repos, "--all")
+    assert code == 0, output
+    assert "OSM node/123" in read_markdown(path)[0]["notes"]
+
+
+def test_split_keeps_the_source_and_sketch_of_a_hidden_site(tmp_path: Path) -> None:
+    log, to = build_log(tmp_path / "log"), tmp_path / "divelog-sites"
+    path = log / "sites" / "nld-zeelandbrug.md"
+    change(path, location_visibility="region_only", lat=51.61234, geo_source="OSM way/99")
+    done = run_split(SplitOptions(log_root=log, to=to, author="Tester", git=False))
+    assert done.problems == []
+    assert "geo_source" not in read_markdown(to / "sites" / "nld-zeelandbrug.md")[0]
+    assert not list((to / "maps" / "seed").glob("nld-zeelandbrug*"))
+    meta = read_markdown(path)[0]
+    assert "OSM way/99" in meta["notes"] and "seed:nld-zeelandbrug" in meta["maps"]
+
+
+def photo_with_position(kind: str, turned: bool = False) -> bytes:
+    exif = Image.Exif()
+    exif[0x010E] = "TELLTALE"
+    exif[0x0112] = 6 if turned else 1
+    exif.get_ifd(0x8825)[2] = (44.0, 36.0, 44.4)
+    text = PngInfo()
+    text.add_text("Comment", "TELLTALE")
+    out = io.BytesIO()
+    image = Image.effect_noise((40, 20), 40).convert("RGB")
+    image.save(out, format=kind, exif=exif, comment=b"TELLTALE", xmp=b"TELLTALE", pnginfo=text)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP"])
+@pytest.mark.parametrize("command", ["propose", "split"])
+def test_a_shared_photo_has_no_metadata(tmp_path: Path, command: str, kind: str) -> None:
+    data = photo_with_position(kind)
+    assert b"TELLTALE" in data
+    if command == "propose":
+        repos = build_repos(tmp_path)
+        (repos.log / "media/sites/fra-newsite.jpg").write_bytes(data)
+        propose_and_merge(repos)
+        shared = repos.commons / "media/sites/fra-newsite.jpg"
+        code, output = adopt(repos, SITE)
+        assert code == 0 and "photo media/sites/fra-newsite.jpg removed" in output, output
+    else:
+        log, to = build_log(tmp_path / "log"), tmp_path / "divelog-sites"
+        (log / "media/sites/nld-zeelandbrug.jpg").write_bytes(data)
+        run_split(SplitOptions(log_root=log, to=to, author="Tester", git=False))
+        shared = to / "media/sites/nld-zeelandbrug.jpg"
+    assert b"TELLTALE" not in shared.read_bytes()
+    with Image.open(shared) as image:
+        assert image.format == kind and image.size == (40, 20) and not image.getexif()
+
+
+def test_a_turned_photo_stays_the_right_way_up() -> None:
+    with Image.open(io.BytesIO(without_metadata(photo_with_position("JPEG", True)))) as image:
+        assert image.size == (20, 40) and not image.getexif()
+
+
 def test_split_rounds_a_hidden_position(tmp_path: Path) -> None:
     log, to = build_log(tmp_path / "log"), tmp_path / "divelog-sites"
     change(log / "sites" / "fra-ressel.md", **HIDDEN)
@@ -487,7 +663,11 @@ def commons_map(repos: Repos, **changes: object) -> None:
 
 @pytest.mark.parametrize(
     "changes",
-    [{"nodes": [{"id": "z", "x": 1, "y": 1}], "edges": []}, {"copied_from": f"{SITE}-p1@7"}],
+    [
+        {"nodes": [{"id": "z", "x": 1, "y": 1}], "edges": []},
+        {"copied_from": f"{SITE}-p1@7"},
+        {"title": "X"},
+    ],
 )
 def test_adopt_keeps_a_map_the_commons_does_not_have(
     repos: Repos, changes: dict[str, object]
@@ -502,17 +682,27 @@ def test_adopt_keeps_a_map_the_commons_does_not_have(
     assert f"map {SITE}-p1 stays personal" in output
 
 
+def test_adopt_keeps_a_map_whose_notes_were_left_out(repos: Repos) -> None:
+    path = repos.log / "maps" / "drawn" / f"{SITE}-p1.json"
+    write_json(path, {**read_json(path), "notes": "I turned at the second jump."})
+    propose_and_merge(repos)
+    code, output = adopt(repos, SITE)
+    assert code == 0, output
+    assert read_json(path)["notes"] == "I turned at the second jump."
+    assert f"map {SITE}-p1 stays personal" in output
+
+
 def test_adopt_keeps_a_photo_the_commons_does_not_have(repos: Repos) -> None:
     propose_and_merge(repos)
     maintainer_change(
         repos,
-        lambda root: (root / "media/sites/fra-newsite.jpg").write_bytes(b"another") and None,
+        lambda root: (root / "media/sites/fra-newsite.jpg").write_bytes(photo("another")) and None,
         "photo",
     )
     pull(repos)
     code, output = adopt(repos, SITE)
     assert code == 0, output
-    assert (repos.log / "media/sites/fra-newsite.jpg").read_bytes() == b"cc photo"
+    assert (repos.log / "media/sites/fra-newsite.jpg").read_bytes() == photo("cc")
     media = read_markdown(repos.log / "sites" / f"{SITE}.md")[0]["media"]
     assert [m["id"] for m in media] == ["ns-cc", "ns-private", "ns-unlicensed"]
     assert "photo ns-cc stays" in output

@@ -9,7 +9,7 @@ from pathlib import Path
 from divelog_server.cli import main
 from divelog_server.store.files import read_json, read_markdown, write_json, write_markdown
 from divelog_server.store.manifest import Manifest, ManifestSource, write_manifest
-from tests.logbuilder import build_commons, dive, drawn_map, site
+from tests.logbuilder import build_commons, dive, drawn_map, photo, site
 
 SITE = "fra-newsite"
 DIARY = "fra-diary"
@@ -106,8 +106,8 @@ def build_newsite_log(root: Path, commons: Path, media_root: Path) -> Path:
     )
     photos = root / "media" / "sites"
     photos.mkdir(parents=True)
-    (photos / "fra-newsite.jpg").write_bytes(b"cc photo")
-    (photos / "fra-newsite-private.jpg").write_bytes(b"private photo")
+    (photos / "fra-newsite.jpg").write_bytes(photo("cc"))
+    (photos / "fra-newsite-private.jpg").write_bytes(photo("private"))
     write_json(
         root / "media" / "manifest.json",
         {
@@ -122,8 +122,8 @@ def build_newsite_log(root: Path, commons: Path, media_root: Path) -> Path:
     )
     uploads = media_root / "sites" / SITE
     uploads.mkdir(parents=True)
-    (uploads / "upload.jpg").write_bytes(b"uploaded photo")
-    (uploads / "other.jpg").write_bytes(b"unlicensed photo")
+    (uploads / "upload.jpg").write_bytes(photo("uploaded"))
+    (uploads / "other.jpg").write_bytes(photo("unlicensed"))
     dive(root, 1, SITE, map_annotation=ANNOTATION)
     dive(root, 2, COMMONS_SITE)
     source = ManifestSource(kind="commons", name="divelog-sites", path="../commons")

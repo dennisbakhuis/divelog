@@ -26,6 +26,7 @@ from tests.commons_repos import (
     merge_proposal,
     run,
 )
+from tests.logbuilder import photo
 from tests.test_commons import ADMIN, admin_site, site_in
 
 BRANCH = f"propose/{SITE}"
@@ -165,8 +166,8 @@ def test_licensed_photos_are_copied_with_manifest_entries(repos: Repos, proposed
         "licence": "CC-BY-SA-4.0",
         "public": True,
     }
-    assert (repos.commons / "media" / "sites" / "fra-newsite-upload.jpg").read_bytes() == (
-        b"uploaded photo"
+    assert (repos.commons / "media" / "sites" / "fra-newsite-upload.jpg").read_bytes() == photo(
+        "uploaded"
     )
     keys = {
         m["id"]: m["key"] for m in read_markdown(repos.commons / "sites" / f"{SITE}.md")[0]["media"]

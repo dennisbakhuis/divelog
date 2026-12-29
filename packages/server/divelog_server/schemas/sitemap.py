@@ -5,12 +5,15 @@ depth contours, dive paths), object pictograms, survey azimuths, a geographic or
 optional tracing underlay.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
 from divelog_server.schemas.base import ApiModel
 
+MAX_METRES = 1_000_000
+Metres = Annotated[float, Field(ge=-MAX_METRES, le=MAX_METRES)]
+"""A place or length on a drawing; the map editor of the kit has the same limit."""
 MapKind = Literal["stickmap", "sitemap"]
 MapNodeType = Literal[
     "entrance",
@@ -80,14 +83,14 @@ class MapNode(ApiModel):
     """A station or object on a site map."""
 
     id: str = Field(min_length=1, max_length=40)
-    x: float
-    y: float
+    x: Metres
+    y: Metres
     type: MapNodeType = "station"
     label: str = Field(default="", max_length=80)
-    depth: float | None = None
+    depth: Metres | None = None
     object_kind: MapObjectKind | None = None
-    left: float | None = Field(default=None, ge=0)
-    right: float | None = Field(default=None, ge=0)
+    left: float | None = Field(default=None, ge=0, le=MAX_METRES)
+    right: float | None = Field(default=None, ge=0, le=MAX_METRES)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
@@ -96,15 +99,15 @@ class MapEdge(ApiModel):
 
     from_: str = Field(alias="from", min_length=1, max_length=40)
     to: str = Field(min_length=1, max_length=40)
-    distance: float | None = None
+    distance: Metres | None = None
     azimuth: float | None = Field(default=None, ge=0, lt=360)
     note: str = Field(default="", max_length=120)
     style: MapEdgeStyle = "line"
 
 
 class MapPoint(ApiModel):
-    x: float
-    y: float
+    x: Metres
+    y: Metres
 
 
 class MapArea(ApiModel):
@@ -113,8 +116,8 @@ class MapArea(ApiModel):
     id: str = Field(min_length=1, max_length=40)
     kind: MapAreaKind = "outline"
     label: str = Field(default="", max_length=80)
-    depth: float | None = None
-    points: list[MapPoint] = Field(default_factory=list, max_length=500)
+    depth: Metres | None = None
+    points: list[MapPoint] = Field(default_factory=list, max_length=500, fail_fast=True)
 
 
 class MapLine(ApiModel):
@@ -123,9 +126,9 @@ class MapLine(ApiModel):
     id: str = Field(min_length=1, max_length=40)
     kind: MapLineKind = "path"
     label: str = Field(default="", max_length=80)
-    depth: float | None = None
+    depth: Metres | None = None
     closed: bool = False
-    points: list[MapPoint] = Field(default_factory=list, max_length=1000)
+    points: list[MapPoint] = Field(default_factory=list, max_length=1000, fail_fast=True)
 
 
 class MapOrigin(ApiModel):
@@ -139,9 +142,9 @@ class MapUnderlay(ApiModel):
     """A map shown beneath the canvas while drawing; never part of the rendered result."""
 
     ref: str = Field(min_length=1, max_length=200)
-    scale: float = Field(default=1, gt=0)
-    dx: float = 0
-    dy: float = 0
+    scale: float = Field(default=1, gt=0, le=MAX_METRES)
+    dx: Metres = 0
+    dy: Metres = 0
     rotation: float = Field(default=0, ge=-360, le=360)
     opacity: float = Field(default=0.5, ge=0, le=1)
 
@@ -154,10 +157,10 @@ class SiteMap(ApiModel):
     title: str = Field(default="", max_length=120)
     north: float = Field(default=0, ge=0, lt=360)
     to_scale: bool = True
-    nodes: list[MapNode] = Field(default_factory=list, max_length=2000)
-    edges: list[MapEdge] = Field(default_factory=list, max_length=4000)
-    areas: list[MapArea] = Field(default_factory=list, max_length=200)
-    lines: list[MapLine] = Field(default_factory=list, max_length=400)
+    nodes: list[MapNode] = Field(default_factory=list, max_length=2000, fail_fast=True)
+    edges: list[MapEdge] = Field(default_factory=list, max_length=4000, fail_fast=True)
+    areas: list[MapArea] = Field(default_factory=list, max_length=200, fail_fast=True)
+    lines: list[MapLine] = Field(default_factory=list, max_length=400, fail_fast=True)
     notes: str = Field(default="", max_length=2000)
     origin: MapOrigin | None = None
     underlay: MapUnderlay | None = None
@@ -172,8 +175,8 @@ class MapEdgeRef(ApiModel):
 
 class DiveMapPin(ApiModel):
     id: str = Field(min_length=1, max_length=40)
-    x: float
-    y: float
+    x: Metres
+    y: Metres
     note: str = Field(default="", max_length=200)
 
 
