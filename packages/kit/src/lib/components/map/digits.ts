@@ -7,8 +7,9 @@ export function digitsWithReturn(coarse: boolean) {
   return {
     type: 'number',
     step: 'any',
-    onbeforeinput(e: InputEvent) {
-      if (e.data !== ',') return;
+    // Not beforeinput: Safari drops the comma before that comes.
+    onkeydowncapture(e: KeyboardEvent) {
+      if (e.key !== ',') return;
       e.preventDefault();
       document.execCommand('insertText', false, '.');
     },
