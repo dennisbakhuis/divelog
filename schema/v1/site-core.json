@@ -333,6 +333,8 @@
     "lat": {
       "anyOf": [
         {
+          "maximum": 90,
+          "minimum": -90,
           "type": "number"
         },
         {
@@ -345,6 +347,8 @@
     "lon": {
       "anyOf": [
         {
+          "maximum": 180,
+          "minimum": -180,
           "type": "number"
         },
         {

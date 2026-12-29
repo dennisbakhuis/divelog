@@ -73,6 +73,8 @@
         "depth": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -114,6 +116,8 @@
         "distance": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -193,6 +197,8 @@
         "depth": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -232,10 +238,14 @@
           "type": "string"
         },
         "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "X",
           "type": "number"
         },
         "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Y",
           "type": "number"
         },
@@ -270,6 +280,8 @@
         "depth": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -326,6 +338,7 @@
         "left": {
           "anyOf": [
             {
+              "maximum": 1000000,
               "minimum": 0,
               "type": "number"
             },
@@ -339,6 +352,7 @@
         "right": {
           "anyOf": [
             {
+              "maximum": 1000000,
               "minimum": 0,
               "type": "number"
             },
@@ -397,10 +411,14 @@
     "MapPoint": {
       "properties": {
         "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "X",
           "type": "number"
         },
         "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Y",
           "type": "number"
         }
@@ -424,16 +442,21 @@
         "scale": {
           "default": 1,
           "exclusiveMinimum": 0,
+          "maximum": 1000000,
           "title": "Scale",
           "type": "number"
         },
         "dx": {
           "default": 0,
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Dx",
           "type": "number"
         },
         "dy": {
           "default": 0,
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Dy",
           "type": "number"
         },

@@ -5,13 +5,13 @@ loaded from a repository checkout, with publishable files and the checked-out co
 """
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-import yaml
-
+from divelog_server.store.files import parse_yaml, regular_file
 from divelog_server.store.git import GitRepo
-from divelog_server.store.loader import Loader, git_head
+from divelog_server.store.loader import Budget, Loader, git_head
+from divelog_server.store.manifest import MANIFEST_FILE
 from divelog_server.store.models import (
     MediaRef,
     RegionRecord,
@@ -19,8 +19,16 @@ from divelog_server.store.models import (
     SiteOverlayRecord,
     SiteRecord,
 )
+from divelog_server.store.slug import record_id
 
-PUBLIC_REPO_DIRS = ("maps/seed", "media")
+PUBLIC_FILE_TYPES = {
+    "maps/seed": (".json", ".svg"),
+    "media": (".avif", ".gif", ".jpeg", ".jpg", ".png", ".webp"),
+}
+"""What may be served from a repository: the directories and the file types in each."""
+PUBLIC_REPO_DIRS = tuple(PUBLIC_FILE_TYPES)
+MANIFEST_MAX_BYTES = 50_000
+MAX_NAME = 100
 REPO_PREFIX = "repo:"
 COMMONS_PREFIX = "commons:"
 PERSONAL_MAP_ID = re.compile(r"-p\d+$")
@@ -50,14 +58,27 @@ class SiteSource(Protocol):
         ...
 
 
+def is_publishable(relative: str) -> bool:
+    """Whether a repository path is in a publishable directory and of a type served from it."""
+    path = PurePosixPath(relative)
+    return ".." not in path.parts and any(
+        relative.startswith(folder + "/") and path.suffix.lower() in suffixes
+        for folder, suffixes in PUBLIC_FILE_TYPES.items()
+    )
+
+
 def public_file_under(root: Path, relative: str) -> Path | None:
-    """A file under one of the publishable directories of ``root``, or None."""
-    if ".." in relative or relative.startswith("/"):
-        return None
-    if not any(relative.startswith(prefix + "/") for prefix in PUBLIC_REPO_DIRS):
-        return None
-    path = root / relative
-    return path if path.is_file() else None
+    """A publishable regular file of ``root``, or None; links are never followed."""
+    return regular_file(root, relative) if is_publishable(relative) else None
+
+
+def seed_names(root: Path) -> set[str]:
+    """The seed sketches of a repository, by the name of their JSON file."""
+    return {
+        path.stem
+        for path in (root / "maps" / "seed").glob("*.json")
+        if regular_file(root, path.relative_to(root).as_posix())
+    }
 
 
 class _RepoSites:
@@ -77,20 +98,20 @@ class _RepoSites:
 
     def site_path(self, site_id: str) -> Path:
         """``sites/<id>.md``: a full record or, in the log, an overlay."""
-        return self.root / "sites" / f"{site_id}.md"
+        return self.root / "sites" / f"{record_id(site_id)}.md"
 
     def region_path(self, region_id: str) -> Path:
         """``regions/<id>.md``."""
-        return self.root / "regions" / f"{region_id}.md"
+        return self.root / "regions" / f"{record_id(region_id)}.md"
 
     def map_path(self, map_id: str) -> Path:
         """``maps/drawn/<id>.json``."""
-        return self.root / "maps" / "drawn" / f"{map_id}.json"
+        return self.root / "maps" / "drawn" / f"{record_id(map_id)}.json"
 
     def _load_common(self, loader: Loader) -> None:
         self.regions = loader.markdown("regions", RegionRecord, key="region")
         self.maps = loader.json_dir("maps/drawn", SiteMapRecord, key="id")
-        self.seed_maps = {p.stem for p in (self.root / "maps" / "seed").glob("*.json")}
+        self.seed_maps = seed_names(self.root)
         self._head = git_head(self.root)
 
     def public_file(self, relative: str) -> Path | None:
@@ -140,6 +161,10 @@ class CommonsSource(_RepoSites):
     Photos referenced as ``repo:<path>`` inside the commons are rewritten to ``commons:<path>``
     so they resolve against this checkout, not the log.
 
+    Others write in this repository, so ``load`` does not rely on its validator: a record whose
+    id is not its file name, a photo that is not a file of this repository, and a drawn map with
+    a personal id or of a site the commons does not have are reported and left out.
+
     Parameters
     ----------
     root
@@ -160,31 +185,65 @@ class CommonsSource(_RepoSites):
         self.name = name or self._manifest_name() or root.name
 
     def _manifest_name(self) -> str | None:
-        manifest = self.root / "divelog.yaml"
-        if not manifest.is_file():
+        manifest = regular_file(self.root, MANIFEST_FILE)
+        if manifest is None or manifest.stat().st_size > MANIFEST_MAX_BYTES:
             return None
-        meta = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+        try:
+            meta = parse_yaml(manifest.read_text(encoding="utf-8"))
+        except Exception:
+            return None
         value = meta.get("name") if isinstance(meta, dict) else None
-        return str(value) if value else None
+        return value if isinstance(value, str) and 0 < len(value) <= MAX_NAME else None
 
     def load(self) -> list[str]:
         """Read sites, regions and maps of the commons; returns the load errors."""
-        loader = Loader(self.root, label=self.label)
+        loader = commons_loader(self.root, label=self.label)
         self.sites = {}
         for path, payload in loader.markdown_files("sites"):
             if "extends" in payload or payload.get("forked_from"):
                 loader.error(path, "overlays and forks do not belong in the commons")
                 continue
             record = loader.validate(path, SiteRecord, payload)
-            if record is None:
+            if record is None or not loader.names_file(path, record.site_id):
                 continue
-            record.media = [commons_media(m) for m in record.media]
+            record.media = self._own_photos(loader, path, record.media)
             self.sites[record.site_id] = record
         self._load_common(loader)
-        for map_id in self.maps:
+        for map_id, drawn in list(self.maps.items()):
             if PERSONAL_MAP_ID.search(map_id):
-                loader.errors.append(f"{self.label}maps/drawn/{map_id}.json: personal map id")
+                loader.error(self.map_path(map_id), "personal map id")
+            elif drawn.site_id not in self.sites:
+                loader.error(self.map_path(map_id), f"site {drawn.site_id!r} is not in the commons")
+            else:
+                continue
+            del self.maps[map_id]
         return loader.errors
+
+    @staticmethod
+    def _own_photos(loader: Loader, path: Path, photos: list[MediaRef]) -> list[MediaRef]:
+        kept: list[MediaRef] = []
+        for photo in photos:
+            relative = photo.key.removeprefix(REPO_PREFIX)
+            if photo.key.startswith(REPO_PREFIX) and is_publishable(relative):
+                kept.append(commons_media(photo))
+            else:
+                loader.error(path, f"photo {photo.id}: {photo.key} is not a photo of the commons")
+        return kept
+
+
+def commons_loader(root: Path, label: str = "", names_match: bool = True) -> Loader:
+    """The loader for a commons, which others can fill.
+
+    The limits are far above a few hundred sites and maps, and low enough that a server with
+    256 MB can hold a commons that reaches all of them.
+    """
+    return Loader(
+        root,
+        label=label,
+        markdown_budget=Budget(50_000, 2_000, 2_000_000, 100_000),
+        json_budget=Budget(500_000, 30_000, 10_000_000, 600_000),
+        names_match=names_match,
+    )
 
 
 def commons_media(media: MediaRef) -> MediaRef:

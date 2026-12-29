@@ -47,6 +47,7 @@ from divelog_server.store.overlay import (
     overlay_for,
     overlay_frontmatter,
     overlay_is_empty,
+    photo_clashes,
 )
 from divelog_server.store.site_search import SiteIndex
 from divelog_server.store.sources import PUBLIC_REPO_DIRS, CommonsSource, LogSiteSource
@@ -82,6 +83,15 @@ class CommonsEditError(ValueError):
 
 class NothingToPinError(LookupError):
     """A pin on a site that has no commons record, or no overlay or fork of one; 404."""
+
+
+class MapInUseError(ValueError):
+    """A drawn map that goes while dives have a route on it; ``dives`` are their numbers; 409."""
+
+    def __init__(self, dives: list[int]) -> None:
+        which = f"Dive {dives[0]}" if len(dives) == 1 else f"Dives {', '.join(map(str, dives))}"
+        super().__init__(f"{which} still {'has' if len(dives) == 1 else 'have'} a route on the map")
+        self.dives = dives
 
 
 class SiteIdTakenError(ValueError):
@@ -227,6 +237,11 @@ class Store(LogRepo):
             if site_id not in sites:
                 sites[site_id] = merge_site(base, overlays.get(site_id))
                 origin[site_id] = "commons"
+                for photo in sorted(photo_clashes(base, overlays.get(site_id))):
+                    errors.append(
+                        f"sites/{site_id}.md: photo {photo} has the id of a commons photo; "
+                        "only your own is shown"
+                    )
         for site_id in sorted(sites):
             pin = pin_state(
                 origin[site_id], sites[site_id], base_sites.get(site_id), overlays.get(site_id)
@@ -240,12 +255,19 @@ class Store(LogRepo):
         for region_id in self.log_sites.regions:
             if region_id in base_regions:
                 status.append(f"region {region_id} shadows the commons record")
-        base_maps = commons.maps if commons else {}
+        base_maps = {
+            map_id: drawn
+            for map_id, drawn in (commons.maps if commons else {}).items()
+            if self._takes_commons_maps(drawn.site_id)
+        }
         map_origin: dict[str, MapOrigin] = dict.fromkeys(base_maps, "commons")
         for map_id in self.log_sites.maps:
             if map_id in base_maps:
                 status.append(f"map {map_id} shadows the commons record")
             map_origin[map_id] = "log"
+        for map_id, drawn in sorted(self.log_sites.maps.items()):
+            if drawn.site_id not in sites and drawn.site_id not in self.dangling_sites:
+                errors.append(f"maps/drawn/{map_id}.json: site {drawn.site_id} does not exist")
         self.sites = sites
         self.site_origin = origin
         self._commons_index = None
@@ -255,6 +277,11 @@ class Store(LogRepo):
         self.seed_maps = self.log_sites.seed_maps | (commons.seed_maps if commons else set())
         self.status = status
         self.errors = [*self._load_errors, *errors]
+
+    def _takes_commons_maps(self, site_id: str) -> bool:
+        """Not a personal site that merely has the id of a commons site: that one has its own."""
+        own = self.log_sites.sites.get(site_id)
+        return own is None or bool(own.forked_from)
 
     def commons_index(self) -> SiteIndex:
         """The search index over the commons records, built on first use after each load."""
@@ -532,11 +559,23 @@ class Store(LogRepo):
             return self.sites[site_id]
 
     async def delete_site(self, site_id: str, message: str) -> None:
-        """Remove the log file of a site.
+        """Remove the log file of a site, and the drawn maps of a ``log`` site with it.
 
         A ``commons`` site loses its overlay only; a ``fork`` falls back to the commons record.
+        Both keep their personal maps, as the site stays.
+
+        Raises
+        ------
+        MapInUseError
+            A dive, at whichever site, has a route on one of the maps.
         """
         async with self.lock:
+            if self.site_origin.get(site_id) == "log":
+                drawn = [i for i, m in self.log_sites.maps.items() if m.site_id == site_id]
+                self._check_maps_unused(drawn)
+                for map_id in drawn:
+                    remove(self.map_path(map_id))
+                    del self.log_sites.maps[map_id]
             remove(self.site_path(site_id))
             self.log_sites.sites.pop(site_id, None)
             self.log_sites.overlays.pop(site_id, None)
@@ -575,6 +614,16 @@ class Store(LogRepo):
         if self.map_origin.get(map_id) == "commons":
             raise CommonsEditError(COMMONS_MAP)
 
+    def _check_maps_unused(self, map_ids: Iterable[str]) -> None:
+        going = set(map_ids)
+        dives = [
+            number
+            for number in self.sorted_numbers
+            if (self.dives[number].map_annotation or {}).get("map_id") in going
+        ]
+        if dives:
+            raise MapInUseError(dives)
+
     async def save_map(self, record: SiteMapRecord, message: str) -> None:
         """Write a drawn map to the log.
 
@@ -610,9 +659,12 @@ class Store(LogRepo):
         ------
         CommonsEditError
             The id belongs to a commons map.
+        MapInUseError
+            A dive has a route on it.
         """
         async with self.lock:
             self._check_map_writable(map_id)
+            self._check_maps_unused([map_id])
             remove(self.map_path(map_id))
             self.log_sites.maps.pop(map_id, None)
             self._refresh()

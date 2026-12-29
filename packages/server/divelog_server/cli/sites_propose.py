@@ -63,11 +63,15 @@ def _identity(author: str | None) -> tuple[str, str]:
     return split_author(author, settings.OWNER_NAME, email)
 
 
+def _media_root() -> Path | None:
+    settings = get_settings()
+    return Path(settings.MEDIA_ROOT) if settings.STORAGE_BACKEND == "local" else None
+
+
 def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
     """Plan, branch, write, validate and commit a proposal; print the next steps."""
     settings = get_settings()
     name, email = _identity(args.author)
-    media_root = Path(settings.MEDIA_ROOT) if settings.STORAGE_BACKEND == "local" else None
     options = ProposeOptions(
         site_id=args.site_id,
         log_root=args.log or Path(settings.DATA_ROOT),
@@ -76,7 +80,7 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
         author=name,
         author_email=email,
         validate=not args.no_validate,
-        media_root=media_root,
+        media_root=_media_root(),
         skip_maps=frozenset(args.skip_map),
     )
     try:
@@ -109,7 +113,11 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
 
 
 def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
-    """Adopt one site or ``--all`` proposed sites and commit the log."""
+    """Adopt one site or ``--all`` proposed sites and commit the log.
+
+    ``--all`` leaves a site alone when the commons changed its objective fields; the owner
+    adopts it by name after a look.
+    """
     settings = get_settings()
     log_root: Path = args.log or Path(settings.DATA_ROOT)
     name, email = _identity(args.author)
@@ -126,10 +134,20 @@ def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
     code = 0
     for site_id in site_ids:
         try:
-            result = adopt_site(store, site_id, keep_maps=args.keep_maps)
+            result = adopt_site(
+                store,
+                site_id,
+                keep_maps=args.keep_maps,
+                media_root=_media_root(),
+                only_unchanged=args.all,
+            )
         except AdoptError as exc:
             print(printable(exc), file=out)
             code = 1
+            continue
+        if result.differs:
+            for line in render_adopt(result):
+                print(line, file=out)
             continue
         if not result.already and is_git_repo(log_root):
             result.committed = commit_all(

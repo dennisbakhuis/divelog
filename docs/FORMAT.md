@@ -279,6 +279,23 @@ accepted and `public` must be true:
 Structured site data is ODbL 1.0, descriptions and map artwork CC BY-SA 4.0, photos keep their
 own licence from the media manifest. A log repository is private and needs no licence.
 
+## What a server reads
+
+A file that breaks a rule is reported to the owner and skipped; the rest loads. In both
+repositories only regular files are read, never the target of a symbolic link, up to 5 MB each.
+YAML has no anchors and aliases. Numbers are finite and fit 64 bits, `lat` and `lon` are on the
+globe. Ids of sites, regions and maps have letters, digits, `_`, `-` and `.`, and do not start
+with `-` or `.`.
+
+Everything drawn on a map lies within 1,000 km of its zero point.
+
+From a commons a server reads site and region files up to 50 kB and 2,000 values, and maps up to
+500 kB and 30,000 values (every key, value and list counts). Together that is at most 2 MB and
+100,000 values of Markdown and 10 MB and 600,000 values of maps; what comes after is skipped. A
+server also skips a record in a file that does not have its id as name, a photo whose key is not `repo:media/...`, and a drawn map with a personal id or of a site
+the commons does not have. A personal site that is not a fork shows no maps of a commons site with
+the same id. When a photo of your own has the id of a commons photo, yours is shown.
+
 ## Validating the commons
 
 `divelog validate --kind sites <root>` prints `path: message` per problem. Errors fail the run;
@@ -291,7 +308,10 @@ Rules on the tree as it is:
 - references: regions, drawn and seed maps, photos (`repo:`/`commons:` files), map sites and
   underlays resolve inside the commons. `redirects.yaml` (`old: new`) points at existing sites
   in one step and never redirects a live id.
-- provenance: `lat`/`lon` need a `geo_source`; a body over 400 characters needs `sources`.
+- files: no symbolic links; only photos (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`) in
+  `media/` and `.json` or `.svg` in `maps/seed/`; the size limits of a server hold. Images in a text
+  are files under `/media/`.
+- provenance: `lat`/`lon` need a `geo_source`, unless the site is `region_only`; a body over 400 characters needs `sources`.
 - licences: every media file has a `media/manifest.json` entry with an allowlisted licence and
   `public: true`; no `reference:` maps or underlays; no personal (`notes`, `prices`,
   `reference_maps`, `subsurface_uuid`) or overlay/fork keys.

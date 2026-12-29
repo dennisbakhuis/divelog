@@ -5,9 +5,10 @@ through the admin editor untouched.
 """
 
 from datetime import date, datetime
-from typing import Any, ClassVar, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -17,9 +18,12 @@ from pydantic import (
 )
 
 from divelog_server.schemas.sitemap import SiteMap
+from divelog_server.store.slug import record_id
 
 Visibility = Literal["public", "private", "draft"]
 Display = Literal["alias-or-first", "full", "hidden"]
+RecordId = Annotated[str, AfterValidator(record_id)]
+"""An id that names a file; every path built from a loaded record stays in its folder."""
 
 
 class Record(BaseModel):
@@ -298,7 +302,7 @@ class SiteCore(Record):
     ``changelog`` version the record in its own file; only the server moves them.
     """
 
-    site_id: str = Field(min_length=1)
+    site_id: RecordId = Field(min_length=1)
     name: str
     full_name: str | None = None
     short_name: str | None = None
@@ -309,8 +313,8 @@ class SiteCore(Record):
     system: str | None = None
     type: str = "sea"
     section_vocabulary: list[str] = Field(default_factory=list)
-    lat: float | None = None
-    lon: float | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
     access: AccessPoint | None = None
     location_visibility: Literal["exact", "region_only"] = "exact"
     water: Literal["salt", "fresh", "brackish"] | None = None
@@ -324,13 +328,22 @@ class SiteCore(Record):
     verified: str | None = None
     geo_source: str | None = None
     revision: int = Field(default=1, ge=1)
-    changelog: list[ChangeEntry] = Field(default_factory=list)
+    changelog: list[ChangeEntry] = Field(default_factory=list, fail_fast=True)
 
     @model_validator(mode="after")
     def _changelog_fits(self) -> Self:
         problem = changelog_problem(self.revision, self.changelog)
         if problem:
             raise ValueError(problem)
+        return self
+
+    @model_validator(mode="after")
+    def _access_on_the_globe(self) -> Self:
+        point = self.access
+        if point is None:
+            return self
+        if not (-90 <= (point.lat or 0) <= 90 and -180 <= (point.lon or 0) <= 180):
+            raise ValueError("the access point is not a position on the globe")
         return self
 
     def bump(self, note: str, author: str | None) -> None:
@@ -390,7 +403,7 @@ class SiteOverlayRecord(SiteOverlayFields):
     the commons revision the overlay was written against; None in files from before revisions.
     """
 
-    site_id: str = Field(min_length=1)
+    site_id: RecordId = Field(min_length=1)
     extends: Literal["commons"]
     base_revision: int | None = Field(default=None, ge=1)
     default_map: str | None = None
@@ -400,7 +413,7 @@ class SiteOverlayRecord(SiteOverlayFields):
 
 
 class RegionRecord(Record):
-    region: str = Field(min_length=1)
+    region: RecordId = Field(min_length=1)
     name: str
     country: str | None = None
     waters: list[str] = Field(default_factory=list)
@@ -482,14 +495,14 @@ class SiteMapRecord(SiteMap):
 
     model_config = ConfigDict(extra="allow")
 
-    id: str = Field(min_length=1, max_length=80)
-    site_id: str = Field(min_length=1)
+    id: RecordId = Field(min_length=1, max_length=80)
+    site_id: RecordId = Field(min_length=1)
     sort: int = 0
     revision: int = Field(default=1, ge=1)
-    changelog: list[ChangeEntry] = Field(default_factory=list)
+    changelog: list[ChangeEntry] = Field(default_factory=list, fail_fast=True)
     copied_from: str | None = None
     updated_at: datetime | None = None
-    retired_nodes: list[str] = Field(default_factory=list)
+    retired_nodes: list[str] = Field(default_factory=list, fail_fast=True)
     renamed_nodes: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")

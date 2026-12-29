@@ -87,6 +87,29 @@ unless a section says otherwise.
 - Reference app: its pages cannot be framed, and the server gets the visitor's address from the
   app, not from the visitor's own `X-Forwarded-For`. Behind a TLS proxy set
   `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1` (docs/DEPLOY.md).
+- Server: a commons is read with care, because others write in it. Symbolic links, YAML aliases, ids that are not a plain name, impossible positions and photos outside the
+  commons are reported to the owner and skipped, and so is what goes over a limit of size and
+  number that is far above a real commons. A broken `divelog.yaml` or gear file no
+  longer stops the start. Drawn maps from a commons show only on sites of that commons.
+- Server: `/media/repo` and `/media/commons` serve photos, and sketches from `maps/seed`, but no
+  other file types.
+- Images in texts show only when they are files under `/media/`.
+- Your own photo stays when a commons photo has the same id. Deleting a personal site also deletes
+  its drawn maps, and a map whose site is gone is reported. A map with the route of a dive on it,
+  and a site with such a map, are not deleted (409 with the dive numbers).
+- Points and lengths on a site map are at most 1,000,000 metres.
+- A personal site that is not a fork shows no maps of a commons site with the same id.
+- `divelog sites propose` and `split` round the position of a `region_only` site and leave out its
+  access point, `geo_source` and sketches, and stop when a text still has the position. `split` and
+  `adopt` keep what was left out in the private notes. Shared photos have no metadata. `propose`
+  refuses a commons checkout with symbolic links and takes photos only from the log and the media
+  store.
+- `divelog sites adopt` removes a map or photo from the log only when the commons has the same one,
+  notes and title included,
+  and `--all` leaves out a site whose facts the commons changed.
+- `divelog sites split` writes `IMPORT-REPORT.md` into the log instead of the new commons.
+- `divelog validate --kind sites` also reports symbolic links, other file types and images from
+  elsewhere.
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 

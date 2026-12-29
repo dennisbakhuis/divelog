@@ -6,6 +6,7 @@ The commons rules (§1.6 of docs/MODULE.md) are pure functions over a loaded
 problems of the file that broke them.
 """
 
+import os
 import re
 import tempfile
 from collections.abc import Callable
@@ -15,15 +16,24 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
-
-from divelog_server.store.files import read_json
+from divelog_server.services.markdown import foreign_images
+from divelog_server.store.files import parse_yaml
 from divelog_server.store.gitfiles import GitFilesError, GitTree
 from divelog_server.store.loader import Loader
 from divelog_server.store.manifest import LICENCE_ALLOWLIST, MEDIA_MANIFEST, MediaManifest
 from divelog_server.store.models import ChangeEntry, RegionRecord, SiteMapRecord, SiteRecord
+from divelog_server.store.overlay import COARSE_DECIMALS
 from divelog_server.store.slug import SITE_ID
-from divelog_server.store.sources import COMMONS_PREFIX, PERSONAL_MAP_ID, REPO_PREFIX, CommonsSource
+from divelog_server.store.sources import (
+    COMMONS_PREFIX,
+    PERSONAL_MAP_ID,
+    PUBLIC_REPO_DIRS,
+    REPO_PREFIX,
+    CommonsSource,
+    commons_loader,
+    is_publishable,
+    seed_names,
+)
 from divelog_server.store.store import Store
 
 PERSONAL_KEYS = ("notes", "prices", "reference_maps", "subsurface_uuid")
@@ -32,7 +42,6 @@ SAFE_UNDERLAYS = ("osm", "locator", "seed")
 LONG_BODY = 400
 REDIRECTS = "redirects.yaml"
 MAP_GEOMETRY = ("nodes", "edges", "lines", "areas", "origin", "north", "to_scale")
-COARSE_DECIMALS = 2
 
 Level = Literal["error", "warning"]
 
@@ -116,6 +125,8 @@ class CommonsTree:
     seed_maps: set[str] = field(default_factory=set)
     manifest: dict[str, dict[str, Any]] = field(default_factory=dict)
     files: set[str] = field(default_factory=set)
+    seed_files: set[str] = field(default_factory=set)
+    links: list[str] = field(default_factory=list)
     redirects: dict[str, str] = field(default_factory=dict)
     region_paths: dict[str, str] = field(default_factory=dict)
 
@@ -172,8 +183,8 @@ def owner_voice_lines(text: str) -> list[tuple[int, str]]:
 
 def load_commons_tree(root: Path) -> tuple[CommonsTree, list[Problem]]:
     """Read a commons checkout for the rules; files that fail their model are problems."""
-    loader = Loader(root)
-    tree = CommonsTree()
+    loader = commons_loader(root, names_match=False)
+    tree = CommonsTree(links=find_links(root))
     for path, payload in loader.markdown_files("sites"):
         record = loader.validate(path, SiteRecord, payload)
         if record is not None:
@@ -183,30 +194,48 @@ def load_commons_tree(root: Path) -> tuple[CommonsTree, list[Problem]]:
         if region is not None:
             tree.regions[region.region] = region
             tree.region_paths[region.region] = loader.where(path)
-    for path in sorted((root / "maps" / "drawn").glob("*.json")):
+    for path in loader.files("maps/drawn", "*.json", loader.json_budget):
         try:
-            payload = read_json(path)
+            payload = loader.read_json(path)
         except Exception as exc:
             loader.error(path, str(exc))
             continue
         map_record = loader.validate(path, SiteMapRecord, payload)
         if map_record is not None:
             tree.maps.append(MapFile(loader.where(path), map_record))
-    tree.seed_maps = {p.stem for p in (root / "maps" / "seed").glob("*.json")}
+    tree.seed_maps = seed_names(root)
     manifest_path = root / MEDIA_MANIFEST
     if manifest_path.is_file():
         try:
-            tree.manifest = MediaManifest(read_json(manifest_path)).entries
+            manifest = MediaManifest(loader.read_json(manifest_path))
+            tree.manifest = manifest.entries
+            if not manifest.nested and len(manifest.entries) != len(manifest.payload):
+                loader.error(manifest_path, "not a mapping of photo path: entry")
         except Exception as exc:
             loader.error(manifest_path, str(exc))
     tree.redirects = _read_redirects(root, loader)
-    media = root / "media"
-    tree.files = {
-        str(p.relative_to(root))
-        for p in media.rglob("*")
-        if p.is_file() and p.name != "manifest.json" and not p.name.startswith(".")
-    }
+    media, seeds = (
+        {
+            str(p.relative_to(root))
+            for p in (root / folder).rglob("*")
+            if p.is_file() and not p.name.startswith(".")
+        }
+        for folder in ("media", "maps/seed")
+    )
+    tree.files = media - {MEDIA_MANIFEST}
+    tree.seed_files = seeds
     return tree, [Problem.parse(e) for e in loader.errors]
+
+
+def find_links(root: Path) -> list[str]:
+    """Every symbolic link under ``root``, left out what is in its hidden folders like ``.git``."""
+    found: list[str] = []
+    for folder, folders, files in os.walk(root):
+        if Path(folder) == root:
+            folders[:] = [name for name in folders if not name.startswith(".")]
+        paths = (Path(folder) / name for name in (*folders, *files))
+        found += [str(path.relative_to(root)) for path in paths if path.is_symlink()]
+    return sorted(found)
 
 
 def _read_redirects(root: Path, loader: Loader) -> dict[str, str]:
@@ -214,8 +243,8 @@ def _read_redirects(root: Path, loader: Loader) -> dict[str, str]:
     if not path.is_file():
         return {}
     try:
-        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except yaml.YAMLError as exc:
+        payload = parse_yaml(path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:
         loader.error(path, str(exc))
         return {}
     if not isinstance(payload, dict):
@@ -325,11 +354,12 @@ def _underlay_problem(ref: str, seed_maps: set[str]) -> str | None:
 
 
 def check_provenance(tree: CommonsTree) -> list[Problem]:
-    """Coordinates name their ``geo_source``; a body over 400 characters names its ``sources``."""
+    """Exact coordinates name their ``geo_source``; a long body names its ``sources``."""
     problems: list[Problem] = []
     for site in tree.sites:
         record = site.record
-        has_coordinates = record.lat is not None or record.lon is not None
+        exact = record.location_visibility == "exact"
+        has_coordinates = exact and (record.lat is not None or record.lon is not None)
         if has_coordinates and not (record.geo_source or "").strip():
             problems.append(Problem(site.path, "lat/lon set without geo_source"))
         length = len(record.body_md.strip())
@@ -375,6 +405,30 @@ def check_licences(tree: CommonsTree) -> list[Problem]:
         if underlay is not None and underlay.ref.startswith("reference:"):
             problems.append(Problem(drawn.path, f"underlay {underlay.ref!r} is a reference map"))
     return problems
+
+
+def check_files(tree: CommonsTree) -> list[Problem]:
+    """No symbolic links, and only file types a server serves in the publishable folders."""
+    problems = [Problem(path, "a symbolic link may not enter") for path in tree.links]
+    for path in sorted((tree.files | tree.seed_files) - set(tree.links)):
+        if not is_publishable(path):
+            folders = " or ".join(PUBLIC_REPO_DIRS)
+            problems.append(Problem(path, f"a file of this type is not served from {folders}"))
+    return problems
+
+
+def check_images(tree: CommonsTree) -> list[Problem]:
+    """Texts show no images from elsewhere: a page would not show them."""
+    bodies = [(site.path, site.record.body_md) for site in tree.sites]
+    bodies += [
+        (tree.region_paths.get(region_id, f"regions/{region_id}.md"), region.body_md)
+        for region_id, region in sorted(tree.regions.items())
+    ]
+    return [
+        Problem(path, f"image {source!r} is not a file under /media/")
+        for path, body in bodies
+        for source in foreign_images(body)
+    ]
 
 
 def _lint(path: str, where: str, text: str | None) -> list[Problem]:
@@ -497,6 +551,8 @@ COMMONS_RULES: tuple[Callable[[CommonsTree], list[Problem]], ...] = (
     check_references,
     check_provenance,
     check_licences,
+    check_files,
+    check_images,
     check_editorial,
     check_revisions,
     check_visibility,

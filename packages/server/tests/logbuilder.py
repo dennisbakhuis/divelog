@@ -1,9 +1,14 @@
 """A synthetic personal log for the split tests, with one case per split rule."""
 
+import hashlib
+import io
 import shutil
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
+from divelog_server.services.images import without_metadata
 from divelog_server.store.files import write_json, write_markdown
 
 FIXTURE_DATA = Path(__file__).parent / "fixtures" / "data"
@@ -16,6 +21,14 @@ CABOUY_BODY = (
 )
 ZEELANDBRUG_BODY = "Diving under the pillars of the bridge. Strong current at mid-tide."
 LONG_BODY = "A long neutral description of the lake and its shores. " * 10
+
+
+def photo(name: str) -> bytes:
+    """A small JPEG as the commons gets it, another one for each ``name``."""
+    out = io.BytesIO()
+    colour = tuple(hashlib.sha1(name.encode()).digest()[:3])
+    Image.new("RGB", (16, 16), colour).save(out, format="JPEG")
+    return without_metadata(out.getvalue())
 
 
 def drawn_map(map_id: str, site_id: str, kind: str = "stickmap", **extra: Any) -> dict[str, Any]:
@@ -182,8 +195,8 @@ def build_log(root: Path) -> Path:
 
     media = root / "media" / "sites"
     media.mkdir(parents=True)
-    (media / "nld-zeelandbrug.jpg").write_bytes(b"cc photo")
-    (media / "nld-zeelandbrug-private.jpg").write_bytes(b"private photo")
+    (media / "nld-zeelandbrug.jpg").write_bytes(photo("cc"))
+    (media / "nld-zeelandbrug-private.jpg").write_bytes(photo("private"))
     write_json(
         root / "media" / "manifest.json",
         {

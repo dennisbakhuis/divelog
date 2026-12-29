@@ -1,8 +1,10 @@
 import io
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from PIL import Image, ImageOps
+from PIL.PngImagePlugin import PngInfo
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
@@ -10,6 +12,7 @@ register_heif_opener()
 IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif"}
 IMAGE_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "HEIF", "GIF"}
 EXIF_IFD = 0x8769
+ORIENTATION = 274
 DATE_TIME = 306
 DATE_TIME_ORIGINAL = 36867
 OFFSET_TIME_ORIGINAL = 36881
@@ -67,6 +70,38 @@ def _taken_at(image: Image.Image) -> datetime | None:
         except ValueError:
             return taken
     return taken
+
+
+def without_metadata(data: bytes) -> bytes:
+    """A photo in its own format with nothing but its pixels and colour profile.
+
+    The position, the time and the camera are left out, and so is a second picture in the file.
+
+    Raises
+    ------
+    OSError
+        ``data`` is not a photo that can be written again.
+    """
+    with Image.open(io.BytesIO(data)) as image:
+        kind = "JPEG" if image.format == "MPO" else image.format
+        options: dict[str, Any] = {"exif": b"", "xmp": b"", "comment": b""}
+        if image.info.get("icc_profile"):
+            options["icc_profile"] = image.info["icc_profile"]
+        turned = image.getexif().get(ORIENTATION, 1) != 1
+        if kind == "JPEG":
+            as_it_is = image.format == "JPEG" and not turned
+            options["quality"] = "keep" if as_it_is else 95
+        elif kind == "PNG":
+            options["pnginfo"] = PngInfo()
+        if getattr(image, "is_animated", False) and image.format != "MPO":
+            options["save_all"] = True
+        picture = (ImageOps.exif_transpose(image) or image) if turned else image
+        out = io.BytesIO()
+        try:
+            picture.save(out, format=kind, **options)
+        except (KeyError, ValueError) as exc:
+            raise OSError(f"cannot write a photo of type {kind}") from exc
+        return out.getvalue()
 
 
 def process_image(data: bytes, *, square: bool = False) -> ProcessedImage:
