@@ -471,21 +471,14 @@ class Store(LogRepo):
         """Whether a site belongs to the log: dived in it, or not a plain commons record."""
         return self.site_origin.get(site_id) != "commons" or bool(self.dives_by_site.get(site_id))
 
-    def has_public_dive(self, site_id: str) -> bool:
-        """Whether visitors see at least one dive at the site."""
-        numbers = self.dives_by_site.get(site_id, [])
-        return any(self.dives[n].visibility == "public" for n in numbers)
-
     def is_listed(self, site_id: str) -> bool:
-        """Whether a site shows in public lists.
+        """Whether a site shows in public lists: it belongs to the log, or the atlas lists it.
 
-        It does when it is a record of the log, has a public dive, or the atlas lists it.
         A commons checkout can carry thousands of sites the owner never dived; those keep their
         own page but stay out of every public list unless ``public_commons`` is on (limited to
         ``public_commons_regions`` when that is not empty).
         """
-        own = self.site_origin.get(site_id) != "commons"
-        return own or self.has_public_dive(site_id) or self.in_atlas(site_id)
+        return self.in_log(site_id) or self.in_atlas(site_id)
 
     def in_atlas(self, site_id: str) -> bool:
         """Whether ``public_commons`` lists a commons site, its region allowed, dived or not."""

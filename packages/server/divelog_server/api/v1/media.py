@@ -232,12 +232,10 @@ async def _read_tiles_index() -> bytes | None:
 
 
 async def _public_tiles_index(store: Store) -> dict[str, Any] | None:
-    """The tile index without the archives that would give a site away to a visitor.
+    """The tile index without the archives that would place a site whose position is hidden.
 
-    Those hold a site whose position is hidden, or a commons site without a public dive: it is
-    in an archive only through other dives. An archive is cut around its sites, so its bounds
-    alone give a lone site away; it stays out until ``divelog tiles`` has run again. None when
-    there is no index.
+    An archive is cut around its sites, so its bounds alone give a lone site away; it stays out
+    until ``divelog tiles`` has run again. None when there is no index.
     """
     raw = await _read_tiles_index()
     if raw is None:
@@ -248,12 +246,7 @@ async def _public_tiles_index(store: Store) -> dict[str, Any] | None:
         index = None
     if not isinstance(index, dict):
         return {"archives": []}
-    hidden = {
-        site_id
-        for site_id, site in store.sites.items()
-        if site.location_visibility != "exact"
-        or (store.site_origin.get(site_id) == "commons" and not store.has_public_dive(site_id))
-    }
+    hidden = {s.site_id for s in store.sites.values() if s.location_visibility != "exact"}
     archives = [a for a in index.get("archives") or [] if hidden.isdisjoint(a.get("sites") or [])]
     return {**index, "archives": archives}
 

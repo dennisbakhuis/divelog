@@ -12,11 +12,9 @@ from divelog_server.core import deps
 from divelog_server.services.auth import hash_token
 from divelog_server.store.files import write_json, write_markdown
 from divelog_server.store.state import AuthState
-from divelog_server.tools.tiles import placed_sites
 from tests.test_visitor_answers import TOKEN, invite_for
 
 API = "/api/v1/dive"
-TILES_INDEX = "/media/tiles/index.json"
 NEW_SITE = "mex-unseen"
 NEW_REGION = "mex-unseen-coast"
 
@@ -34,7 +32,7 @@ def _dive(root: Path, number: int, **meta: object) -> None:
     write_markdown(root / "dives" / f"{number:05d}.md", payload, "")
 
 
-def _records(data: Path, commons: Path, media: Path) -> None:
+def _records(data: Path, commons: Path) -> None:
     """What the extra dives point at: it is there with and without them."""
     write_markdown(
         commons / "regions" / f"{NEW_REGION}.md",
@@ -70,15 +68,6 @@ def _records(data: Path, commons: Path, media: Path) -> None:
         write_markdown(
             data / "trips" / f"{slug}.md", {"slug": slug, "start_date": start, "end_date": end}, ""
         )
-    write_json(
-        media / "tiles" / "index.json",
-        {
-            "archives": [
-                {"file": "fra-ressel.pmtiles", "sites": ["ressel"]},
-                {"file": "mex-unseen.pmtiles", "sites": [NEW_SITE]},
-            ]
-        },
-    )
 
 
 def _extra_dives(data: Path) -> None:
@@ -106,7 +95,7 @@ def _extra_dives(data: Path) -> None:
 def records(commons_root: Path, tmp_path: Path, state: AuthState) -> Path:
     """The log with a commons, a public dive with gear, and a sign link for it."""
     data = tmp_path / "data"
-    _records(data, commons_root, tmp_path / "media")
+    _records(data, commons_root)
     _dive(data, 5, site="ressel", people=["kim_de_boer"], gear_setup="new-setup", time_in="12:00")
     deps.reset_store()
     state.sign_invites[hash_token(TOKEN)] = invite_for(5, "2024-01-01", "12:00", 45, 20)
@@ -124,7 +113,7 @@ def _paths() -> list[str]:
         "/sign/{token}": [TOKEN],
     }
     routes = [r.path for r in public.router.routes if "GET" in r.methods]  # type: ignore[attr-defined]
-    paths = [TILES_INDEX]
+    paths = []
     for route in routes:
         if "{" not in route:
             paths.append(API + route)
@@ -138,8 +127,30 @@ async def _answers(client: AsyncClient, paths: list[str]) -> dict[str, tuple[int
     answers = {}
     for path in paths:
         response = await client.get(path)
-        answers[path] = (response.status_code, response.json())
+        answers[path] = (response.status_code, _dive_figures(path, response.json()))
     return answers
+
+
+def _without_new_site(sites: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The list without the new site, which may be listed but shows no dive."""
+    for site in (s for s in sites if s["slug"] == NEW_SITE):
+        assert site["dives"] == 0
+        assert not any(site.get(key) for key in ("first_dive", "last_dive", "max_depth_m"))
+    return [s for s in sites if s["slug"] != NEW_SITE]
+
+
+def _dive_figures(path: str, body: Any) -> Any:
+    if path == f"{API}/sites":
+        return _without_new_site(body)
+    if path == f"{API}/regions":
+        return [
+            {**region, "sites": _without_new_site(region["sites"])}
+            for region in body
+            if region["id"] != NEW_REGION or region["dives"]
+        ]
+    if path == f"{API}/regions/{NEW_REGION}":
+        return {**body, "sites": _without_new_site(body["sites"])}
+    return body
 
 
 async def test_visitor_answers_ignore_private_and_draft_dives(
@@ -156,7 +167,6 @@ async def test_visitor_answers_ignore_private_and_draft_dives(
     assert {p for p in paths if p not in without} == {f"{API}/trips/unseen-trip"}
     assert after[f"{API}/trips/unseen-trip"][0] == 404
     assert after[f"{API}/people/newbie"][0] == 404
-    assert [a["file"] for a in after[TILES_INDEX][1]["archives"]] == ["fra-ressel.pmtiles"]
     owned = await owner_client.get(f"{API}/stats")
     assert owned.json()["total_dives"] > after[f"{API}/stats"][1]["total_dives"]
 
@@ -173,16 +183,6 @@ async def test_owner_figures_count_private_dives_and_stay_out_of_shared_caches(
     assert seen.headers["Cache-Control"].startswith("public")
     assert owned.headers["Cache-Control"] == "private, no-store"
     assert owned.headers["Vary"] == "Cookie"
-
-
-def test_no_tiles_are_cut_for_a_commons_site_without_public_dives(records: Path) -> None:
-    _extra_dives(records)
-    store = deps.get_store()
-    store.load()
-    assert NEW_SITE not in {site_id for site_id, _, _ in placed_sites(store)}
-    _dive(records, 908, site=NEW_SITE)
-    store.load()
-    assert NEW_SITE in {site_id for site_id, _, _ in placed_sites(store)}
 
 
 async def test_owner_counts_leave_drafts_out(records: Path, owner_client: AsyncClient) -> None:

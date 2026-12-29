@@ -64,7 +64,7 @@ sources:             # log only: the commons this log layers on
 Frontmatter is the dive, the body is the dive's story (Markdown). `number` is the identity and
 matches the file name. Required: `number`, `date`, `duration_min`. `site` references a site id
 from the merged view of log and commons. `visibility` is `public`, `private` (owner only: it
-counts in no list, date or figure a visitor gets) or `draft` (not counted). `people` lists person ids. `tanks` holds cylinders with gas and
+counts in no number or date a visitor gets) or `draft` (not counted). `people` lists person ids. `tanks` holds cylinders with gas and
 pressures, `profiles` lists repository paths of profile files, `media` attached files,
 `map_annotation` what the dive did on a site map (`map_id`, the map `revision` it was drawn
 against, `route` legs `{from, to}` by node id, `turn`, `pins`, free `path`). Fields ending in

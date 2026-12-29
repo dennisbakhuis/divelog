@@ -6,10 +6,8 @@ unless a section says otherwise.
 ## Unreleased
 
 - Server: private and draft dives no longer count in anything a visitor sees: the statistics,
-  the home-page summary and timeline, the gear dive counts and the list of sites. A commons site
-  with no public dive is left out of the public lists and of `divelog tiles`; run that again
-  to bring the basemaps up to date. The owner's statistics and gear counts still include private
-  dives.
+  the home-page summary and timeline and the gear dive counts. The owner's statistics and gear
+  counts still include private dives.
 - Kit: photo fields ask for JPEG, PNG or WebP, so an iPhone sends a JPEG instead of a HEIC.
 - Server: a map seed from OpenStreetMap ends after 30 seconds at the latest and refuses a reply
   over 16 MB or 250,000 points with a request for a smaller radius. Turning the reply into a map
