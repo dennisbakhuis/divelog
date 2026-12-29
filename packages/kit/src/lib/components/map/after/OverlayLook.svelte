@@ -32,7 +32,7 @@
     dives: number[];
     onclose: () => void;
     client?: MapClient;
-    /** Where "Open the dive" goes; by default the page that edits it. */
+    /** Where "Open the dive" goes; by default its drawing on the page that edits it. */
     diveHref?: (number: number) => string;
   } = $props();
 
@@ -59,7 +59,7 @@
   let wide = $state(false);
 
   const number = $derived(dives[index]);
-  const href = $derived((diveHref ?? ((n: number) => urls.admin.dive(n)))(number));
+  const href = $derived((diveHref ?? ((n: number) => `${urls.admin.dive(n)}#map`))(number));
 
   $effect(() => {
     if (typeof window.matchMedia !== 'function') return;

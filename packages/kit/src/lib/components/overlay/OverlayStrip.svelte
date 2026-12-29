@@ -148,13 +148,15 @@
 
 {#snippet noteFields(p: DiveMapPin)}
   {const number = $derived(desk.overlay.pins.indexOf(p) + 1)}
-  <TextField
-    label="{number}. Text"
-    of={p.id}
-    value={p.note}
-    bind:element={textField}
-    oninput={(note) => change(p.id, { note: note.slice(0, 200) }, 'note')}
-  />
+  <div class="words">
+    <TextField
+      label="{number}. Text"
+      of={p.id}
+      value={p.note}
+      bind:element={textField}
+      oninput={(note) => change(p.id, { note: note.slice(0, 200) }, 'note')}
+    />
+  </div>
   <NumberField
     label="Depth"
     framed
@@ -170,6 +172,8 @@
 
 <div class="overlay-strip">
   {#if pin}
+    <!-- First: what you type is never pushed off a phone by the choices. -->
+    {@render noteFields(pin)}
     {#if pin.kind === 'seen'}
       {#each animals as animal (animal.kind)}
         {@render button(
@@ -192,7 +196,6 @@
         </button>
       {/each}
     {/if}
-    {@render noteFields(pin)}
   {:else if desk.tool === 'mark'}
     <Chips
       label="Kind of mark"
@@ -281,6 +284,11 @@
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  .words {
+    display: flex;
+    flex: 1 0 150px;
+    max-width: 420px;
   }
   .photo {
     flex: none;

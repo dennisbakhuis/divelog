@@ -513,7 +513,9 @@
     frameMap(target);
     if (there < all)
       tell(
-        `${there} of ${all} points are placed. The rest is left out; choose the other map again to have it back.`,
+        there
+          ? `${there} of ${all} points are placed. The rest is left out; choose the other map again to have it back.`
+          : 'What you drew is not on this map. Go back to the other map to have it again.',
       );
   }
 
@@ -929,6 +931,7 @@
   >
     Other map
   </button>
+  <span class="map-name">{desk.map?.title}</span>
 {/snippet}
 
 {#snippet strip()}
@@ -1038,6 +1041,16 @@
   }
   .overlay-editor {
     display: contents;
+  }
+  .map-name {
+    margin-left: 6px;
+    color: var(--dl-color-text-muted);
+    font-size: var(--dl-text-label);
+    pointer-events: none;
+    paint-order: stroke;
+    text-shadow:
+      0 0 4px var(--dl-color-bg),
+      0 0 4px var(--dl-color-bg);
   }
   .other {
     background: var(--dl-color-bg-elevated);

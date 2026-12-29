@@ -164,7 +164,7 @@ function deepest(state: OverlayState): number | null {
 }
 
 function hint(state: OverlayState): HintState {
-  const { free, followed, missed, wentOn, begun } = state.flags;
+  const { free, followed, missed, wentOn, begun, lifted } = state.flags;
   const last = state.parts.at(-1);
   if (wentOn) return { at: 'going-on' };
   if (free) return { at: 'route-free' };
@@ -173,6 +173,7 @@ function hint(state: OverlayState): HintState {
     if (state.overlay.map_id === 'locator') return { at: 'locator' };
     return { at: 'route-none', cave: state.cave };
   }
+  if (lifted) return { at: 'route-lifted' };
   if (followed) return { at: 'route-followed', what: followed.what };
   const metres = totalMetres(state);
   if (last.closed) return { at: 'route-closed', metres };

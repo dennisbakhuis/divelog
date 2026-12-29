@@ -130,7 +130,7 @@ describe('the look after a map changed', () => {
     expect(sentence()).toContain(
       'The line between B and C is gone, so that piece keeps the shape you drew.',
     );
-    expect(named(target, 'Open the dive')?.getAttribute('href')).toBe('/admin/dives/612');
+    expect(named(target, 'Open the dive')?.getAttribute('href')).toBe('/admin/dives/612#map');
     named(target, 'Next')!.click();
     await settle();
     await settle();

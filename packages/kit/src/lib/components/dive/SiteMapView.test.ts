@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import SiteMapView from './SiteMapView.svelte';
 import { render } from '../ui/__fixtures__/test-utils.js';
+import type { RoutePiece } from '#lib/core/dive/overlay-view.js';
 import { edgeKey, type MapNode, type SiteMap } from '#lib/core/dive/sitemap.js';
 
 function node(id: string, x: number): MapNode {
@@ -590,6 +591,32 @@ describe('a click that Safari moves to something close by', () => {
     expect(onCanvasClick).toHaveBeenCalledExactlyOnceWith(20, 30);
     expect(onNodeClick).not.toHaveBeenCalled();
     destroy();
+  });
+});
+
+describe('a route beside the lines of the map', () => {
+  it('has the lengths above it, and leaves them where they were without one', () => {
+    const drawn = (pieces: RoutePiece[]) => {
+      const { target, destroy } = render(SiteMapView, { map, pieces });
+      const lengths = [...target.querySelectorAll('.distance')].filter((t) => t.textContent);
+      const over = [...target.querySelectorAll('.pieces, .distance')].map((e) => e.tagName);
+      destroy();
+      return { count: lengths.length, over };
+    };
+    const without = drawn([]);
+    const withOne = drawn([
+      {
+        kind: null,
+        phase: 'in',
+        points: [
+          { x: 0, y: 0 },
+          { x: 60, y: 0 },
+        ],
+      },
+    ]);
+    expect(without.count).toBeGreaterThan(0);
+    expect(withOne.count).toBe(without.count);
+    expect(withOne.over[0]).toBe('g');
   });
 });
 

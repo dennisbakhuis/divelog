@@ -135,7 +135,6 @@
   let height = $state(0);
   let top = $state(0);
   let keyboard = $state(false);
-  let messageHeight = $state(0);
   let finding = $state(false);
   let keys = $state(false);
   let letters = $state(true);
@@ -477,16 +476,8 @@
       <button type="button" class="save" disabled={!canSave} onclick={onsave}>{saveLabel}</button>
     </header>
     <div class="drawing" bind:this={drawing} tabindex="-1">
-      <Message {message} bind:height={messageHeight} />
-      {#if corner}
-        <!-- On a phone the message is as wide as the drawing: the button stands under it. -->
-        <div
-          class="corner"
-          style:top="{messageHeight && layout !== 'wide' ? messageHeight + 16 : 8}px"
-        >
-          {@render corner()}
-        </div>
-      {/if}
+      <Message {message} below={!!corner} />
+      {#if corner}<div class="corner">{@render corner()}</div>{/if}
       <div
         class="paper"
         role="presentation"
@@ -706,6 +697,7 @@
   .corner {
     position: absolute;
     z-index: 1;
+    top: 8px;
     left: 8px;
   }
   .with-view :global(.view-controls) {

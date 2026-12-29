@@ -1896,6 +1896,9 @@
     if (acts && svg) return untrack(() => acting.listen(svg!));
   });
   const layer = $derived({ at: (p: MapPoint) => p, k, turn: rotation });
+  /** Pieces of a route that keep their own shape lie over the lines, their arrows over the lengths. */
+  const covered = $derived(!acts && pieces.length > 0);
+
   /** A selected station whose own texts found no room still says what it is. */
   const untold = $derived.by(() => {
     const [hit] = picked;
@@ -1921,6 +1924,17 @@
       {distanceText(edge)}
     </text>
   {/if}
+{/snippet}
+
+<!-- Over what is drawn along the lines, so a length stays readable. -->
+{#snippet distances()}
+  <g class="distances">
+    {#each map.edges as edge (`${edge.from}-${edge.to}`)}
+      {#if edgeEndpoints(map, edge)}
+        <g class={['edge', { 'on-route': onRoute(edge) }]}>{@render measured(edge)}</g>
+      {/if}
+    {/each}
+  </g>
 {/snippet}
 
 <!-- In the full-screen editors under the stations, so it does not cross out their names. -->
@@ -2248,7 +2262,7 @@
                     (arrow.back ? 180 : 0)}) translate(0 {arrow.phase === 'in' ? -6 * k : -11 * k})"
                 />
               {/each}
-              {#if !acts}{@render measured(edge)}{/if}
+              {#if !acts && !covered}{@render measured(edge)}{/if}
             </g>
           {/if}
         {/each}
@@ -2256,16 +2270,7 @@
 
       {#if steady}{@render ways()}{/if}
       {@render layers?.({ place: 'under', ...layer })}
-      {#if acts}
-        <!-- Over what the editor draws along the lines, so a length stays readable. -->
-        <g class="distances">
-          {#each map.edges as edge (`${edge.from}-${edge.to}`)}
-            {#if edgeEndpoints(map, edge)}
-              <g class={['edge', { 'on-route': onRoute(edge) }]}>{@render measured(edge)}</g>
-            {/if}
-          {/each}
-        </g>
-      {/if}
+      {#if acts}{@render distances()}{/if}
 
       <g class="nodes">
         {#each shownNodes as node (node.id)}
@@ -2376,6 +2381,7 @@
       </g>
 
       {#if !steady}{@render ways()}{/if}
+      {#if covered}{@render distances()}{/if}
 
       <g class="pins">
         {#each pins as pin, i (pin.id)}

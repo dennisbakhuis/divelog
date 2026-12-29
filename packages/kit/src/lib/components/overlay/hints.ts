@@ -8,6 +8,7 @@ export type HintState =
   | { at: 'choose-map' }
   | { at: 'locator' }
   | { at: 'route-none'; cave: boolean }
+  | { at: 'route-lifted' }
   | { at: 'route-first'; metres: number; deepest: number | null; turned: boolean }
   | { at: 'route-on'; cave: boolean; metres: number; turned: boolean }
   | { at: 'route-missed' }
@@ -55,6 +56,8 @@ export function hintFor(state: HintState, touch: boolean): Hint {
       return state.cave
         ? { text: `${Tap} how far you went. The way there is drawn for you.` }
         : { text: `${Tap} along the way you swam, or hold and draw.` };
+    case 'route-lifted':
+      return { text: `${Tap} where the new part starts.` };
     case 'route-first': {
       const deep = state.deepest === null ? '' : `, deepest ${formatDepth(state.deepest)}`;
       return state.turned
@@ -82,7 +85,7 @@ export function hintFor(state: HintState, touch: boolean): Hint {
     case 'going-on':
       return { text: 'Going on from the end. Undo takes it back.' };
     case 'select-none':
-      return { text: `${Tap} the route or a mark to change it.` };
+      return { text: `${Tap} the route or a mark to change it. Drag its end to go less far.` };
     case 'stretch':
       if (state.off)
         return {

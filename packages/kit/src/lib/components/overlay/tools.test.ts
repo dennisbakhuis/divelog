@@ -133,6 +133,15 @@ describe('Select', () => {
     desk.use('select');
   });
 
+  it('asks where a new part starts, until it has', () => {
+    desk.use('route');
+    desk.set({ lifted: true, begun: null, resume: null });
+    const asks = () => hintFor(route.hint(desk), true).text;
+    expect(asks()).toBe('Tap where the new part starts.');
+    route.act(tapNode(CAVE, 'a'), desk);
+    expect(asks()).not.toContain('new part');
+  });
+
   it('takes a stretch, says how long it is and makes it by scooter', () => {
     select.act(tap(150, 0, body(1.5)), desk);
     expect(said()).toBe('100 m. Drag an end for its length, a small dot to bend the route.');

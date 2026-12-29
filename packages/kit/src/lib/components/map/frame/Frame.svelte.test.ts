@@ -424,17 +424,12 @@ describe('Frame with a sheet and Find', () => {
     expect(onpick).toHaveBeenCalledWith(items[0], { enter: false });
   });
 
-  it('has the button in the corner under a message on a phone', () => {
+  it('keeps the button in the corner where it is, with a message under it', () => {
     size(393, 695);
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(52);
     const corner = part('<button>Other map</button>');
-    const { q } = frame({ corner, message: { kind: 'status', text: '0 of 3 points are placed.' } });
-    flushSync();
-    expect(q<HTMLElement>('.corner')!.style.top).toBe('68px');
-    q<HTMLButtonElement>('button[aria-label="Hide the message"]')!.click();
-    flushSync();
-    expect(q<HTMLElement>('.corner')!.style.top).toBe('8px');
-    vi.restoreAllMocks();
+    const message = { kind: 'status' as const, text: 'Nothing is on this map.' };
+    expect(frame({ corner, message }).q('.message')!.classList).toContain('below');
+    expect(frame({ message }).q('.message')!.classList).not.toContain('below');
   });
 
   it('closes a sheet on a tap on the drawing, and keeps the tap from it', () => {

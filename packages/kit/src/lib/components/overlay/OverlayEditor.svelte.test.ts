@@ -211,6 +211,17 @@ describe('OverlayEditor on a site map', () => {
     ed.destroy();
   });
 
+  it('has the text before the choices of what was seen, so a phone does not push it off', () => {
+    const ed = editor([lake]);
+    ed.press('Mark');
+    ed.press('Seen');
+    ed.at(10, 10);
+    const strip = ed.dialog().querySelector('.overlay-strip')!;
+    expect(strip.firstElementChild!.contains(ed.field('1. Text'))).toBe(true);
+    expect(strip.querySelectorAll('.dl-chip').length).toBeGreaterThan(3);
+    ed.destroy();
+  });
+
   it('writes a mark note as it is typed, with the keyboard in the field at once', () => {
     const ed = editor([lake]);
     ed.press('Mark');
@@ -299,7 +310,11 @@ describe('OverlayEditor on a site map', () => {
     ed.at(10, 10);
     ed.press('Other map');
     expect(ed.dialog().querySelector('svg.sitemap')!.getAttribute('aria-label')).toMatch(/^Other/);
+    const words = () => ed.dialog().textContent;
+    expect(ed.dialog().querySelector('.map-name')!.textContent).toBe('Other');
+    expect(words()).toContain('What you drew is not on this map.');
     ed.press('Other map');
+    expect(ed.dialog().querySelector('.map-name')!.textContent).toBe('Lake');
     expect(places(ed.current())).toEqual([[10, 10]]);
     ed.destroy();
     const three = editor([lake, other, { ...other, id: 'third', title: 'Third' }]);
@@ -320,7 +335,7 @@ describe('OverlayEditor on a site map', () => {
     ed.at(5, 5, { on: 'pin', id: ed.current()!.pins[0].id });
     expect(ed.hint()).toBe('1. Note. Drag it.');
     ed.at(90, 90);
-    expect(ed.hint()).toBe('Click the route or a mark to change it.');
+    expect(ed.hint()).toBe('Click the route or a mark to change it. Drag its end to go less far.');
     expect(ed.current()?.pins).toHaveLength(1);
     ed.destroy();
   });

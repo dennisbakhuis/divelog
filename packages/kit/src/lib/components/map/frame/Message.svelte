@@ -9,21 +9,16 @@
 
   let {
     message,
-    height = $bindable(0),
+    below = false,
   }: {
     message: FrameMessage | null;
-    /** How high it stands in the drawing, for what stays clear of it. */
-    height?: number;
+    /** A button stands in the corner above it; on a phone both have the whole width. */
+    below?: boolean;
   } = $props();
 
   let read = $state('');
   const key = $derived(message ? `${message.id ?? ''}\n${message.text}` : '');
   const leaves = $derived(message?.kind === 'status' && !message.actions?.length);
-
-  let box = $state<HTMLElement>();
-  $effect(() => {
-    height = key && box ? box.offsetHeight : 0;
-  });
 
   $effect(() => {
     if (!key) {
@@ -38,7 +33,7 @@
 </script>
 
 {#if message && key !== read}
-  <div class={['message', message.kind]} bind:this={box}>
+  <div class={['message', message.kind, { below }]}>
     <p role={message.kind}>{message.text}</p>
     {#each message.actions ?? [] as action, i (action.label)}
       {#if action.href}
@@ -81,6 +76,9 @@
     font-size: 14px;
     line-height: 1.35;
   }
+  .below {
+    top: 60px;
+  }
   .alert {
     border: 2px solid var(--dl-color-error);
   }
@@ -100,6 +98,7 @@
     color: var(--dl-color-button-text);
   }
   :global(.map-frame.wide) .message {
+    top: 8px;
     left: 50%;
     right: auto;
     width: max-content;
