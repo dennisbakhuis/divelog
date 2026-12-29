@@ -16,8 +16,12 @@ publishable position and either have dives or are personal (not commons-only)::
 Only archives whose cluster changed are rebuilt. They are moved into ``tiles/`` once all of them
 are cut. Archives that no longer belong to a cluster are removed, but only those named as this
 tool names them for the sites of the log. ``--upload`` pushes ``tiles/`` to the S3 bucket of the
-server configuration (``S3_*``) and removes such archives from the bucket too; ``--dry-run``
-lists what would be removed. Data is © OpenStreetMap contributors (ODbL); the
+server configuration (``S3_*``) and removes such archives from the bucket too, after the new
+``index.json`` is up; ``--dry-run`` lists what would be removed.
+
+Nothing is cut, removed or uploaded when the log or its commons does not load cleanly or places
+no site. A run that would remove more than half of the archives needs
+``--remove-many``. Data is © OpenStreetMap contributors (ODbL); the
 Protomaps basemap tiles carry that attribution on every map.
 """
 
@@ -25,7 +29,6 @@ import argparse
 import asyncio
 import json
 import math
-import os
 import re
 import shutil
 import subprocess
@@ -33,7 +36,7 @@ from collections.abc import Callable, Collection
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 from urllib.request import Request, urlopen
 
 from divelog_server.core.config import get_settings
@@ -41,6 +44,9 @@ from divelog_server.store.commons_sync import PullError
 from divelog_server.store.files import write_json
 from divelog_server.store.store import Store
 from divelog_server.tools.common import log_root, open_store
+
+if TYPE_CHECKING:
+    from divelog_server.services.storage import S3Storage
 
 BUILDS = "https://build.protomaps.com/{stamp}.pmtiles"
 LINK_KM = 50.0
@@ -75,6 +81,11 @@ def register(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
     parser.add_argument("--dry-run", action="store_true", help="only report cluster sizes")
     parser.add_argument("--force", action="store_true", help="rebuild unchanged clusters too")
     parser.add_argument("--upload", action="store_true", help="push tiles/ to the S3 bucket")
+    parser.add_argument(
+        "--remove-many",
+        action="store_true",
+        help="allow a run that removes more than half of the archives",
+    )
     parser.set_defaults(run=run)
 
 
@@ -172,10 +183,27 @@ def named_for(name: str, site_ids: Collection[str]) -> bool:
     return False
 
 
+def is_archive_name(name: str) -> bool:
+    """Whether ``name`` can be a cluster archive directly under ``tiles/``."""
+    return name.endswith(".pmtiles") and "/" not in name and name != WORLD_FILE
+
+
 def indexed_files(index: bytes | str) -> set[str]:
-    """The cluster archive names an ``index.json`` lists."""
-    names = {entry["file"] for entry in json.loads(index).get("archives", [])}
-    return {n for n in names if n.endswith(".pmtiles") and "/" not in n and n != WORLD_FILE}
+    """The cluster archive names an ``index.json`` lists, those being removed included.
+
+    Raises
+    ------
+    ValueError
+        The data is not an index.
+    """
+    try:
+        data = json.loads(index)
+        names = {entry["file"] for entry in data.get("archives", [])} | set(
+            data.get("removing", [])
+        )
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ValueError("not an index of archives") from exc
+    return {n for n in names if isinstance(n, str) and is_archive_name(n)}
 
 
 def latest_build() -> str:
@@ -223,57 +251,59 @@ def world_entry(
     return entry
 
 
-def upload(
-    media: Path,
-    current: set[str],
-    is_ours: Callable[[str], bool],
-    out: TextIO,
-    dry_run: bool = False,
-) -> None:
-    """Push ``<media>/tiles`` to the S3 bucket and remove the archives that no longer belong.
+def bucket_archives(storage: "S3Storage", is_ours: Callable[[str], bool], out: TextIO) -> set[str]:
+    """The cluster archives in the bucket that this tool made.
 
-    Parameters
-    ----------
-    media
-        The media directory.
-    current
-        Names of the cluster archives of this run.
-    is_ours
-        Whether a file name is one this tool gives an archive; names listed by the index in
-        the bucket count too.
-    out
-        Where to report.
-    dry_run
-        Only report what would be removed.
+    Those are the ones the index in the bucket names and those ``is_ours`` recognises.
     """
-    from divelog_server.services.storage import S3Storage, guess_content_type
+    index = asyncio.run(storage.get("tiles/index.json"))
+    indexed: set[str] = set()
+    if index is not None:
+        try:
+            indexed = indexed_files(index)
+        except ValueError as exc:
+            print(f"the index.json in the bucket is unreadable and ignored: {exc}", file=out)
+    pages = storage.client.get_paginator("list_objects_v2").paginate(
+        Bucket=storage.bucket, Prefix="tiles/"
+    )
+    keys = [item["Key"] for page in pages for item in page.get("Contents", [])]
+    names = {key.removeprefix("tiles/") for key in keys}
+    return {n for n in names if is_archive_name(n) and (n in indexed or is_ours(n))}
 
-    storage = S3Storage()
-    files = sorted(p for p in (media / "tiles").rglob("*") if p.is_file())
+
+def upload(storage: "S3Storage", media: Path, stale: list[str], out: TextIO) -> None:
+    """Push ``<media>/tiles`` to the S3 bucket, then remove the ``stale`` archives from it.
+
+    ``index.json`` goes up after every other file, so the maps keep working when a run stops
+    halfway. Until the removal is done it names the archives still to be removed.
+    """
+    from divelog_server.services.storage import guess_content_type
+
+    index_path = media / "tiles" / "index.json"
+    files = sorted(p for p in (media / "tiles").rglob("*") if p.is_file() and p != index_path)
+
+    async def put(key: str, data: bytes) -> None:
+        print(f"  put {key}", file=out)
+        await storage.put(key, data, guess_content_type(key))
 
     async def push() -> None:
-        index = await storage.get("tiles/index.json")
-        indexed = indexed_files(index) if index else set()
-        if not dry_run:
-            for path in files:
-                key = str(path.relative_to(media))
-                print(f"  put {key}", file=out)
-                await storage.put(key, path.read_bytes(), guess_content_type(key))
-        pages = storage.client.get_paginator("list_objects_v2").paginate(
-            Bucket=storage.bucket, Prefix="tiles/"
-        )
-        keys = [item["Key"] for page in pages for item in page.get("Contents", [])]
-        for key in keys:
-            name = key.removeprefix("tiles/")
-            if "/" in name or not name.endswith(".pmtiles") or name in current | {WORLD_FILE}:
-                continue
-            if name not in indexed and not is_ours(name):
-                continue
-            print(f"{'would remove' if dry_run else 'removed'} {key} from the bucket", file=out)
-            if not dry_run:
-                await storage.delete(key)
+        for path in files:
+            await put(str(path.relative_to(media)), path.read_bytes())
+        final = index_path.read_bytes()
+        if stale:
+            pending = json.loads(final) | {"removing": stale}
+            await put("tiles/index.json", json.dumps(pending).encode())
+            for name in stale:
+                await storage.delete(f"tiles/{name}")
+                print(f"removed tiles/{name} from the bucket", file=out)
+        await put("tiles/index.json", final)
 
     asyncio.run(push())
+
+
+def too_many(stale: Collection[str], present: Collection[str]) -> bool:
+    """Whether removing ``stale`` takes away more than half of the ``present`` archives."""
+    return 2 * len(set(stale) & set(present)) > len(present)
 
 
 def plan_archives(sites: list[Site], build: str | None) -> list[tuple[list[Site], dict[str, Any]]]:
@@ -313,10 +343,54 @@ def run(args: argparse.Namespace, out: TextIO) -> int:
     except PullError as exc:
         print(exc, file=out)
         return 1
+    if store.errors:
+        for error in store.errors:
+            print(error, file=out)
+        print("the log does not load cleanly; nothing was changed", file=out)
+        return 1
+    if store.commons is not None and not store.commons.sites:
+        print(f"the commons at {store.commons.root} holds no sites; nothing was changed", file=out)
+        return 1
     for site_id in sorted(store.sites):
         if not PLAIN_ID.fullmatch(site_id):
             print(f"skipped site {site_id!r}: the id is not a plain name", file=out)
     sites = placed_sites(store)
+    if not sites:
+        print("no site is placed; nothing was changed", file=out)
+        return 1
+
+    current = {entry["file"] for _, entry in plan_archives(sites, None)}
+    listed = indexed_files(index_path.read_bytes()) if index_path.exists() else set()
+
+    def is_ours(name: str) -> bool:
+        return name in listed or named_for(name, store.sites)
+
+    present = {p.name for p in tiles.glob("*.pmtiles") if p.is_file()}
+    present = {n for n in present if is_archive_name(n) and is_ours(n)}
+    stale = sorted({n for n in present | listed if is_ours(n)} - current)
+    storage = None
+    remote: set[str] = set()
+    if args.upload:
+        from divelog_server.services.storage import S3Storage
+
+        storage = S3Storage()
+        remote = bucket_archives(storage, is_ours, out)
+    remote_stale = sorted(remote - current)
+
+    refused = set()
+    if too_many(stale, present):
+        refused |= set(stale) & present
+    if too_many(remote_stale, remote):
+        refused |= set(remote_stale)
+    if refused and not args.remove_many:
+        print(
+            f"this removes more than half of the archives: {', '.join(sorted(refused))}; "
+            "check the log, then run again with --remove-many",
+            file=out,
+        )
+        if not args.dry_run:
+            return 1
+
     build = args.build or (None if args.dry_run else latest_build())
     world = world_entry(previous_world, tiles, build, args.force, out)
     archives = []
@@ -350,40 +424,30 @@ def run(args: argparse.Namespace, out: TextIO) -> int:
         if cut:
             tiles.mkdir(parents=True, exist_ok=True)
         for name in cut:
-            os.replace(Path(staging) / name, tiles / name)
+            shutil.move(Path(staging) / name, tiles / name)
 
-    current = {a["file"] for a in archives}
-    listed = indexed_files(index_path.read_bytes()) if index_path.exists() else set()
-
-    def is_ours(name: str) -> bool:
-        return name in listed or named_for(name, store.sites)
-
-    present = {p.name for p in tiles.glob("*.pmtiles") if p.is_file()}
-    for stale in sorted((present | listed) - current):
-        if not is_ours(stale):
-            continue
-        if args.dry_run:
-            print(f"would remove {stale}", file=out)
-            continue
-        (tiles / stale).unlink(missing_ok=True)
-        print(f"removed {stale}", file=out)
     if args.dry_run:
-        if args.upload:
-            upload(media, current, is_ours, out, dry_run=True)
+        for name in stale:
+            print(f"would remove {name}", file=out)
+        for name in remote_stale:
+            print(f"would remove tiles/{name} from the bucket", file=out)
         return 0
-    write_json(
-        index_path,
-        {
-            "note": (
-                "Basemap archives cut from the Protomaps planet build by `divelog tiles`. "
-                "© OpenStreetMap contributors (ODbL); served at /media/tiles/."
-            ),
-            "attribution": "© OpenStreetMap contributors · Protomaps",
-            "world": world,
-            "archives": archives,
-        },
-    )
+    index = {
+        "note": (
+            "Basemap archives cut from the Protomaps planet build by `divelog tiles`. "
+            "© OpenStreetMap contributors (ODbL); served at /media/tiles/."
+        ),
+        "attribution": "© OpenStreetMap contributors · Protomaps",
+        "world": world,
+        "archives": archives,
+    }
+    write_json(index_path, index | ({"removing": stale} if stale else {}))
+    for name in stale:
+        (tiles / name).unlink(missing_ok=True)
+        print(f"removed {name}", file=out)
+    if stale:
+        write_json(index_path, index)
     print(f"{len(archives)} archives + {WORLD_FILE} in {tiles}", file=out)
-    if args.upload:
-        upload(media, current, is_ours, out)
+    if storage is not None:
+        upload(storage, media, remote_stale, out)
     return 0
