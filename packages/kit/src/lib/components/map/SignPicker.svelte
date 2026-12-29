@@ -9,6 +9,7 @@
     OBJECT_KINDS,
     readRecent,
     rememberRecent,
+    TEXT_GROUP,
     type ObjectKind,
     type SignChoice,
   } from '#lib/core/dive/objects.js';
@@ -47,10 +48,11 @@
   const found = $derived(findChoices(choices, text));
   const sections = $derived.by(() => {
     if (finding) return found.length ? [{ group: 'Found', choices: found }] : [];
+    const signed = choices.filter((c) => c.group !== TEXT_GROUP);
     const last = recent
-      .map((kind) => choices.find((c) => c.kind === kind))
+      .map((kind) => signed.find((c) => c.kind === kind))
       .filter((c): c is SignChoice => !!c);
-    const groups = inGroups(choices, of === 'objects' ? OBJECT_GROUPS : MARK_GROUPS);
+    const groups = inGroups(signed, of === 'objects' ? OBJECT_GROUPS : MARK_GROUPS);
     return last.length ? [{ group: 'Last used', choices: last }, ...groups] : groups;
   });
   const keyOf = (group: string, kind: string) => `${group}|${kind}`;

@@ -599,3 +599,41 @@ describe('SiteMapView with broken shapes', () => {
     unmount(app);
   });
 });
+
+describe('a name without an object', () => {
+  const named: MapNode = {
+    ...node('t', 30),
+    type: 'object',
+    object_kind: 'text',
+    label: 'Cathedral',
+  };
+  const unnamed: MapNode = { ...node('u', 45), type: 'object', object_kind: 'text' };
+  const texts: SiteMap = { ...map, nodes: [...map.nodes, { ...named, depth: 12 }, unnamed] };
+
+  function drawn(editable: boolean) {
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, { target, props: { map: texts, editable } });
+    flushSync();
+    return { target, app };
+  }
+
+  it('is its name alone, without a sign, a depth or a kind for a screen reader', () => {
+    const { target, app } = drawn(false);
+    const marks = target.querySelectorAll('.node.name-only');
+    expect(marks).toHaveLength(1);
+    expect(marks[0].getAttribute('aria-label')).toBe('Cathedral');
+    expect(marks[0].hasAttribute('aria-roledescription')).toBe(false);
+    expect(marks[0].querySelectorAll('path, rect, circle:not(.hit)')).toHaveLength(0);
+    expect(marks[0].textContent?.trim()).toBe('Cathedral');
+    expect(marks[0].querySelector('text')?.getAttribute('text-anchor')).toBe('middle');
+    void unmount(app);
+  });
+
+  it('can still be found in an editor when it has no name yet', () => {
+    const { target, app } = drawn(true);
+    const marks = target.querySelectorAll('.node.name-only');
+    expect(marks).toHaveLength(2);
+    expect(marks[1].querySelector('text.unnamed')?.textContent?.trim()).toBe('Text');
+    void unmount(app);
+  });
+});

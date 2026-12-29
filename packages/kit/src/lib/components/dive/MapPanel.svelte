@@ -1,9 +1,11 @@
 <script lang="ts">
   import MapLegend from './MapLegend.svelte';
+  import MapSheet from './MapSheet.svelte';
   import SiteMapView from './SiteMapView.svelte';
   import SiteAttribution from './SiteAttribution.svelte';
   import type { Attribution, MapRef, SiteDiveRoute, SiteOrigin } from '#lib/core/dive/types.js';
-  import { mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { mapCredit, mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { overlayShapes } from '#lib/core/map/sheet.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { defaultTitle, mapSummary, normalizeSiteMap, routeKeys } from '#lib/core/dive/sitemap.js';
   import { overlayView } from '#lib/core/dive/overlay-view.js';
@@ -75,6 +77,22 @@
           )
           .filter((t) => t.path.length > 1),
   );
+
+  /** The sheet to print or save: the map, with the one dive that is shown on it. */
+  function sheet() {
+    const map = drawn!;
+    return {
+      map,
+      title: active.title || defaultTitle(map.kind),
+      subtitle: [
+        siteName,
+        selected ? `Dive #${selected.number}, ${formatDate(selected.date)}` : mapSummary(map),
+      ].join(' · '),
+      overlay: selected?.view ? overlayShapes(map, selected.view) : [],
+      note: selected?.view?.shown.note,
+      credit: fromCommons ? mapCredit(attribution) : undefined,
+    };
+  }
 
   const LABEL: Record<MapRef['collection'], string> = {
     drawn: 'Drawn',
@@ -185,6 +203,7 @@
         <MapLegend map={drawn} />
         <span class="muted dl-num">{defaultTitle(drawn.kind)} · {mapSummary(drawn)}</span>
       </div>
+      <MapSheet source={sheet} />
       {#if drawn.notes}<p class="muted prose">{drawn.notes}</p>{/if}
     {:else if active.url}
       <figure class={['image', { reference: active.collection === 'reference' }]}>

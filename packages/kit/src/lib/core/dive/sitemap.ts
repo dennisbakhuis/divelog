@@ -17,6 +17,7 @@ import {
   knownKind,
   OBJECT_KINDS,
   storedKind,
+  TEXT_KIND,
   type ObjectKind,
   type UnknownKind,
 } from './objects.js';
@@ -855,11 +856,11 @@ export function mapSummary(map: SiteMap): string {
   const parts: string[] = [];
   const depth = maxDepth(map);
   if (map.kind === 'stickmap') {
-    parts.push(`${map.nodes.length} stations`);
+    parts.push(`${map.nodes.filter((n) => !isTextNode(n)).length} stations`);
     parts.push(map.to_scale ? `${Math.round(totalLine(map))} m of line` : 'not to scale');
   } else {
-    const objects = map.nodes.filter((n) =>
-      ['platform', 'wreck', 'object', 'poi'].includes(n.type),
+    const objects = map.nodes.filter(
+      (n) => ['platform', 'wreck', 'object', 'poi'].includes(n.type) && !isTextNode(n),
     ).length;
     parts.push(`${objects} ${objects === 1 ? 'object' : 'objects'}`);
     const paths = map.lines.filter((l) => l.kind === 'path').length;
@@ -908,6 +909,11 @@ export function snap(value: number, grid: number): number {
   return Math.round(value / grid) * grid;
 }
 
+/** An object that is only a name on the map: it has no sign. */
+export function isTextNode(node: { type: string; object_kind: string | null }): boolean {
+  return node.type === 'object' && node.object_kind === TEXT_KIND;
+}
+
 /** Depth text as shown next to a station. */
 /** A depth reads "↓12 m", so it is never mistaken for a distance along the line. */
 export function depthLabel(depth: number | null): string {
@@ -941,16 +947,15 @@ export function legendKey(entry: LegendEntry): string {
 
 /** Only the symbols this map actually uses, in a stable order. */
 export function legendFor(map: SiteMap): LegendEntry[] {
-  const nodeTypes = new Set(map.nodes.map((n) => n.type));
+  const signed = map.nodes.filter((n) => !isTextNode(n));
+  const nodeTypes = new Set(signed.map((n) => n.type));
   const objectKinds = new Set(
-    map.nodes
-      .filter((n) => n.type === 'object' && n.object_kind)
-      .map((n) => knownKind(n.object_kind)),
+    signed.filter((n) => n.type === 'object' && n.object_kind).map((n) => knownKind(n.object_kind)),
   );
   const edgeStyles = new Set(map.edges.map((e) => e.style));
   const lineKinds = new Set(map.lines.map((l) => l.kind));
   const areaKinds = new Set(map.areas.map((a) => a.kind));
-  const hasDepth = [...map.nodes, ...map.lines, ...map.areas].some((x) => x.depth !== null);
+  const hasDepth = [...signed, ...map.lines, ...map.areas].some((x) => x.depth !== null);
   return [
     ...NODE_TYPES.filter(
       (t) => nodeTypes.has(t.type) && t.type !== 'station' && t.type !== 'object',

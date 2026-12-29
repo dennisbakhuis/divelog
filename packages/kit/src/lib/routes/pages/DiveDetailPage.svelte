@@ -22,8 +22,10 @@
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
   import SiteMapThumb from '#lib/components/dive/SiteMapThumb.svelte';
   import MapLegend from '#lib/components/dive/MapLegend.svelte';
+  import MapSheet from '#lib/components/dive/MapSheet.svelte';
+  import { overlayShapes } from '#lib/core/map/sheet.js';
   import SiteAttribution from '#lib/components/dive/SiteAttribution.svelte';
-  import { mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { mapCredit, mapFromCommons } from '#lib/core/dive/sharing.js';
   import DetailTop from '#lib/components/dive/DetailTop.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import Cartouche from '#lib/components/dive/Cartouche.svelte';
@@ -118,6 +120,24 @@
       : null,
   );
   const routeAnnotation = $derived(overlay?.shown ?? null);
+  /** The sheet to print or save: the map of this dive, with its route. */
+  function sheet() {
+    const map = diveMap!;
+    const site = dive.site;
+    return {
+      map,
+      title: map.title || defaultTitle(map.kind),
+      subtitle: [site?.name, `Dive #${dive.number}`, formatDate(dive.date)]
+        .filter(Boolean)
+        .join(' · '),
+      overlay: overlay ? overlayShapes(map, overlay) : [],
+      note: routeAnnotation?.note,
+      credit:
+        site && mapFromCommons({ ref: map.id, collection: 'drawn' }, site.origin)
+          ? mapCredit(site.attribution)
+          : undefined,
+    };
+  }
   const drawnMap = $derived.by(() => {
     if (diveMap) return diveMap;
     const site = dive.site;
@@ -503,6 +523,7 @@
         pins={routeAnnotation?.pins ?? []}
       />
       <MapLegend map={diveMap} />
+      <MapSheet source={sheet} />
       {#if dive.site && mapFromCommons({ ref: diveMap.id, collection: 'drawn' }, dive.site.origin)}
         <SiteAttribution
           origin={dive.site.origin}

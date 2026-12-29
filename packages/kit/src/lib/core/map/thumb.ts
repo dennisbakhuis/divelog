@@ -3,7 +3,7 @@
  * quantised SVG paths in a small integer frame, so a page of two hundred cards
  * ships a few hundred bytes per site instead of the full drawing.
  */
-import { extentOf, type MapPoint, type SiteMap } from '#lib/core/dive/sitemap.js';
+import { extentOf, isTextNode, type MapPoint, type SiteMap } from '#lib/core/dive/sitemap.js';
 
 /** The thumbnail's paths, each one `d` string per layer; empty layers are left out. */
 export type MapThumb = {
@@ -166,7 +166,9 @@ export function mapThumb(map: SiteMap, size = THUMB_SIZE): MapThumb | null {
     ].join('');
   const entries = dots(map.nodes.filter((n) => n.type === 'entry' || n.type === 'entrance'));
   const objects = dots(
-    map.nodes.filter((n) => n.type === 'object' || n.type === 'wreck' || n.type === 'platform'),
+    map.nodes.filter(
+      (n) => (n.type === 'object' || n.type === 'wreck' || n.type === 'platform') && !isTextNode(n),
+    ),
   );
 
   const thumb: MapThumb = {

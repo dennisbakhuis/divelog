@@ -13,10 +13,17 @@ export const OBJECT_GROUPS = [
   'To look at',
   'Nature',
   'Animals',
+  'Only a name',
   'Other',
 ] as const;
 
 export type ObjectGroup = (typeof OBJECT_GROUPS)[number];
+
+/** The kind without a sign: only a name on the map. */
+export const TEXT_KIND = 'text';
+
+/** The group of `TEXT_KIND`: pickers leave it out of their groups; editors offer it apart. */
+export const TEXT_GROUP = 'Only a name' satisfies ObjectGroup;
 
 /** Something a sign can be chosen for: an object of a map, or a mark of a dive. */
 export type SignChoice<Kind extends string = string> = {
@@ -565,6 +572,12 @@ const KINDS = [
     terms: ['rog', 'stingray', 'pijlstaartrog', 'manta', 'adelaarsrog', 'rochen'],
   },
   {
+    kind: 'text',
+    label: 'Only a name',
+    group: TEXT_GROUP,
+    terms: ['text', 'tekst', 'naam', 'name', 'label', 'opschrift', 'schrift', 'beschriftung'],
+  },
+  {
     kind: 'other',
     label: 'Other object',
     group: 'Other',
@@ -664,7 +677,7 @@ export function guessKind(name: string): ObjectKind | null {
   const words = text.split(' ');
   let best: { kind: ObjectKind; score: number } | null = null;
   for (const choice of OBJECT_KINDS) {
-    if (choice.kind === 'other') continue;
+    if (choice.kind === 'other' || choice.kind === TEXT_KIND) continue;
     const names = [...choice.label.split(' / '), ...choice.terms].map(plain);
     for (const term of names) {
       const whole = text === term || (!TOO_LOOSE.has(term) && ` ${text} `.includes(` ${term} `));

@@ -3842,6 +3842,7 @@ export interface components {
             | 'crab'
             | 'seal'
             | 'ray'
+            | 'text'
             | 'other'
           )
         | string
@@ -3999,6 +4000,7 @@ export interface components {
             | 'crab'
             | 'seal'
             | 'ray'
+            | 'text'
             | 'other'
           )
         | string

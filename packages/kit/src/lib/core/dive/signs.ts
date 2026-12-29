@@ -660,6 +660,10 @@ export const OBJECT_SIGNS: Record<NewKind, { family: SignFamily; parts: Sign }> 
       ['cut', dot(2, -4, 0.9)],
     ],
   },
+  text: {
+    family: 'gear',
+    parts: [['line', 'M-10 6L-5 -7L0 6M-8 1.5H-2M3 0Q9 -3 9 1.5V6M9 2Q3 1.5 3 4.5Q4 7.5 9 4.5']],
+  },
 };
 
 /** The sign of a kind drawn from this list; null for the older ones, drawn in `MapGlyph`. */

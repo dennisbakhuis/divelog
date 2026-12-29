@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from 'vitest';
+import { describe, expect, it, beforeAll, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import MapPanel from './MapPanel.svelte';
 import type { MapRef, SiteDiveRoute } from '#lib/core/dive/types.js';
@@ -180,6 +180,36 @@ describe('MapPanel dive overlays', () => {
 
     unmount(app);
     target.remove();
+  });
+
+  it('prints the map with the one dive that is shown, and without any with all of them', () => {
+    vi.stubGlobal('print', vi.fn());
+    const target = document.createElement('div');
+    document.body.append(target);
+    const app = mount(MapPanel, { target, props: { maps, siteName: 'Site', routes } });
+    flushSync();
+    const press = (name: string) => {
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click();
+      flushSync();
+    };
+    const printed = () => document.querySelector('#dl-print-sheet')!.textContent;
+
+    press('Print');
+    expect(printed()).not.toContain('Way in');
+    press('11 Feb 2026 · #5, First');
+    press('Print');
+    expect(printed()).toContain('Site · Dive #5');
+    expect(printed()).toContain('Way in');
+    expect(printed()).toContain('short one');
+    expect([...target.querySelectorAll('.map-sheet button')].map((b) => b.textContent)).toEqual([
+      'Print',
+      'Save as picture',
+    ]);
+
+    unmount(app);
+    target.remove();
+    document.querySelector('#dl-print-sheet')?.remove();
+    vi.unstubAllGlobals();
   });
 
   it('overlays every free-drawn track with all dives, and only the chosen one otherwise', () => {

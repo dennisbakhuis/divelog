@@ -12,9 +12,12 @@ import {
   objectLabel,
   readRecent,
   rememberRecent,
+  TEXT_GROUP,
+  TEXT_KIND,
 } from './objects.js';
 import { MARK_SIGNS, objectSign } from './signs.js';
-import { legendFor, normalizeSiteMap } from './sitemap.js';
+import { legendFor, mapSummary, normalizeSiteMap } from './sitemap.js';
+import { mapThumb } from '../map/thumb.js';
 
 const kinds = (text: string) => findChoices(OBJECT_KINDS, text).map((c) => c.kind);
 
@@ -149,5 +152,28 @@ describe('the last used', () => {
     expect(readRecent('objects')).toEqual([]);
     localStorage.setItem('dl-recent:objects', 'nonsense');
     expect(readRecent('objects')).toEqual([]);
+  });
+});
+
+describe('a name without an object', () => {
+  const map = normalizeSiteMap({
+    kind: 'sitemap',
+    nodes: [
+      { id: 'a', x: 0, y: 0, type: 'object', object_kind: 'text', label: 'Deep end', depth: 9 },
+    ],
+  });
+
+  it('is found by Dutch and English words, apart from the other groups', () => {
+    for (const word of ['tekst', 'naam', 'text', 'only a name'])
+      expect(kinds(word)[0]).toBe(TEXT_KIND);
+    expect(OBJECT_KINDS.find((k) => k.kind === TEXT_KIND)?.group).toBe(TEXT_GROUP);
+    expect(guessKind('Naambord')).not.toBe(TEXT_KIND);
+    expect(guessKind('tekst')).toBeNull();
+  });
+
+  it('is not in the legend and not counted as an object', () => {
+    expect(legendFor(map)).toEqual([]);
+    expect(mapSummary(map)).toBe('0 objects · max 9 m');
+    expect(mapThumb(map)?.objects).toBeUndefined();
   });
 });

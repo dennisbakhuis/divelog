@@ -18,6 +18,15 @@ export { default as DiveTable } from './components/dive/DiveTable.svelte';
 export { default as DiveTimeline } from './components/dive/DiveTimeline.svelte';
 export { default as Gallery } from './components/dive/Gallery.svelte';
 export { default as MapGlyph } from './components/dive/MapGlyph.svelte';
+export { default as MapSheet } from './components/dive/MapSheet.svelte';
+export {
+  buildSheet,
+  printSheet,
+  savePicture,
+  sheetPng,
+  signMarkup,
+  type SheetSource,
+} from './components/dive/map-sheet.js';
 export { default as MapKey } from './components/dive/MapKey.svelte';
 export { default as MapLegend } from './components/dive/MapLegend.svelte';
 export { default as MapOptions } from './components/dive/MapOptions.svelte';

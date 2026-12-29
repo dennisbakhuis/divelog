@@ -15,6 +15,7 @@
     edgeKey,
     edgeLength,
     extentOf,
+    isTextNode,
     mapBounds,
     maxDepth,
     orderedAreas,
@@ -1272,6 +1273,10 @@
   }
 
   const scaleBar = $derived(gridStep);
+  // A name-only object without a name is nothing to a reader; an editor still shows it.
+  const shownNodes = $derived(
+    editable ? map.nodes : map.nodes.filter((n) => !isTextNode(n) || n.label),
+  );
   // A shape without points has no place for its name.
   const areas = $derived(orderedAreas(map).filter((a) => a.points.length));
   const lines = $derived(map.lines.filter((l) => l.points.length));
@@ -1301,7 +1306,9 @@
 
   /** What an object is, for a screen reader; null for a station or an object without a kind. */
   function kindOf(node: MapNode): string | null {
-    return node.type === 'object' && node.object_kind ? objectLabel(node.object_kind) : null;
+    return node.type === 'object' && node.object_kind && !isTextNode(node)
+      ? objectLabel(node.object_kind)
+      : null;
   }
 
   function nodeOnRoute(id: string): boolean {
@@ -1315,6 +1322,8 @@
   const SOUNDING = 12;
   const NOTE = 12;
   const LEADING = 1.3;
+  // What an editor shows for a name-only object that has none yet, so it can be found again.
+  const UNNAMED = 'Text';
   // Depths under the names appear once the reader has zoomed in this far past the opening view.
   const SOUNDING_ZOOM = 1.4;
   const soundings = $derived(editable || zoom / zoomOf(home) >= SOUNDING_ZOOM - 1e-6);
@@ -1525,6 +1534,16 @@
       const at = screen(node);
       const r = glyphRadius(node, unit / zoomed);
       const id = `n:${node.id}`;
+      if (isTextNode(node)) {
+        const words = node.label || (editable ? UNNAMED : '');
+        if (!words) return;
+        const w = textWidth(words, NAME);
+        const h = lineH(NAME);
+        const spot = put(node, node, w, h) ?? { fixed: true, options: centred(at, w, h) };
+        candidates.push({ id, priority: PRIORITY.object, ...spot });
+        obstacles.push({ ...spot.options[0].box, owner: id });
+        return;
+      }
       obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
       // What is being edited is always readable, however crowded the map is.
       const chosen = stops && selection?.node === node.id;
@@ -2176,7 +2195,8 @@
       {#if acts}{@render layers?.({ place: 'under', ...layer })}{/if}
 
       <g class="nodes">
-        {#each map.nodes as node (node.id)}
+        {#each shownNodes as node (node.id)}
+          {const text = $derived(isTextNode(node))}
           {const name = $derived(nodeText(`n:${node.id}`, node, node.label ? NAME : SOUNDING))}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <g
@@ -2186,6 +2206,7 @@
                 selected: selection?.node === node.id,
                 'off-route': !nodeOnRoute(node.id),
                 turn: turn === node.id,
+                'name-only': text,
               },
             ]}
             data-hit="node"
@@ -2194,9 +2215,11 @@
             role={stops ? 'button' : 'img'}
             tabindex={stops ? 0 : undefined}
             aria-roledescription={node.label ? (kindOf(node) ?? undefined) : undefined}
-            aria-label={[node.label || (kindOf(node) ?? node.type), depthLabel(node.depth)]
-              .filter(Boolean)
-              .join(', ')}
+            aria-label={text
+              ? node.label || UNNAMED
+              : [node.label || (kindOf(node) ?? node.type), depthLabel(node.depth)]
+                  .filter(Boolean)
+                  .join(', ')}
             onpointerdown={(e) => nodeDown(e, node)}
             onclick={(e) => {
               if (editable && (onNodeClick || onNodeMove)) e.stopPropagation();
@@ -2212,7 +2235,7 @@
               class="hit"
               r={Math.max((coarse ? REACH : 14) * k, isObject(node) ? (node.size ?? 0) / 4 : 0)}
             />
-            {#if stops && selection?.node === node.id}
+            {#if stops && selection?.node === node.id && !text}
               <circle class="chosen-ring" r={12 * k} />
             {/if}
             {#if turn === node.id}
@@ -2234,12 +2257,14 @@
                   ? `rotate(${node.turn + rotation})`
                   : undefined}
               >
-                <MapGlyph
-                  type={node.type}
-                  objectKind={node.object_kind}
-                  color={node.color}
-                  k={glyph(node)}
-                />
+                {#if !text}
+                  <MapGlyph
+                    type={node.type}
+                    objectKind={node.object_kind}
+                    color={node.color}
+                    k={glyph(node)}
+                  />
+                {/if}
               </g>
               {#if name}
                 {const sounding = $derived(
@@ -2247,13 +2272,17 @@
                 )}
                 <text
                   pointer-events={placing ? 'none' : undefined}
-                  class={[node.label ? 'label' : 'depth', { land: LAND_TYPES.has(node.type) }]}
+                  class={[
+                    node.label ? 'label' : text ? 'unnamed' : 'depth',
+                    { land: LAND_TYPES.has(node.type) },
+                  ]}
+                  style:fill={text && node.label ? node.color : undefined}
                   x={name.x}
                   y={name.y}
                   text-anchor={name.anchor}
-                  font-size={(node.label ? NAME : SOUNDING) * k}
+                  font-size={(node.label || text ? NAME : SOUNDING) * k}
                 >
-                  {node.label || depthLabel(node.depth)}
+                  {node.label || (text ? UNNAMED : depthLabel(node.depth))}
                 </text>
                 {#if sounding}
                   <text
@@ -3064,6 +3093,14 @@
     .editable .node:hover :global(.object) {
       color: inherit;
     }
+  }
+  .node.name-only.selected text {
+    fill: var(--dl-color-accent2);
+    text-decoration: underline;
+  }
+  .unnamed {
+    fill: var(--map-ink);
+    opacity: 0.45;
   }
   .label {
     fill: var(--map-ink);

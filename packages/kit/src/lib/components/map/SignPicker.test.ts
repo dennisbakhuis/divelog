@@ -40,12 +40,23 @@ describe('SignPicker', () => {
 
   it('offers every object and every mark in groups', () => {
     const objects = open({ of: 'objects' });
-    expect(objects.names()).toHaveLength(OBJECT_KINDS.length);
+    expect(objects.names()).toHaveLength(OBJECT_KINDS.length - 1);
+    expect(objects.names()).not.toContain('Only a name');
+    expect(objects.heads()).not.toContain('Only a name');
     expect(objects.heads()[0]).toBe('On wheels');
     objects.close();
     const marks = open({ of: 'marks' });
     expect(marks.names()).toHaveLength(MARK_KINDS.length);
     marks.close();
+  });
+
+  it('keeps "Only a name" out of the last used, and finds it by "tekst"', () => {
+    rememberRecent('objects', 'text');
+    const p = open({ of: 'objects' });
+    expect(p.names()).not.toContain('Only a name');
+    p.type('tekst');
+    expect(p.names()).toEqual(['Only a name']);
+    p.close();
   });
 
   it('puts the last used first', () => {

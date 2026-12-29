@@ -135,6 +135,7 @@ MapObjectKind = Literal[
     "crab",
     "seal",
     "ray",
+    "text",
     "other",
 ]
 KIND_NAME = r"^[a-z0-9][a-z0-9_-]{0,39}$"

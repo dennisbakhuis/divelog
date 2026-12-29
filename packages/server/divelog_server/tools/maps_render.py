@@ -94,11 +94,16 @@ def hex_colour(value: str) -> Colour:
     return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
 
 
+def is_text(node: MapNode) -> bool:
+    """Whether ``node`` is only a name on the map, drawn without a sign."""
+    return node.type == "object" and node.object_kind == "text"
+
+
 def map_points(record: SiteMapRecord) -> list[Point]:
     """Every coordinate the drawing uses: nodes, area outlines and line vertices."""
     points = [(n.x, n.y) for n in record.nodes]
     for node in record.nodes:
-        if node.size:
+        if node.size and not is_text(node):
             points += footprint(node.x, node.y, node.size, node.turn or 0)
     for area in record.areas:
         points += [(p.x, p.y) for p in area.points]
@@ -261,6 +266,11 @@ def render(record: SiteMapRecord) -> Image.Image:
             else:
                 draw.text(frame.px(place.x, place.y), plain(line.label), fill=MUTED, font=labels)
     for node in record.nodes:
+        if is_text(node):
+            spot = moved_label(node, node.x, node.y) or (node.x, node.y)
+            colour = hex_colour(node.color) if node.color else INK
+            draw.text(frame.px(*spot), plain(node.label), fill=colour, font=labels, anchor="mm")
+            continue
         x, y = frame.px(node.x, node.y)
         radius = 9 if node.type in ("entrance", "entry") else 6
         colour = NODE_COLOUR.get(node.type, INK)

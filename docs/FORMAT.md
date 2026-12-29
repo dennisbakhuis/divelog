@@ -281,6 +281,10 @@ and `bicycle` to `other`. Another word of lowercase letters, digits, `_` and `-`
 taken for a kind of a newer version: it is shown as "Other object" and saved as it is.
 `divelog validate` warns about it, since it may be a typo.
 
+The kind `text` is only a name, with no sign: `label` is drawn centred on the node's place (moved
+by `label_dx` and `label_dy` as any name), in `color` when set. `depth`, `size` and `turn` are not
+drawn, and the legend does not list it. Without a `label` it shows nothing outside an editor.
+
 ```json
 {
  "version": 3,

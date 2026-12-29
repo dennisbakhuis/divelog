@@ -468,6 +468,7 @@
                 "crab",
                 "seal",
                 "ray",
+                "text",
                 "other"
               ],
               "type": "string"

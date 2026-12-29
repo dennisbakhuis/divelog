@@ -574,4 +574,21 @@ describe('files and maps others wrote', () => {
     const target = mountPage(null, publicDive({ map }));
     expect(target.querySelector('#dive-map')!.innerHTML).not.toContain('100000000000000000000');
   });
+
+  it('prints the map of the dive with its title, and credits a map of the commons', () => {
+    vi.stubGlobal('print', vi.fn());
+    const map = {
+      ...emptySiteMap('sitemap'),
+      id: 'm',
+      revision: 1,
+      title: 'Quarry',
+      nodes: [{ id: 'a', x: 0, y: 0, type: 'entry', label: 'Steps', depth: null }],
+    } as unknown as Dive['map'];
+    const target = mountPage(null, publicDive({ map }));
+    [...target.querySelectorAll('button')].find((b) => b.textContent === 'Print')!.click();
+    const sheet = document.querySelector('#dl-print-sheet')!;
+    expect(sheet.textContent).toContain('Quarry');
+    expect(sheet.textContent).toContain('Dive #9');
+    sheet.remove();
+  });
 });

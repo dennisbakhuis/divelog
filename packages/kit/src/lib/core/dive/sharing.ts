@@ -59,6 +59,11 @@ export function mapFromCommons(
   return !isPersonalMapId(name);
 }
 
+/** Who drew a map of the commons, for where its drawing is shown outside the page. */
+export function mapCredit(attribution: Attribution | null): string {
+  return `Map © ${sourceName(attribution?.source)} contributors, CC BY-SA 4.0`;
+}
+
 /** The admin's origin filter over the site list. */
 export type OriginFilter = 'all' | 'personal' | 'commons' | 'stale';
 

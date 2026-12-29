@@ -102,3 +102,30 @@ def test_an_object_with_a_size_fits_in_the_picture() -> None:
     record = SiteMapRecord.model_validate({"id": "x-1", "site_id": "x", **drawing(size=100)})
     xs = [x for x, _ in map_points(record)]
     assert (min(xs), max(xs)) == (-20, 80)
+
+
+async def test_a_name_without_an_object_is_kept(
+    owner_client: httpx.AsyncClient, store: Store
+) -> None:
+    data = drawing(object_kind="text")
+    created = await owner_client.post("/api/v1/admin/sites/ressel/maps", json={"data": data})
+    assert created.status_code == 201, created.text
+    map_id = created.json()["id"]
+    assert created.json()["nodes"][1]["object_kind"] == "text"
+    stored = json.loads(store.map_path(map_id).read_text(encoding="utf-8"))
+    assert (stored["nodes"][1]["object_kind"], stored["nodes"][1]["label"]) == ("text", "Bus")
+    assert not NEW & set(stored["nodes"][1])
+    assert "text" in get_args(MapObjectKind)
+
+
+def test_the_picture_shows_only_the_name_of_a_text() -> None:
+    def picture(**node: Any) -> bytes:
+        record = SiteMapRecord.model_validate({"id": "x-1", "site_id": "x", **drawing(**node)})
+        return render(record).tobytes()
+
+    text = picture(object_kind="text")
+    assert text != picture(object_kind="other")
+    assert picture(object_kind="text", size=40, color="#000000") == picture(
+        object_kind="text", color="#000000"
+    )
+    assert picture(object_kind="text", label="") != text
