@@ -286,6 +286,10 @@ describe('the dive page opened from a mailed sign link', () => {
       ['See the map of the dive', true],
       ['Back to signing the dive', true],
     ]);
+    expect(
+      signer.querySelector('.to-sign')!.previousElementSibling!.querySelector('svg.sitemap'),
+      'right under the drawing',
+    ).not.toBeNull();
     expect(prints(signer), 'no buttons to print between the map and the way back').toBe(false);
     destroy?.();
     expect(prints(mountPage(null, mapped))).toBe(true);

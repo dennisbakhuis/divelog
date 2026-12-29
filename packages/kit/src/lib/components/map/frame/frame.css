@@ -190,7 +190,10 @@
   background: var(--dl-color-bg);
 }
 
-/* A phone on its side with the keyboard: the label beside what is typed. */
+/* A phone on its side with the keyboard: one field, its label beside what is typed. */
+:is(.map-frame, #map-frame).only-field .overlay-strip > :not(:focus-within) {
+  display: none;
+}
 :is(.map-frame, #map-frame).only-field .dl-field {
   flex-direction: row;
   align-items: center;

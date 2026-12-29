@@ -36,7 +36,7 @@ type Props = Partial<{
 }>;
 
 function editor(maps: SiteMapOut[], props: Props = {}) {
-  const state = $state({ open: true, value: props.value ?? null });
+  const state = $state({ open: true, value: props.value ?? null, saved: props.saved });
   const onchange = vi.fn((a: DiveMapAnnotation | null) => (state.value = a));
   const onsaved = vi.fn();
   const onclose = vi.fn(() => (state.open = false));
@@ -47,7 +47,9 @@ function editor(maps: SiteMapOut[], props: Props = {}) {
     props: {
       maps,
       siteId: props.siteId ?? 'site',
-      saved: props.saved,
+      get saved() {
+        return state.saved;
+      },
       saves: props.saves ?? false,
       help: props.help ?? null,
       number: props.number ?? null,
@@ -111,6 +113,11 @@ function editor(maps: SiteMapOut[], props: Props = {}) {
     set: (value: DiveMapAnnotation | null, open: boolean) => {
       state.value = value;
       state.open = open;
+      flushSync();
+    },
+    /** The form around the editor hears what is stored now. */
+    store: (saved: DiveMapAnnotation | null) => {
+      state.saved = saved;
       flushSync();
     },
     hint: () => dialog().querySelector('.hint')?.textContent?.replace(/\s+/g, ' ').trim(),
@@ -747,6 +754,16 @@ describe('OverlayEditor, nothing lost', () => {
     ed.set(at.stored, false);
     ed.set(at.stored, true);
     expect(ed.button('Looks right')).toBeUndefined();
+  });
+
+  it('does not take what the form stored a moment ago for the work of another', async () => {
+    const at = server(null);
+    const ed = editor([lake], { ...saves, saved: note('removed with the form') });
+    ed.store(null);
+    ed.at(40, 40);
+    ed.press('Save');
+    await settle();
+    expect(places(at.stored)).toEqual([[40, 40]]);
   });
 
   it('gives my drawing back with Undo after the other was taken', async () => {

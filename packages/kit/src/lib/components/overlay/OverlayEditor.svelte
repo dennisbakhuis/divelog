@@ -282,6 +282,16 @@
     restored = { at: kept.savedAt, more };
   }
 
+  // The form around the editor may hear only now that what it saved is stored.
+  let known: DiveMapAnnotation | null | undefined;
+  $effect(() => {
+    const now = saved;
+    untrack(() => {
+      if (open && known !== undefined && now !== undefined && sameStored(base, known)) base = now;
+      known = now;
+    });
+  });
+
   /** What has happened to the map since the dive was drawn on it. */
   function look() {
     if (!value || !help || value.map_id !== desk.map?.id) return;

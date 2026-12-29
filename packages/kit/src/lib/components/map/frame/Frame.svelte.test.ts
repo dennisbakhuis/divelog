@@ -424,6 +424,19 @@ describe('Frame with a sheet and Find', () => {
     expect(onpick).toHaveBeenCalledWith(items[0], { enter: false });
   });
 
+  it('has the button in the corner under a message on a phone', () => {
+    size(393, 695);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(52);
+    const corner = part('<button>Other map</button>');
+    const { q } = frame({ corner, message: { kind: 'status', text: '0 of 3 points are placed.' } });
+    flushSync();
+    expect(q<HTMLElement>('.corner')!.style.top).toBe('68px');
+    q<HTMLButtonElement>('button[aria-label="Hide the message"]')!.click();
+    flushSync();
+    expect(q<HTMLElement>('.corner')!.style.top).toBe('8px');
+    vi.restoreAllMocks();
+  });
+
   it('closes a sheet on a tap on the drawing, and keeps the tap from it', () => {
     size(393, 695);
     const onclose = vi.fn();

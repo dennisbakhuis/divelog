@@ -103,6 +103,5 @@
   .compact .note {
     font-size: var(--dl-text-label);
     font-style: italic;
-    white-space: nowrap;
   }
 </style>

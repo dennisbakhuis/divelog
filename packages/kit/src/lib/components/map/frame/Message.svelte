@@ -7,11 +7,23 @@
   /** How long a status without a button stays. */
   const STAYS = 6000;
 
-  let { message }: { message: FrameMessage | null } = $props();
+  let {
+    message,
+    height = $bindable(0),
+  }: {
+    message: FrameMessage | null;
+    /** How high it stands in the drawing, for what stays clear of it. */
+    height?: number;
+  } = $props();
 
   let read = $state('');
   const key = $derived(message ? `${message.id ?? ''}\n${message.text}` : '');
   const leaves = $derived(message?.kind === 'status' && !message.actions?.length);
+
+  let box = $state<HTMLElement>();
+  $effect(() => {
+    height = key && box ? box.offsetHeight : 0;
+  });
 
   $effect(() => {
     if (!key) {
@@ -26,7 +38,7 @@
 </script>
 
 {#if message && key !== read}
-  <div class={['message', message.kind]}>
+  <div class={['message', message.kind]} bind:this={box}>
     <p role={message.kind}>{message.text}</p>
     {#each message.actions ?? [] as action, i (action.label)}
       {#if action.href}
