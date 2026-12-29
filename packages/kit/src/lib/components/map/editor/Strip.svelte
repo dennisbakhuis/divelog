@@ -133,7 +133,7 @@
 
 {#snippet widths(node: MapNode)}
   {#if !ed.water}
-    <div class="wide-only">
+    <div class="widths">
       <NumberField
         framed
         label="Left, m"
@@ -197,6 +197,7 @@
         autocomplete="off"
         enterkeyhint={shot.key === 'depth' ? 'done' : 'next'}
         value={ed.numbers[shot.key]}
+        onfocus={(e) => e.currentTarget.select()}
         oninput={(e) => setShot(shot.key, e.currentTarget.value)}
         onkeydown={(e) => onShotKey(e, shot.key)}
       />
@@ -273,15 +274,15 @@
   <button type="button" class="dl-chip seek" onclick={() => onfind()}>Find</button>
   <button type="button" class="dl-chip" onclick={() => (ed.panel = 'picker')}>All objects</button>
 {:else if node}
-  {@render depth(node.id, node.depth, ed.depthGuess)}
-  {@render name(node.id, node.label)}
-  {#if ed.water}
-    {@render kind(node)}
-  {:else}
-    <div class="wide-only">{@render kind(node)}</div>
-    {@render widths(node)}
-    {#if ed.tool === 'station'}{@render numbersKey()}{/if}
-  {/if}
+  <div class={['station', { cave: !ed.water, drawing: ed.tool === 'station' }]}>
+    {@render depth(node.id, node.depth, ed.depthGuess)}
+    {@render name(node.id, node.label)}
+    <div class="more">
+      {@render kind(node)}
+      {@render widths(node)}
+    </div>
+    {#if !ed.water && ed.tool === 'station'}{@render numbersKey()}{/if}
+  </div>
 {:else if ed.tool === 'station'}
   {#if !started}
     <SelectField
@@ -368,15 +369,28 @@
 
 <style>
   .slot,
-  .wide-only {
+  .station,
+  .more,
+  .widths {
     display: contents;
   }
   .slot.grow > :global(*) {
     flex: 1 1 0;
     min-width: 0;
   }
-  :global(.map-frame:not(.wide)) .wide-only {
+  /* A phone has room for all of a chosen station while no line is laid and no name is typed. */
+  :global(.map-frame:not(.wide)) .cave.drawing .more,
+  :global(.map-frame:not(.wide)) .cave:has(.grow :global(:focus)) .more {
     display: none;
+  }
+  :global(.map-frame:not(.wide)) .cave:not(.drawing) {
+    --dl-field-width: 60px;
+    & :global(.dl-field) {
+      padding-inline: 6px;
+    }
+    & .more > :global(.choose) {
+      --dl-field-width: 84px;
+    }
   }
   .shot {
     flex: 1 1 0;

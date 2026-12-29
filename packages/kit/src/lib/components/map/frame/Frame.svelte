@@ -635,7 +635,9 @@
     touch-action: none;
   }
   .state {
+    display: flex;
     flex: 1;
+    align-items: center;
     min-width: 0;
     padding-left: 2px;
     line-height: 1.25;
@@ -650,7 +652,12 @@
     font-weight: 600;
   }
   .state a {
-    display: inline-block;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
     color: var(--dl-color-link);
     text-decoration: underline;
     text-underline-offset: 3px;

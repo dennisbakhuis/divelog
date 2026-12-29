@@ -237,7 +237,8 @@ function tap(state: OverlayState, act: Act): void {
     const near = handlesFor(state, part)
       .map((index) => ({ index, off: distance(part.points[index], act) }))
       .sort((a, b) => a.off - b.off)[0];
-    if (body.what === 'body' && near && near.off <= (act.pointer === 'touch' ? 18 : 8) * state.k)
+    const finger = (act.pointer === 'touch' ? 18 : 8) * state.k;
+    if (body.what === 'body' && near && near.off <= finger)
       return takePoint(state, part, near.index);
     const pass = passesAt(state.overlay, act, reachOf(state, act.pointer) * 2).find(
       (p) => p.part === part.id,
@@ -245,7 +246,12 @@ function tap(state: OverlayState, act: Act): void {
     const legs = ringOf(part).length - 1;
     if (legs < 1) return;
     const leg = body.what === 'mid' ? body.leg : Math.min(legs - 1, Math.floor(body.at));
-    const at = pass && pass.leg === leg ? pass.at : body.what === 'mid' ? 0.5 : body.at - leg;
+    const along = pass && pass.leg === leg ? pass.at : body.what === 'mid' ? 0.5 : body.at - leg;
+    // A tap at a station of the route means that station, for "End here" and "Turned here".
+    const [a, b] = ringOf(part)
+      .slice(leg, leg + 2)
+      .map((p) => distance(p, act));
+    const at = Math.min(a, b) > finger ? along : a <= b ? 0 : 1;
     return state.select({
       type: 'stretch',
       part: part.id,

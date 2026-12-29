@@ -331,6 +331,41 @@ describe('OverlayEditor on a stick map', () => {
     expect(ed.current()?.parts?.[0].points.map((p) => p.node)).toEqual(['a', 'b', 'c', 'd']);
     ed.destroy();
   });
+
+  it('ends or starts a route along the line at any station of it', () => {
+    const ed = editor([CAVE]);
+    ed.at(300, 0, node('d'));
+    const stations = () => ed.current()?.parts?.[0].points.map((p) => p.node);
+    expect(stations()).toEqual(['a', 'b', 'c', 'd']);
+    ed.press('Select');
+    const id = ed.current()!.parts![0].id;
+    const nearB = () => ed.at(101, 0, { on: 'extra', id: `part:${id}`, at: 1.01 });
+    nearB();
+    ed.press('End here');
+    expect(stations()).toEqual(['a', 'b']);
+    ed.press('Undo');
+    ed.press('Select');
+    nearB();
+    ed.press('Start here');
+    expect(stations()).toEqual(['b', 'c', 'd']);
+    ed.destroy();
+  });
+
+  it('offers a piece beside the line for the map, also on a route that was on it before', () => {
+    const ed = editor([CAVE], { saves: true, number: 7 });
+    ed.at(200, 0, node('c'));
+    ed.press('Free line');
+    ed.at(200, 60);
+    ed.at(200, 90);
+    ed.press('Select');
+    const id = 'part:1';
+    ed.at(200, 40, { on: 'extra', id, at: 2.6 });
+    expect(ed.button('Add to the map')).toBeTruthy();
+    ed.at(900, 900);
+    ed.at(50, 0, { on: 'extra', id, at: 0.5 });
+    expect(ed.button('Add to the map')).toBeUndefined();
+    ed.destroy();
+  });
 });
 
 describe('OverlayEditor keys', () => {

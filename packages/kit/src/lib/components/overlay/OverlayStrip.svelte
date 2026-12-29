@@ -9,7 +9,7 @@
   import { MARK_SIGNS } from '#lib/core/dive/signs.js';
   import type { MarkKind } from '#lib/core/dive/marks.js';
   import { updatePin, type DiveMapPin } from '#lib/core/dive/sitemap.js';
-  import { kindAt } from './handles.js';
+  import { kindAt, legsOnLine } from './handles.js';
   import type { OverlayState } from './state.svelte.js';
   import { clearRoute, startHere, straightInstead } from './tools/route.js';
   import { isFree, setStretchKind } from './tools/select.js';
@@ -90,6 +90,11 @@
     const at = chosen?.type === 'point' ? { part: chosen.part, point: chosen.index } : null;
     const turn = chosen?.type === 'turn' ? desk.overlay.turned : null;
     const going = resume && desk.parts.find((p) => p.id === resume.part);
+    const within = chosen?.type === 'stretch' ? chosen : null;
+    if (within) {
+      desk.commit(shorten(desk.shownMap!, desk.overlay, within, end));
+      return desk.select(null);
+    }
     const spot =
       at ??
       turn ??
@@ -111,6 +116,15 @@
     desk.set({ resume: null });
     if (desk.tool === 'route') desk.use('select');
   }
+
+  /** The chosen piece lies beside the line of the cave: a new line for the map. */
+  const offLine = $derived(
+    canAdd &&
+      desk.cave &&
+      chosen?.type === 'stretch' &&
+      !!part &&
+      (isFree(desk, part) || !legsOnLine(desk.shownMap!, part)[chosen.leg]),
+  );
 
   const atEnd = (end: 'start' | 'end') => !!resume && resume.end === end;
 </script>
@@ -237,9 +251,9 @@
       onchange={(value) =>
         setStretchKind(desk, value === 'scooter' || value === 'surface' ? value : null)}
     />
-    {#if canAdd && desk.cave && isFree(desk, part)}
-      {@render button('Add to the map', () => onadd(part.id))}
-    {/if}
+    {#if offLine}{@render button('Add to the map', () => onadd(part.id))}{/if}
+    {@render button('End here', () => cut('end'))}
+    {@render button('Start here', () => cut('start'))}
   {:else if chosen?.type === 'point' || chosen?.type === 'turn'}
     {@render button('End here', () => cut('end'))}
     {@render button('Start here', () => cut('start'))}
