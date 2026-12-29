@@ -15,6 +15,7 @@
  * deletions, the public sign page and its post; every mail "sent" is listed at
  * `GET /_e2e/mails` (`?to=` filters by address) as `[{to, subject, text}]`, and the mailed
  * links point at E2E_SITE_URL (default http://localhost:E2E_APP_PORT, port 4399).
+ * `GET /api/v1/_e2e/headers` gives the request headers back, to see what the app forwards.
  * `POST /api/v1/auth/magic-link` answers 202 with `{status, valid_minutes: 2}`.
  * Usage: node e2e/stub-backend.mjs [port]   (default 8399, or STUB_PORT)
  */
@@ -250,6 +251,7 @@ const server = createServer(async (req, res) => {
     if (answer)
       return send(res, answer[0], answer[1], 'application/json', { 'cache-control': 'no-store' });
   }
+  if (pathname === `${API}/_e2e/headers`) return send(res, 200, req.headers);
   if (pathname === '/_e2e/mails') {
     const to = searchParams.get('to');
     return send(res, 200, to ? book.mails.filter((m) => m.to === to) : book.mails);

@@ -8,6 +8,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from divelog_server.api.v1 import media_router
 from divelog_server.api.v1 import router as v1_router
+from divelog_server.core.body_limit import BodyLimitMiddleware
 from divelog_server.core.config import check_session_secret, get_settings
 from divelog_server.core.deps import get_store
 from divelog_server.core.logging import configure_logging
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
     )
 
+    application.add_middleware(BodyLimitMiddleware)
     trusted = [p.strip() for p in settings.TRUSTED_PROXY_IPS.split(",") if p.strip()]
     if trusted:
         application.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted)

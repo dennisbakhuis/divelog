@@ -1,11 +1,13 @@
 import hashlib
 import hmac
+import ipaddress
 import logging
 import secrets
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 
-from fastapi import Response
+from fastapi import Request, Response
 
 from divelog_server.core.config import get_settings
 from divelog_server.services.email import send_mail
@@ -15,8 +17,12 @@ logger = logging.getLogger(__name__)
 
 _MAGIC_LINK_LIMIT = 5
 _MAGIC_LINK_WINDOW = timedelta(minutes=10)
+_MAX_CLIENTS = 2000
+_OWNER_MAIL_BURST = 10
+_OWNER_MAIL_INTERVAL = timedelta(minutes=5)
 _recent_requests: dict[str, list[datetime]] = defaultdict(list)
 _recent_signs: dict[str, list[datetime]] = defaultdict(list)
+_owner_mail_due = datetime.min.replace(tzinfo=UTC)
 
 
 def hash_token(token: str) -> str:
@@ -29,21 +35,97 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def reset_limits() -> None:
+    """Forget every counted request and mail."""
+    global _owner_mail_due
+    _recent_requests.clear()
+    _recent_signs.clear()
+    _owner_mail_due = datetime.min.replace(tzinfo=UTC)
+    _warn_about_proxy.cache_clear()
+
+
+@lru_cache(maxsize=16)
+def _warn_about_proxy(peer: str) -> None:
+    logger.warning(
+        "requests arrive through a proxy at %s that is not trusted: name it in "
+        "FORWARDED_ALLOW_IPS or TRUSTED_PROXY_IPS. Until then the rate limits use the "
+        "visitor address it forwards, unchecked",
+        peer,
+    )
+
+
+def _on_local_network(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address).is_private
+    except ValueError:
+        return False
+
+
+def client_address(request: Request) -> str:
+    """The visitor's address, for counting requests.
+
+    A proxy in front that no setting names would make every visitor one client, so that a few
+    requests of one lock out all, the owner included. When a peer on the local network forwards
+    an address that was not taken over, the last one it names is used and a warning is logged.
+    """
+    peer = request.client.host if request.client else "unknown"
+    named = ",".join(request.headers.getlist("x-forwarded-for")).split(",")
+    forwarded = [address.strip() for address in named if address.strip()]
+    if not forwarded or peer in forwarded or not _on_local_network(peer):
+        return peer
+    _warn_about_proxy(peer)
+    return forwarded[-1]
+
+
+def _client_key(address: str) -> str:
+    """One key per client: an IPv6 client has a whole /64 to choose its address from."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return "unknown"
+    if isinstance(ip, ipaddress.IPv4Address):
+        return str(ip)
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.IPv6Network((int(ip), 64), strict=False))
+
+
 def is_rate_limited(ip: str, now: datetime | None = None, *, signing: bool = False) -> bool:
-    """Five requests per IP per ten minutes; anything more is dropped.
+    """Five requests per client per ten minutes; anything more is dropped.
 
     Magic-link requests and dive signatures (``signing``) are counted apart, so buddies
-    signing from one network never lock the owner out of signing in.
+    signing from one network never lock the owner out of signing in. A client is an IPv4
+    address or an IPv6 /64. Clients are forgotten after the window, and the longest silent one
+    when there are more than ``_MAX_CLIENTS``.
     """
     moment = now or _now()
     window_start = moment - _MAGIC_LINK_WINDOW
     requests = _recent_signs if signing else _recent_requests
-    recent = [t for t in requests[ip] if t > window_start]
-    requests[ip] = recent
-    if len(recent) >= _MAGIC_LINK_LIMIT:
-        return True
-    recent.append(moment)
-    return False
+    for silent in [key for key, times in requests.items() if times[-1] <= window_start]:
+        del requests[silent]
+    client = _client_key(ip)
+    recent = [t for t in requests.pop(client, []) if t > window_start]
+    refused = len(recent) >= _MAGIC_LINK_LIMIT
+    if not refused:
+        recent.append(moment)
+    requests[client] = recent
+    if len(requests) > _MAX_CLIENTS:
+        del requests[next(iter(requests))]
+    return refused
+
+
+def _may_mail_owner(now: datetime) -> bool:
+    """Ten sign-in mails at once, then one per five minutes, whoever asks.
+
+    A mail always goes to the owner, so requests of others never keep the owner out: the next
+    link is at most five minutes away.
+    """
+    global _owner_mail_due
+    due = max(_owner_mail_due, now)
+    if due - now > (_OWNER_MAIL_BURST - 1) * _OWNER_MAIL_INTERVAL:
+        return False
+    _owner_mail_due = due + _OWNER_MAIL_INTERVAL
+    return True
 
 
 def is_owner(email: str) -> bool:
@@ -68,21 +150,30 @@ async def create_magic_link(state: AuthState, email: str) -> str:
 
 
 async def request_magic_link(state: AuthState, email: str) -> None:
-    """Mail a login link when the address is the owner's; silently ignore otherwise."""
+    """Mail a login link when the address is the owner's; silently ignore otherwise.
+
+    Runs after the answer went out, so a mail that is held back or fails is only logged.
+    """
     if not is_owner(email):
         logger.info("magic link requested for non-owner address")
+        return
+    if not _may_mail_owner(_now()):
+        logger.warning("sign-in mail held back: too many were asked for")
         return
     url = await create_magic_link(state, email)
     settings = get_settings()
     if settings.DEBUG:
         logger.info("magic link: %s", url)
     greeting = settings.MAIL_GREETING.format(owner_name=settings.OWNER_NAME)
-    await send_mail(
-        email,
-        settings.MAIL_SUBJECT.format(site_name=settings.SITE_NAME),
-        f"{greeting}\n\nClick to sign in (valid {settings.MAGIC_LINK_MINUTES} minutes):\n\n"
-        f"{url}\n\nIf you did not request this, ignore this mail.\n",
-    )
+    try:
+        await send_mail(
+            email,
+            settings.MAIL_SUBJECT.format(site_name=settings.SITE_NAME),
+            f"{greeting}\n\nClick to sign in (valid {settings.MAGIC_LINK_MINUTES} minutes):\n\n"
+            f"{url}\n\nIf you did not request this, ignore this mail.\n",
+        )
+    except Exception:
+        logger.exception("sign-in mail not sent")
 
 
 async def redeem_magic_link(state: AuthState, token: str, user_agent: str) -> str | None:
@@ -93,6 +184,8 @@ async def redeem_magic_link(state: AuthState, token: str, user_agent: str) -> st
             return None
         row.used_at = _now()
         state.save()
+    if not is_owner(row.email):
+        return None
     return await create_session(state, row.email, user_agent)
 
 
@@ -112,6 +205,14 @@ async def create_session(state: AuthState, email: str, user_agent: str) -> str:
     return token
 
 
+def live_session(state: AuthState, token: str) -> AdminSession | None:
+    """The session of a token while it lasts and its address is still the owner's."""
+    session = state.sessions.get(hash_token(token))
+    if session is None or session.revoked_at is not None or session.expires_at < _now():
+        return None
+    return session if is_owner(session.email) else None
+
+
 async def resolve_session(state: AuthState, token: str) -> AdminSession | None:
     """Look up a live session and slide its expiry when it is past halfway."""
     session, _ = await resolve_and_renew(state, token)
@@ -125,9 +226,9 @@ async def resolve_and_renew(state: AuthState, token: str) -> tuple[AdminSession 
     cookie was, and it would otherwise end before the session does.
     """
     settings = get_settings()
-    session = state.sessions.get(hash_token(token))
+    session = live_session(state, token)
     now = _now()
-    if session is None or session.revoked_at is not None or session.expires_at < now:
+    if session is None:
         return None, False
     lifetime = timedelta(days=settings.SESSION_DAYS)
     if session.expires_at - now < lifetime / 2:

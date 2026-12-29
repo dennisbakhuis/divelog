@@ -38,6 +38,7 @@ def fresh_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     deps.reset_store()
     storage_service.reset_storage()
+    auth_service.reset_limits()
 
 
 @pytest.fixture

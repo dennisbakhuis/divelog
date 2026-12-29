@@ -3,11 +3,20 @@
 from html import escape
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from divelog_server.core.config import get_settings
-from divelog_server.core.deps import OwnerDep, StateDep
+from divelog_server.core.deps import OwnerDep, StateDep, require_own_page
 from divelog_server.schemas.auth import MagicLinkRequest, MagicLinkSent, Me
 from divelog_server.services import auth as auth_service
 
@@ -60,15 +69,17 @@ async def _redeem(token: str, request: Request, state: StateDep) -> Response:
 
 
 @router.post("/magic-link", status_code=status.HTTP_202_ACCEPTED, response_model=MagicLinkSent)
-async def magic_link(body: MagicLinkRequest, request: Request, state: StateDep) -> MagicLinkSent:
+async def magic_link(
+    body: MagicLinkRequest, request: Request, state: StateDep, background: BackgroundTasks
+) -> MagicLinkSent:
     """Mail a sign-in link to the owner and say how many minutes it works.
 
-    The answer is the same for any address, so it does not reveal the owner's.
+    The answer is the same for any address and does not wait for the mail, so it does not reveal
+    the owner's. A mail that fails is in the server's log only.
     """
-    ip = request.client.host if request.client else "unknown"
-    if auth_service.is_rate_limited(ip):
+    if auth_service.is_rate_limited(auth_service.client_address(request)):
         raise HTTPException(status_code=429, detail="Too many requests, try again later")
-    await auth_service.request_magic_link(state, str(body.email))
+    background.add_task(auth_service.request_magic_link, state, str(body.email))
     return MagicLinkSent(valid_minutes=get_settings().MAGIC_LINK_MINUTES)
 
 
@@ -111,7 +122,9 @@ async def me(session: OwnerDep) -> Me:
     return Me(email=session.email, expires_at=session.expires_at.isoformat())
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_own_page)]
+)
 async def logout(request: Request, response: Response, state: StateDep) -> None:
     settings = get_settings()
     raw = request.cookies.get(settings.SESSION_COOKIE_NAME)

@@ -24,6 +24,20 @@ unless a section says otherwise.
 - "E-mail buddies to sign" is remembered for new dives only; on an existing dive it starts off, so
   correcting an old dive mails nobody.
 - The sign box leads to the map of the dive, and the map leads back to the box.
+- Server: a request body has a limit that is checked while it arrives: 256 KB for everyone, 4 MB
+  for the signed-in editor, `MAX_UPLOAD_BYTES` plus 1 MB for a whole upload or import request. An
+  admin write without a session is answered 401 with its body unread.
+- Server: an admin write or a sign-out sent by a page of another origin, also of another hostname
+  of the same domain, answers 403. Scripts without `Origin` and `Sec-Fetch-Site` keep working.
+- Server: the sign-in request answers at once, the same for any address; a mail that fails is only
+  in the log. Everyone together gets ten sign-in mails at once, then one per five minutes.
+- Server: rate limits count an IPv6 /64 as one visitor and forget visitors after the window.
+  Behind a local proxy that no setting names they go by the address it forwards, with a warning.
+- Server: changing `OWNER_EMAIL` ends the sessions and sign-in links of the address before.
+- The sitemap lists what a visitor sees, also when the signed-in owner asks for it.
+- Reference app: its pages cannot be framed, and the server gets the visitor's address from the
+  app, not from the visitor's own `X-Forwarded-For`. Behind a TLS proxy set
+  `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1` (docs/DEPLOY.md).
 
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 
