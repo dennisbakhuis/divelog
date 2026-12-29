@@ -44,7 +44,7 @@ def read_records(
     Raises
     ------
     ValueError
-        When the document declares a DTD or exceeds a bound.
+        When the document is empty, declares a DTD or exceeds a bound.
     lxml.etree.XMLSyntaxError
         For broken XML without ``recover``.
     """
@@ -88,7 +88,9 @@ def read_records(
 
 
 def _check_bytes(data: bytes) -> None:
-    """Refuse a DTD and a single tag or text too large to parse safely."""
+    """Refuse an empty file, a DTD, and a single tag or text too large to parse safely."""
+    if not data.strip():
+        raise ValueError("Document is empty")
     window = MAX_RUN_BYTES // 2
     for start in range(0, len(data) - window + 1, window):
         if data.find(b"<", start, start + window) < 0:
