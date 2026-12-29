@@ -1352,6 +1352,21 @@
   // Least gap between two labels, and between a label and the frame or the controls, in pixels.
   const LABEL_GAP = 3;
   const EDGE_GAP = 4;
+  /** Half the room a handle of an editor keeps free of names. */
+  const HANDLE_ROOM = 11;
+  /** How far the name of a selected thing keeps: outside its ring, else past its handle. */
+  const PAST_RING = 21;
+  const PAST_HANDLE = 40;
+
+  /** Where the name of a selected thing may go; `below` px of its depth hang under a name above. */
+  function pastRing(at: Point, w: number, h: number, below: number) {
+    return [PAST_RING, PAST_HANDLE].flatMap((gap) =>
+      around(at, w, h, gap).map(({ slot, box }) => ({
+        slot,
+        box: slot === 'above' ? { ...box, y: box.y - below } : box,
+      })),
+    );
+  }
   // What crossing the dive's own route costs a label, against 1 for any other line.
   const ROUTE_WEIGHT = 8;
   // A drawn route (a path) counts half as much; depth contours, which fill whole slopes, least.
@@ -1535,6 +1550,18 @@
         segments.push({ a: screen(ring[i - 1]), b: screen(ring[i]), weight, owner, line: id });
     };
 
+    // The handles an editor adds are pulled with a finger, so no name lies over them.
+    for (const extra of extras)
+      if (extra.drag === 'at-once' && extra.points.length === 1) {
+        const at = screen(extra.points[0]);
+        obstacles.push({
+          x: at.x - HANDLE_ROOM,
+          y: at.y - HANDLE_ROOM,
+          w: 2 * HANDLE_ROOM,
+          h: 2 * HANDLE_ROOM,
+        });
+      }
+
     map.nodes.forEach((node) => {
       const at = screen(node);
       const r = glyphRadius(node, unit / zoomed);
@@ -1551,7 +1578,8 @@
       }
       obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
       // What is being edited is always readable, however crowded the map is.
-      const chosen = stops && selection?.node === node.id;
+      const held = picked.length === 1 && picked[0].on === 'node' && picked[0].id === node.id;
+      const chosen = held || (stops && selection?.node === node.id);
       const off = chosen ? -10 : routed && !nodeOnRoute(node.id) ? 0.5 : 0;
       const depth = depthLabel(node.depth);
       if (node.label) {
@@ -1565,7 +1593,9 @@
         candidates.push({
           id,
           priority,
-          options: around(at, w, lineH(NAME), r + 3),
+          options: held
+            ? pastRing(at, w, lineH(NAME), depth ? lineH(SOUNDING) : 0)
+            : around(at, w, lineH(NAME), r + 3),
           ...put(node, node, w, lineH(NAME)),
         });
         if (depth && (soundings || chosen)) {
@@ -1852,6 +1882,23 @@
   });
 </script>
 
+{#snippet measured(edge: MapEdge)}
+  {const mid = $derived(midpoint(edge))}
+  {#if mid && layout.has(`e:${edge.from}|${edge.to}`)}
+    <text
+      class="distance"
+      x={mid.x}
+      y={mid.y}
+      font-size={SOUNDING * k}
+      dominant-baseline="central"
+      text-anchor="middle"
+      transform="rotate({upright(mid.angle)} {mid.x} {mid.y})"
+    >
+      {distanceText(edge)}
+    </text>
+  {/if}
+{/snippet}
+
 <!-- In the full-screen editors under the stations, so it does not cross out their names. -->
 {#snippet ways()}
   {#if tracks.length}
@@ -2124,7 +2171,6 @@
         {#each map.edges as edge (`${edge.from}-${edge.to}`)}
           {const ends = $derived(edgeEndpoints(map, edge))}
           {#if ends}
-            {const mid = $derived(midpoint(edge))}
             {const way = $derived(travel(edge))}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <g
@@ -2178,19 +2224,7 @@
                     (arrow.back ? 180 : 0)}) translate(0 {arrow.phase === 'in' ? -6 * k : -11 * k})"
                 />
               {/each}
-              {#if mid && layout.has(`e:${edge.from}|${edge.to}`)}
-                <text
-                  class="distance"
-                  x={mid.x}
-                  y={mid.y}
-                  font-size={SOUNDING * k}
-                  dominant-baseline="central"
-                  text-anchor="middle"
-                  transform="rotate({upright(mid.angle)} {mid.x} {mid.y})"
-                >
-                  {distanceText(edge)}
-                </text>
-              {/if}
+              {#if !acts}{@render measured(edge)}{/if}
             </g>
           {/if}
         {/each}
@@ -2198,6 +2232,16 @@
 
       {#if steady}{@render ways()}{/if}
       {@render layers?.({ place: 'under', ...layer })}
+      {#if acts}
+        <!-- Over what the editor draws along the lines, so a length stays readable. -->
+        <g class="distances">
+          {#each map.edges as edge (`${edge.from}-${edge.to}`)}
+            {#if edgeEndpoints(map, edge)}
+              <g class={['edge', { 'on-route': onRoute(edge) }]}>{@render measured(edge)}</g>
+            {/if}
+          {/each}
+        </g>
+      {/if}
 
       <g class="nodes">
         {#each shownNodes as node (node.id)}

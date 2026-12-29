@@ -1,15 +1,4 @@
 <script lang="ts" module>
-  import type { SiteMap } from '#lib/core/dive/sitemap.js';
-
-  /** A stored earlier version of a map. */
-  export interface MapVersion {
-    id: string;
-    date: string;
-    note: string;
-    device: string;
-    map: SiteMap;
-  }
-
   /** A picture the editor can trace over: a sketch, a reference map or an upload. */
   export type UnderlayOption = {
     ref: string;
@@ -33,7 +22,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import {
     MAP_KINDS,
     defaultTitle,
@@ -41,11 +30,15 @@
     farPointsText,
     normalizeSiteMap,
     type MapKind,
+    type SiteMap,
   } from '#lib/core/dive/sitemap.js';
   import { PHOTO_TYPES } from '../../../core/admin/uploads.js';
   import NumberField from '../NumberField.svelte';
+  import SelectField from '../frame/SelectField.svelte';
+  import TextField from '../frame/TextField.svelte';
   import type { EditorState, Snap } from './state.svelte.js';
   import { startPicture } from './tools/picture.js';
+  import { MAP_OF } from './words.js';
 
   let {
     state: ed,
@@ -54,8 +47,7 @@
     onAdd,
     choose,
     locator,
-    versions,
-    onversion,
+    history,
     note,
     onNote,
     viewHref,
@@ -70,13 +62,13 @@
     onAdd?: (file: File | undefined) => void;
     choose: (ref: string) => void;
     locator: LocatorTrace;
-    versions?: MapVersion[];
-    onversion?: (version: MapVersion) => void;
+    /** The earlier versions of a saved map. */
+    history?: Snippet;
     note?: string;
     onNote?: (note: string) => void;
     viewHref?: string;
-    onprint?: () => void;
-    onpicture?: () => void;
+    onprint: () => void;
+    onpicture: () => void;
     onkeys: () => void;
     onclear: () => void;
   } = $props();
@@ -89,7 +81,6 @@
   let showJson = $state(false);
   let jsonText = $state('');
   let jsonError = $state('');
-  let asked = $state<string | null>(null);
 
   function openJson() {
     jsonText = JSON.stringify(
@@ -120,13 +111,6 @@
 
   function patchUnderlay(patch: Partial<NonNullable<SiteMap['underlay']>>, tag: string) {
     if (underlay) ed.commit({ ...ed.map, underlay: { ...underlay, ...patch } }, tag);
-  }
-
-  function bringBack(version: MapVersion) {
-    ed.clearSelection();
-    ed.commit(normalizeSiteMap(version.map));
-    onversion?.(version);
-    ed.panel = null;
   }
 </script>
 
@@ -205,7 +189,7 @@
           {#if underlay}
             <div class="pair">
               <NumberField
-                plain
+                framed
                 label="Scale (m/px)"
                 of="underlay"
                 value={underlay.scale}
@@ -214,7 +198,7 @@
                 oninput={(scale) => patchUnderlay({ scale: scale! }, 'scale')}
               />
               <NumberField
-                plain
+                framed
                 label="Rotation (°)"
                 of="underlay"
                 value={underlay.rotation}
@@ -222,7 +206,7 @@
                 oninput={(rotation) => patchUnderlay({ rotation: rotation! }, 'rotation')}
               />
               <NumberField
-                plain
+                framed
                 label="Shift east (m)"
                 of="underlay"
                 value={underlay.dx}
@@ -230,7 +214,7 @@
                 oninput={(dx) => patchUnderlay({ dx: dx! }, 'dx')}
               />
               <NumberField
-                plain
+                framed
                 label="Shift south (m)"
                 of="underlay"
                 value={underlay.dy}
@@ -241,7 +225,7 @@
           {/if}
           {#if locator.shown}
             <NumberField
-              plain
+              framed
               label="Detail (zoom)"
               of="zoom"
               value={locator.zoom}
@@ -256,35 +240,29 @@
 
   <section>
     <h3>This map</h3>
-    <label>
-      Title
-      <input
-        type="text"
-        value={ed.map.title}
-        maxlength="120"
-        placeholder={defaultTitle(ed.map.kind)}
-        oninput={(e) => ed.commit({ ...ed.map, title: e.currentTarget.value }, 'title')}
-      />
-    </label>
-    <label>
-      Kind
-      <select
-        value={ed.map.kind}
-        onchange={(e) => ed.commit({ ...ed.map, kind: e.currentTarget.value as MapKind })}
-      >
-        {#each MAP_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
-      </select>
-    </label>
+    <TextField
+      label="Title"
+      of="more-title"
+      value={ed.map.title}
+      placeholder={defaultTitle(ed.map.kind)}
+      oninput={(v) => ed.commit({ ...ed.map, title: v.slice(0, 120) }, 'title')}
+    />
+    <SelectField
+      label="Map of"
+      value={ed.map.kind}
+      options={MAP_KINDS.map((k) => ({ value: k.kind, label: MAP_OF[k.kind] }))}
+      onchange={(v) => ed.commit({ ...ed.map, kind: v as MapKind })}
+    />
     <NumberField
-      plain
+      framed
       label="North (°)"
       of="north"
       value={ed.map.north}
       required
       oninput={(north) => ed.commit({ ...ed.map, north: north! }, 'north')}
     />
-    <label>
-      Notes
+    <label class="dl-field dl-area">
+      <span>Notes</span>
       <textarea
         rows="3"
         value={ed.map.notes}
@@ -293,7 +271,7 @@
     </label>
     <div class="pair">
       <NumberField
-        plain
+        framed
         label="Origin lat"
         of="origin-lat"
         value={ed.map.origin?.lat ?? null}
@@ -306,7 +284,7 @@
           })}
       />
       <NumberField
-        plain
+        framed
         label="Origin lon"
         of="origin-lon"
         value={ed.map.origin?.lon ?? null}
@@ -318,69 +296,38 @@
           })}
       />
     </div>
-    <label>
-      Snapping
-      <select
-        value={String(ed.snapping)}
-        onchange={(e) => {
-          const v = e.currentTarget.value;
-          ed.snapping = v === 'auto' || v === 'off' ? v : (Number(v) as Snap);
-        }}
-      >
-        {#each SNAPS as s (s)}<option value={String(s)}>{snapWord(s)}</option>{/each}
-      </select>
-    </label>
+    <SelectField
+      label="Snapping"
+      value={String(ed.snapping)}
+      options={SNAPS.map((s) => ({ value: String(s), label: snapWord(s) }))}
+      onchange={(v) => (ed.snapping = v === 'auto' || v === 'off' ? v : (Number(v) as Snap))}
+    />
   </section>
 
-  {#if versions?.length}
+  {#if history}
     <section>
       <h3>Earlier versions</h3>
-      <ul>
-        {#each versions as version (version.id)}
-          <li>
-            <button
-              type="button"
-              class="dl-chip version"
-              aria-expanded={asked === version.id}
-              onclick={() => (asked = asked === version.id ? null : version.id)}
-            >
-              {version.date} · {version.note || 'no note'} · {version.device}
-            </button>
-            {#if asked === version.id}
-              <button type="button" class="dl-chip dl-main" onclick={() => bringBack(version)}>
-                Bring back
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      {@render history()}
     </section>
   {/if}
 
   {#if onNote}
     <section>
-      <label>
-        What changed
-        <input
-          type="text"
-          value={note ?? ''}
-          maxlength="200"
-          placeholder="optional"
-          oninput={(e) => onNote(e.currentTarget.value)}
-        />
-      </label>
+      <TextField
+        label="What changed"
+        of="note"
+        value={note ?? ''}
+        placeholder="optional"
+        oninput={(v) => onNote(v.slice(0, 200))}
+      />
     </section>
   {/if}
 
-  {#if viewHref || onprint || onpicture}
-    <div class="row">
-      {#if viewHref}<a class="dl-chip" href={viewHref}>View</a>{/if}
-      {#if onprint}<button type="button" class="dl-chip" onclick={onprint}>Print</button>{/if}
-      {#if onpicture}
-        <button type="button" class="dl-chip" onclick={onpicture}>Save as picture</button>
-      {/if}
-    </div>
-  {/if}
+  <div class="row">
+    {#if viewHref}<a class="dl-chip" href={viewHref}>View</a>{/if}
+    <button type="button" class="dl-chip" onclick={onprint}>Print</button>
+    <button type="button" class="dl-chip" onclick={onpicture}>Save as picture</button>
+  </div>
 
   <div class="row">
     <button type="button" class="dl-chip" onclick={onkeys}>Keys</button>
@@ -389,8 +336,11 @@
   </div>
   {#if showJson}
     <div class="json">
-      <textarea rows="10" aria-label="The map as JSON" bind:value={jsonText} spellcheck="false"
-      ></textarea>
+      <label class="dl-field dl-area">
+        <span>The map as JSON</span>
+        <textarea rows="10" aria-label="The map as JSON" bind:value={jsonText} spellcheck="false"
+        ></textarea>
+      </label>
       {#if jsonError}<p class="error" role="alert">{jsonError}</p>{/if}
       <div class="row">
         <button type="button" class="dl-chip dl-main" onclick={applyJson}>Apply JSON</button>
@@ -442,12 +392,6 @@
     height: 64px;
     object-fit: cover;
   }
-  label:not(.dl-chip) {
-    display: grid;
-    gap: 2px;
-    font-size: var(--dl-text-label);
-    color: var(--dl-color-text-muted);
-  }
   .file {
     position: relative;
     cursor: pointer;
@@ -458,40 +402,11 @@
     opacity: 0;
     cursor: pointer;
   }
-  input[type='text'],
-  select,
-  textarea {
-    min-width: 0;
-    width: 100%;
-    min-height: 44px;
-    padding: 4px 10px;
-    border: 1px solid var(--dl-color-border-control);
-    border-radius: var(--dl-radius);
-    background: var(--dl-color-bg);
-    color: var(--dl-color-text);
-    font: inherit;
-    font-size: 16px;
-  }
-  .json textarea {
+  .json :global(textarea) {
     font-family: monospace;
-    font-size: 12px;
   }
-  ul {
-    display: grid;
-    gap: var(--dl-space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--dl-space-2);
-  }
-  .version {
-    height: auto;
-    min-height: 44px;
-    white-space: normal;
+  :global(:is(.map-frame, #map-frame)) .json textarea {
+    height: 200px;
   }
   a {
     text-decoration: none;
@@ -504,17 +419,5 @@
   }
   .error {
     color: var(--dl-color-error);
-  }
-  .more :global(label:not(.number, .framed) input[inputmode='decimal']) {
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--dl-color-border-control);
-    border-radius: var(--dl-radius);
-    background: var(--dl-color-bg);
-    color: var(--dl-color-text);
-    font: inherit;
-    font-size: 16px;
   }
 </style>

@@ -5,7 +5,7 @@ import { splitEdge } from '#lib/core/dive/map-edit.js';
 import type { Act } from '#lib/core/map/act.js';
 import type { EditorCommand } from '#lib/core/ui/editor-keys.js';
 import { stationHint } from '../hints.js';
-import type { EditorState } from '../state.svelte.js';
+import { legKey, type EditorState } from '../state.svelte.js';
 import { dragThing } from './move.js';
 import { commonCommand, details, remove } from './select.js';
 import type { Action, Tool } from './types.js';
@@ -25,12 +25,16 @@ function join(state: EditorState, from: string, to: string) {
   const there = state.map.edges.some(
     (e) => (e.from === from && e.to === to) || (e.from === to && e.to === from),
   );
-  if (!there) state.commit(toggleEdge(state.map, from, to));
+  if (!there) {
+    state.commit(toggleEdge(state.map, from, to));
+    state.drew(from, to);
+  }
 }
 
 /** The line has met an old station: the run ends there. */
 function joined(state: EditorState, id: string) {
   state.run = [];
+  state.legs = [];
   state.select({ on: 'node', id });
   state.note = { joined: id };
 }
@@ -55,6 +59,10 @@ function split(state: EditorState, hit: Extract<Act['hit'], { on: 'edge' }>) {
   const { map, id } = splitEdge(state.map, hit, hit.at);
   if (!id) return;
   state.commit(map);
+  if (state.legs.includes(legKey(hit.from, hit.to))) {
+    state.drew(hit.from, id);
+    state.drew(id, hit.to);
+  }
   // The ringed station at an end of this very line is joined to it already.
   const from = ringed === hit.from || ringed === hit.to ? null : ringed;
   if (from) {
@@ -65,7 +73,7 @@ function split(state: EditorState, hit: Extract<Act['hit'], { on: 'edge' }>) {
     state.select({ on: 'node', id });
     state.note = { split: true };
   }
-  state.followWith(id, 'depth');
+  state.followWith('station', id);
 }
 
 export function place(state: EditorState, at: { x: number; y: number }) {
@@ -73,11 +81,12 @@ export function place(state: EditorState, at: { x: number; y: number }) {
   const spot = state.snapped(at);
   const { map, id } = addNode(state.map, spot.x, spot.y, from);
   state.commit(map);
+  if (from) state.drew(from, id);
   state.run = [...state.run, id];
   state.closing = null;
   state.note = null;
   state.select({ on: 'node', id });
-  state.followWith(id, 'depth');
+  state.followWith('station', id);
 }
 
 function tap(act: Act, state: EditorState) {

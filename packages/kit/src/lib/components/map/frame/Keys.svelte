@@ -51,7 +51,7 @@
 {/snippet}
 
 {@render list(overlay ? shared : [['Cmd+A', 'Select all'] as Row, ...shared])}
-<label>
+<label class="dl-check">
   <input type="checkbox" checked={letters} onchange={(e) => onletters(e.currentTarget.checked)} />
   Letters without Cmd
 </label>
@@ -73,14 +73,6 @@
     margin: 0;
   }
   label {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
     margin: 4px 0;
-  }
-  input {
-    width: 20px;
-    height: 20px;
   }
 </style>

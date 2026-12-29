@@ -56,10 +56,17 @@
   font-weight: 600;
 }
 
-.dl-field {
+/*
+ * Fields. A dive log's admin styles every input, select, textarea and label of the page (up to
+ * three classes strong), so these rules carry the weight of an id: they win wherever the frame
+ * is mounted, and reach nothing outside it.
+ */
+
+:is(.map-frame, #map-frame) .dl-field {
   position: relative;
   display: flex;
   flex-direction: column;
+  gap: 0;
   min-width: 0;
   height: 48px;
   margin: 0;
@@ -70,24 +77,26 @@
   color: var(--dl-color-text-muted);
   font-size: 12px;
   line-height: 15px;
+  text-align: left;
 }
 
-.dl-field:focus-within {
+:is(.map-frame, #map-frame) .dl-field:focus-within {
   padding: 4px 9px 0;
   border: 2px solid var(--dl-color-accent2);
 }
 
-.dl-field:has([aria-invalid='true']) {
+:is(.map-frame, #map-frame) .dl-field:has([aria-invalid='true']) {
   border-color: var(--dl-color-error);
 }
 
-.dl-field > span {
+:is(.map-frame, #map-frame) .dl-field > span {
+  flex: none;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.dl-field :is(input, select) {
+:is(.map-frame, #map-frame) .dl-field :is(input, select, textarea) {
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -105,20 +114,87 @@
   line-height: 22px;
 }
 
-.dl-field input::placeholder {
+:is(.map-frame, #map-frame) .dl-field select {
+  appearance: none;
+  padding-right: 16px;
+  text-overflow: ellipsis;
+}
+
+:is(.map-frame, #map-frame) .dl-field.dl-area {
+  height: auto;
+  padding-bottom: 4px;
+}
+
+:is(.map-frame, #map-frame) .dl-field textarea {
+  height: 66px;
+  resize: vertical;
+}
+
+:is(.map-frame, #map-frame) .dl-field input::placeholder,
+:is(.map-frame, #map-frame) .dl-field textarea::placeholder {
   color: var(--dl-color-text-faint);
   opacity: 0.85;
 }
 
+:is(.map-frame, #map-frame) input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--dl-color-accent2);
+}
+
+:is(.map-frame, #map-frame) input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--dl-color-accent2);
+}
+
+:is(.map-frame, #map-frame) label:is(.dl-chip, .dl-check) {
+  flex-direction: row;
+  align-items: center;
+  color: var(--dl-color-text);
+}
+
+:is(.map-frame, #map-frame) label.dl-check {
+  display: flex;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+:is(.map-frame, #map-frame)
+  :is(input[type='range'], input[type='checkbox'], input[type='color']):focus-visible {
+  outline: var(--dl-focus-ring);
+  outline-offset: var(--dl-focus-offset);
+}
+
+:is(.map-frame, #map-frame) .dl-field input[type='range'] {
+  height: 22px;
+}
+
+:is(.map-frame, #map-frame) input[type='color'] {
+  width: 56px;
+  height: 44px;
+  min-height: 0;
+  padding: 4px;
+  border: 1px solid var(--dl-color-border-control);
+  border-radius: var(--dl-radius);
+  background: var(--dl-color-bg);
+}
+
 /* A phone on its side with the keyboard: the label beside what is typed. */
-.map-frame.only-field .dl-field {
+:is(.map-frame, #map-frame).only-field .dl-field {
   flex-direction: row;
   align-items: center;
   gap: 8px;
   height: 100%;
   padding-block: 0;
-}
-
-.map-frame.only-field .dl-field > span {
-  flex: none;
 }

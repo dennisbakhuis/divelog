@@ -2,6 +2,8 @@
   import { isObjectNode, lineLength, nodeTypesFor, type NodeType } from '#lib/core/dive/sitemap.js';
   import { sizeObject, turnObject } from '#lib/core/dive/map-edit.js';
   import NumberField from '../NumberField.svelte';
+  import SelectField from '../frame/SelectField.svelte';
+  import TextField from '../frame/TextField.svelte';
   import type { EditorState } from './state.svelte.js';
 
   /** The fields that have no place in the strip. */
@@ -23,21 +25,21 @@
   {#if node}
     {#if isObjectNode(node)}
       <NumberField
-        plain
+        framed
         label="Turned, degrees"
         of={node.id}
         value={node.turn ?? null}
         oninput={(turn) => ed.commit(turnObject(ed.map, node.id, turn), `turn:${node.id}`)}
       />
       <NumberField
-        plain
+        framed
         label="Size, m"
         of={node.id}
         value={node.size ?? null}
         positive
         oninput={(size) => ed.commit(sizeObject(ed.map, node.id, size), `size:${node.id}`)}
       />
-      <label class="row">
+      <label class="dl-check">
         Colour
         <input
           type="color"
@@ -51,28 +53,23 @@
         {/if}
       </label>
     {:else}
-      <label>
-        Kind
-        <select
-          value={node.type}
-          onchange={(e) => ed.patchNode({ type: e.currentTarget.value as NodeType })}
-        >
-          {#each nodeTypesFor(ed.map.kind) as t (t.type)}
-            <option value={t.type}>{t.label}</option>
-          {/each}
-        </select>
-      </label>
+      <SelectField
+        label="Kind"
+        value={node.type}
+        options={nodeTypesFor(ed.map.kind).map((t) => ({ value: t.type, label: t.label }))}
+        onchange={(v) => ed.patchNode({ type: v as NodeType })}
+      />
       {#if !ed.water}
         <div class="pair">
           <NumberField
-            plain
+            framed
             label="Left (m)"
             of={node.id}
             value={node.left}
             oninput={(left) => ed.patchNode({ left }, 'left')}
           />
           <NumberField
-            plain
+            framed
             label="Right (m)"
             of={node.id}
             value={node.right}
@@ -83,7 +80,7 @@
     {/if}
     <div class="pair">
       <NumberField
-        plain
+        framed
         label="East (m)"
         of={node.id}
         value={node.x}
@@ -91,7 +88,7 @@
         oninput={(x) => ed.patchNode({ x: x! }, 'x')}
       />
       <NumberField
-        plain
+        framed
         label="South (m)"
         of={node.id}
         value={node.y}
@@ -123,24 +120,21 @@
     {/if}
   {:else if ed.edge}
     <NumberField
-      plain
+      framed
       label="Azimuth (°)"
       of="{ed.edge.from}|{ed.edge.to}"
       value={ed.edge.azimuth}
       oninput={(azimuth) => ed.patchEdge({ azimuth }, 'azimuth')}
     />
-    <label>
-      Note
-      <input
-        type="text"
-        value={ed.edge.note}
-        maxlength="120"
-        placeholder="e.g. silty, low, arrows point out"
-        oninput={(e) => ed.patchEdge({ note: e.currentTarget.value }, 'note')}
-      />
-    </label>
+    <TextField
+      label="Note"
+      of="{ed.edge.from}|{ed.edge.to}"
+      value={ed.edge.note}
+      placeholder="e.g. silty, low, arrows point out"
+      oninput={(v) => ed.patchEdge({ note: v.slice(0, 120) }, 'note')}
+    />
   {:else if ed.line}
-    <label class="row">
+    <label class="dl-check">
       <input
         type="checkbox"
         checked={ed.line.closed}
@@ -165,30 +159,6 @@
     grid-template-columns: 1fr 1fr;
     gap: var(--dl-space-2);
   }
-  label {
-    display: grid;
-    gap: 2px;
-    font-size: var(--dl-text-label);
-    color: var(--dl-color-text-muted);
-  }
-  label.row {
-    display: flex;
-    align-items: center;
-    gap: var(--dl-space-2);
-  }
-  input[type='text'],
-  select {
-    min-height: 44px;
-    min-width: 0;
-    width: 100%;
-    padding: 0 10px;
-    border: 1px solid var(--dl-color-border-control);
-    border-radius: var(--dl-radius);
-    background: var(--dl-color-bg);
-    color: var(--dl-color-text);
-    font: inherit;
-    font-size: 16px;
-  }
   h3 {
     margin: 0;
     font: inherit;
@@ -205,17 +175,5 @@
   p {
     margin: 0;
     color: var(--dl-color-text-muted);
-  }
-  .details :global(label:not(.number, .framed) input[inputmode='decimal']) {
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--dl-color-border-control);
-    border-radius: var(--dl-radius);
-    background: var(--dl-color-bg);
-    color: var(--dl-color-text);
-    font: inherit;
-    font-size: 16px;
   }
 </style>

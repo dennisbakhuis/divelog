@@ -31,11 +31,6 @@
   :global(.map-frame.wide) .choose {
     flex-basis: var(--dl-field-width, 140px);
   }
-  .choose select {
-    appearance: none;
-    padding-right: 16px;
-    text-overflow: ellipsis;
-  }
   svg {
     position: absolute;
     right: 8px;

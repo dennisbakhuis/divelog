@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, untrack, type Snippet } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
   import { getDivelog } from '#lib/core/dive/context.js';
@@ -30,6 +30,7 @@
   import { spanAround } from '../FindStation.svelte';
   import SignPicker from '../SignPicker.svelte';
   import Frame from '../frame/Frame.svelte';
+  import { buildSheet, printSheet, savePicture } from '#lib/components/dive/map-sheet.js';
   import { FRAME_ICONS } from '../frame/icons.js';
   import type { FindItem, FrameAction, FrameMessage, FramePanel } from '../frame/types.js';
   import { EditorState, TEXT_KIND, type Env, type ToolName } from './state.svelte.js';
@@ -38,7 +39,7 @@
   import { startPicture } from './tools/picture.js';
   import Strip from './Strip.svelte';
   import Details from './Details.svelte';
-  import More, { type MapVersion, type UnderlayOption } from './More.svelte';
+  import More, { type UnderlayOption } from './More.svelte';
   import Layers from './Layers.svelte';
 
   const { urls } = getDivelog();
@@ -54,6 +55,7 @@
     status = '',
     message = '',
     signIn = '',
+    offline = false,
     canSave = false,
     saving = false,
     onsave,
@@ -65,8 +67,7 @@
     notice = null,
     note,
     onNote,
-    versions,
-    onversion,
+    history,
     onprint,
     onpicture,
   }: {
@@ -87,6 +88,8 @@
     message?: string;
     /** Where to sign in again, when that is what went wrong. */
     signIn?: string;
+    /** The last save found no connection; the browser saying so counts too. */
+    offline?: boolean;
     canSave?: boolean;
     saving?: boolean;
     onsave?: () => void;
@@ -105,9 +108,11 @@
     /** What changed, stored with the next save. */
     note?: string;
     onNote?: (note: string) => void;
-    versions?: MapVersion[];
-    onversion?: (version: MapVersion) => void;
+    /** The earlier versions of a saved map, for "More". */
+    history?: Snippet;
+    /** Replaces printing the sheet of the map. */
     onprint?: () => void;
+    /** Replaces saving the sheet of the map as a picture. */
     onpicture?: () => void;
   } = $props();
 
@@ -153,6 +158,7 @@
 
   /** Take another drawing of this map as one change, which Undo takes back. */
   export function replace(map: SiteMap) {
+    ed.panel = null;
     ed.select();
     ed.commit(normalizeSiteMap(map));
   }
@@ -476,7 +482,52 @@
   );
   const hint = $derived(tool.hint(ed));
 
+  let connected = $state(true);
+  $effect(() => {
+    const sync = () => (connected = navigator.onLine !== false);
+    sync();
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  });
+
+  const words = $derived.by(() => {
+    if (signIn) return 'Log in again to save';
+    if (canSave && !saving && (offline || !connected))
+      return `No connection, kept on this ${coarse() ? 'phone' : 'Mac'}`;
+    return status;
+  });
+
+  /** What went wrong on paper or in the picture, until the next try. */
+  let paper = $state('');
+
+  const sheet = () => ({ map: ed.map, title: ed.map.title || defaultTitle(ed.map.kind) });
+
+  function print() {
+    paper = '';
+    ed.panel = null;
+    try {
+      printSheet(buildSheet(sheet()));
+    } catch {
+      paper = 'Could not make the sheet.';
+    }
+  }
+
+  async function picture() {
+    paper = '';
+    ed.panel = null;
+    try {
+      await savePicture(buildSheet(sheet()), sheet().title);
+    } catch {
+      paper = 'Could not make the picture.';
+    }
+  }
+
   const told = $derived.by((): FrameMessage | null => {
+    if (paper) return { text: paper, kind: 'alert' };
     if (message)
       return {
         text: message,
@@ -502,6 +553,21 @@
           ? { title: 'Which object?', content: picker, head: onlyName, onclose: close }
           : null,
   );
+
+  /** The picker was asked for by "Find": its field takes the keyboard. */
+  let seeking = $state(false);
+  $effect(() => {
+    if (ed.panel !== 'picker') seeking = false;
+  });
+
+  function findSign() {
+    seeking = true;
+    ed.panel = 'picker';
+    flushSync();
+    root
+      ?.querySelector<HTMLInputElement>('.picker input[type="search"]')
+      ?.focus({ preventScroll: true });
+  }
 
   function pickKind(kind: string) {
     const chosen = knownKind(kind);
@@ -550,7 +616,7 @@
 {/snippet}
 
 {#snippet strip()}
-  <Strip state={ed} />
+  <Strip state={ed} onfind={findSign} />
 {/snippet}
 
 {#snippet details()}
@@ -574,13 +640,12 @@
       trace: traceLocator,
       setZoom: (zoom) => (locatorZoom = zoom),
     }}
-    {versions}
-    {onversion}
+    {history}
     {note}
     {onNote}
     {viewHref}
-    {onprint}
-    {onpicture}
+    onprint={onprint ?? print}
+    onpicture={onpicture ?? picture}
     onkeys={() => {
       ed.panel = null;
       frame?.showKeys();
@@ -598,14 +663,14 @@
     <SignPicker
       of="objects"
       value={ed.node && isObjectNode(ed.node) ? knownKind(ed.node.object_kind) : ed.objectKind}
-      findFirst={!coarse()}
+      findFirst={seeking || !coarse()}
       onpick={pickKind}
     />
   </div>
 {/snippet}
 
 {#snippet corner()}
-  {#if ed.map.underlay || locator}
+  {#if !ed.picture && (ed.map.underlay || locator)}
     <div class="picture">
       <button type="button" class="dl-chip" aria-pressed={!shown} onclick={() => (shown = !shown)}>
         {shown ? 'Hide' : 'Show'}
@@ -644,8 +709,8 @@
     bind:this={frame}
     open={expanded}
     label="Map editor"
-    {status}
-    {viewHref}
+    status={words}
+    viewHref={canSave ? undefined : viewHref}
     {tools}
     tool={ed.picture ? 'select' : ed.tool}
     ontool={(next) => {
@@ -715,6 +780,9 @@
   .draw {
     justify-self: start;
   }
+  .picker {
+    padding-top: 2px;
+  }
   .picker :global(.list) {
     max-height: none;
     overflow: visible;
@@ -727,7 +795,7 @@
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg-elevated);
   }
-  .picture input {
+  :global(:is(.map-frame, #map-frame)) .picture input[type='range'] {
     width: 110px;
   }
 </style>

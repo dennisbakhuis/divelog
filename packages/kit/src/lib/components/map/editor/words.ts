@@ -1,6 +1,9 @@
 /** Small texts several parts of the editor share. */
 
-import { edgeEndpoints, type MapEdge, type SiteMap } from '#lib/core/dive/sitemap.js';
+import { edgeEndpoints, type MapEdge, type MapKind, type SiteMap } from '#lib/core/dive/sitemap.js';
+
+/** What a map is of, in the words of the strip and of More. */
+export const MAP_OF: Record<MapKind, string> = { stickmap: 'A cave', sitemap: 'Open water' };
 
 /** The compass degrees a leg is drawn at, shown where no bearing was typed. */
 export function bearingText(map: SiteMap, edge: MapEdge): string {

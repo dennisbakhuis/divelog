@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type { MapVersion, UnderlayOption } from './editor/More.svelte';
+  export type { UnderlayOption } from './editor/More.svelte';
 </script>
 
 <script lang="ts">

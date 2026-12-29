@@ -36,6 +36,9 @@
     coarse: boolean;
   } = $props();
 
+  /** Beyond this many selected, the rings are thin so the map stays readable. */
+  const MANY = 12;
+
   type Mark =
     | { ring: MapPoint; r: number }
     | { path: string }
@@ -115,7 +118,7 @@
   {/if}
 {/snippet}
 
-<g class="edit-layer">
+<g class={['edit-layer', { many: selection.length > MANY }]}>
   {#if lit}{@render shown(lit, 'lit')}{/if}
   {#each rings as mark, i (i)}{@render shown(mark, 'chosen')}{/each}
 
@@ -159,6 +162,12 @@
   }
   .ring {
     stroke-width: 3px;
+  }
+  .many .ring.chosen {
+    stroke-width: 1.5px;
+  }
+  .many .halo.chosen {
+    stroke-width: 7px;
   }
   .ring.outline {
     stroke-width: 1.5px;

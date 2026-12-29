@@ -24,10 +24,17 @@
   import { kindChips, TEXT_KIND, type EditorState, type Numbers } from './state.svelte.js';
   import { donePicture } from './tools/picture.js';
   import { openNumbers } from './tools/select.js';
-  import { bearingText } from './words.js';
+  import { bearingText, MAP_OF } from './words.js';
 
   /** The row of fields or choices: only what fits the tool and what is selected. */
-  let { state: ed }: { state: EditorState } = $props();
+  let {
+    state: ed,
+    onfind,
+  }: {
+    state: EditorState;
+    /** Open the picker with the keys in its field, within this tap. */
+    onfind: () => void;
+  } = $props();
 
   const SIGNS = 6;
   const USUAL = ['boat', 'tree', 'barrel', 'wipkip', 'platform', 'buoy'];
@@ -37,7 +44,6 @@
     unsurveyed: 'Guessed',
     route: 'Swim route',
   };
-  const MAP_OF: Record<MapKind, string> = { stickmap: 'A cave', sitemap: 'Open water' };
   const SHOT = [
     { key: 'distance', field: 'distance', label: 'Distance' },
     { key: 'azimuth', field: 'bearing', label: 'Bearing' },
@@ -220,7 +226,9 @@
       By hand
     </button>
   {:else}
-    <SelectField label="Kind" value={chosen} options={options(list)} onchange={pickShape} />
+    <div class="kinds">
+      <SelectField label="Kind" value={chosen} options={options(list)} onchange={pickShape} />
+    </div>
     {#if ed.tool === 'line' && !ed.going}
       <button
         type="button"
@@ -258,10 +266,11 @@
         <svg viewBox="-16 -16 32 32" aria-hidden="true">
           <MapGlyph type="object" objectKind={knownKind(choice)} />
         </svg>
-        <span>{objectLabel(choice).split(' / ')[0]}</span>
+        <span class="word">{objectLabel(choice).split(' / ')[0]}</span>
       </button>
     {/each}
   </div>
+  <button type="button" class="dl-chip seek" onclick={() => onfind()}>Find</button>
   <button type="button" class="dl-chip" onclick={() => (ed.panel = 'picker')}>All objects</button>
 {:else if node}
   {@render depth(node.id, node.depth, ed.depthGuess)}
@@ -321,12 +330,14 @@
   {const line = $derived(ed.line)}
   {@render depth(line.id, line.depth)}
   {@render name(line.id, line.label)}
-  <SelectField
-    label="Kind"
-    value={line.kind}
-    options={options(LINE_KINDS)}
-    onchange={(v) => ed.patchLine({ kind: v as LineKind })}
-  />
+  <div class="kinds">
+    <SelectField
+      label="Kind"
+      value={line.kind}
+      options={options(LINE_KINDS)}
+      onchange={(v) => ed.patchLine({ kind: v as LineKind })}
+    />
+  </div>
 {:else if ed.area}
   {const area = $derived(ed.area)}
   {@render name(area.id, area.label)}
@@ -412,16 +423,43 @@
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
+    /* The last sign fades where there are more to scroll to. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+    padding-right: 12px;
   }
-  .signs span {
+  .signs .word {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     max-width: 100%;
     overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+    hyphens: auto;
   }
   .signs button {
-    width: 52px;
-    height: 52px;
+    justify-content: flex-start;
+    width: 56px;
+    height: 50px;
+    padding: 0;
     border-color: transparent;
+  }
+  .signs svg {
+    flex: none;
+    height: 24px;
+  }
+  /* "Depth contour" is read in full. */
+  .kinds {
+    --dl-field-width: 140px;
+    display: contents;
+  }
+  :global(.map-frame.wide) .kinds {
+    --dl-field-width: 160px;
+  }
+  .seek {
+    padding: 0 10px;
   }
   .signs button[aria-checked='true'] {
     border: 2px solid var(--dl-color-accent2);

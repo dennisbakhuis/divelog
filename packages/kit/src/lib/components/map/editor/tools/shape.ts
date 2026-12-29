@@ -38,8 +38,9 @@ function onFirst(state: EditorState, act: Act): boolean {
 
 /** Open the field that is wanted after a shape is made. */
 function finish(state: EditorState, closed = false, stroke?: LineTap[]) {
-  const field = state.finishShape(closed, stroke);
-  if (field) state.env.focus(field);
+  const made = state.finishShape(closed, stroke);
+  const hit = state.selection[0];
+  if (made && (hit?.on === 'line' || hit?.on === 'area')) state.followWith(made, hit.id);
 }
 
 function tap(act: Act, state: EditorState) {

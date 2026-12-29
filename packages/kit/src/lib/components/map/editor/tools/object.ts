@@ -21,7 +21,7 @@ export function placeObject(state: EditorState, at: { x: number; y: number }) {
   const added = addNode(state.map, spot.x, spot.y, null);
   state.commit(updateNode(added.map, added.id, { type: 'object', object_kind: state.objectKind }));
   state.select({ on: 'node', id: added.id });
-  state.followWith(added.id, 'name');
+  state.followWith('object', added.id);
 }
 
 /** The object a tap is on, rather than beside. */

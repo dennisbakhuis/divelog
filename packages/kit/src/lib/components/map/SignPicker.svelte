@@ -127,7 +127,10 @@
 
 <div class="picker" role="group" aria-label={of === 'objects' ? 'Kind of object' : 'Kind of mark'}>
   <label class="find">
-    <span>Find</span>
+    <span class="dl-visually-hidden">Find</span>
+    <svg viewBox="0 0 24 24" class="glass" aria-hidden="true">
+      <path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20" />
+    </svg>
     <input
       bind:this={field}
       bind:value={text}
@@ -136,7 +139,7 @@
       autocapitalize="off"
       spellcheck="false"
       enterkeyhint="search"
-      placeholder={of === 'objects' ? 'bicycle, fiets' : 'stop, scooter'}
+      placeholder={of === 'objects' ? 'Find, also in Dutch' : 'Find a mark'}
       onkeydown={onfindkey}
     />
   </label>
@@ -190,18 +193,31 @@
     gap: var(--dl-space-2);
     min-width: 0;
   }
-  .find {
+  :global(:is(html, #map-frame)) .find {
+    position: relative;
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: var(--dl-space-2);
-    font-size: var(--dl-text-label);
+    margin: 0;
+  }
+  .glass {
+    position: absolute;
+    left: 12px;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
     color: var(--dl-color-text-muted);
   }
-  input {
+  :global(:is(html, #map-frame)) .find input {
     flex: 1;
+    width: 100%;
     min-width: 0;
     min-height: var(--dl-tap-min);
-    padding: 0 10px;
+    padding: 0 10px 0 38px;
     border: var(--dl-rule-hair) solid var(--dl-color-border-control);
     border-radius: var(--dl-radius);
     background: var(--dl-color-bg);
@@ -213,7 +229,12 @@
     max-height: min(320px, 45vh);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 4px;
+    padding: 2px 0;
+  }
+  @media (min-width: 600px) {
+    .signs {
+      grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+    }
   }
   h4 {
     margin: var(--dl-space-2) 0 var(--dl-space-1);
@@ -226,50 +247,52 @@
   }
   .signs {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-    gap: var(--dl-space-1);
+    /* Six beside each other on a phone. */
+    grid-template-columns: repeat(auto-fill, minmax(55px, 1fr));
+    align-items: start;
+    gap: 2px;
   }
-  button {
+  .signs button {
     --map-bg: var(--dl-color-bg-elevated);
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    min-height: 60px;
-    padding: 5px 2px;
-    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
-    border-radius: var(--dl-radius-sm);
-    background: var(--dl-color-bg-elevated);
+    min-width: 0;
+    min-height: 56px;
+    padding: 7px 0 5px;
+    border: 0;
+    border-radius: var(--dl-radius);
+    background: none;
     color: var(--dl-color-text);
     font: inherit;
-    font-size: var(--dl-text-micro);
+    font-size: 11px;
+    letter-spacing: -0.01em;
     line-height: 1.15;
     text-align: center;
     cursor: pointer;
     touch-action: manipulation;
   }
-  button:hover {
-    border-color: var(--dl-color-text);
+  .signs button:hover {
+    box-shadow: inset 0 0 0 1px var(--dl-color-border-control);
   }
-  button.chosen {
-    --map-bg: var(--dl-color-accent-soft);
-    border-color: var(--dl-color-accent);
-    outline: 1px solid var(--dl-color-accent);
-    outline-offset: -2px;
-    background: var(--dl-color-accent-soft);
+  .signs button.chosen {
+    --map-bg: var(--dl-color-surface);
+    box-shadow: inset 0 0 0 2px var(--dl-color-accent2);
+    background: var(--dl-color-surface);
   }
-  button:focus-visible,
+  .signs button:focus-visible,
   input:focus-visible {
     outline: var(--dl-focus-ring);
     outline-offset: var(--dl-focus-offset);
   }
-  svg {
+  .signs svg {
     flex: none;
     width: 28px;
     height: 28px;
     overflow: visible;
   }
-  button span {
+  .signs span {
     max-width: 100%;
     overflow-wrap: break-word;
     hyphens: auto;

@@ -1,6 +1,15 @@
 /** Dragging on the map: what a held thing does while the finger moves. */
 
-import { findNode, moveAreaPoint, moveLinePoint, moveNode } from '#lib/core/dive/sitemap.js';
+import {
+  findNode,
+  moveAreaPoint,
+  moveLinePoint,
+  moveNode,
+  type MapNode,
+  type MapPoint,
+  type SiteMap,
+} from '#lib/core/dive/sitemap.js';
+import { textWidth } from '#lib/core/map/labels.js';
 import {
   changeThings,
   dragHandle,
@@ -13,13 +22,15 @@ import {
 import { moveUnderlay, rotateUnderlay, underlayCentre } from '#lib/core/map/trace.js';
 import { hasHit } from '#lib/core/map/hit.js';
 import type { Act, Hit } from '#lib/core/map/act.js';
-import type { MapPoint, SiteMap } from '#lib/core/dive/sitemap.js';
 import { isEmptyMap, shapeHit, thingOf, type EditorState } from '../state.svelte.js';
 
 type Drag = Extract<Act, { type: 'drag' }>;
 
 /** A handle at least this many pixels from the middle of its object. */
 export const HANDLE_REACH = 28;
+/** The size of a name on the map and half the room of a handle, in pixels. */
+const NAME = 13;
+const HANDLE_ROOM = 11;
 /** How far the handle of a group stands above its box, in pixels. */
 const GROUP_REACH = 30;
 
@@ -37,6 +48,30 @@ export function groupHandle(state: EditorState): { about: MapPoint; handle: MapP
   return { about, handle: { x: about.x, y: top - GROUP_REACH * state.env.pixel() } };
 }
 
+/** Whether a name that was put somewhere by hand lies where the handle would be. */
+function underName(node: MapNode, handle: MapPoint, pixel: number): boolean {
+  if (node.label_dx == null && node.label_dy == null) return false;
+  if (!node.label) return false;
+  const beside = Math.abs(node.x + (node.label_dx ?? 0) - handle.x);
+  const above = handle.y - node.y - (node.label_dy ?? 0);
+  return (
+    beside < (textWidth(node.label, NAME) / 2 + HANDLE_ROOM) * pixel &&
+    above > -(HANDLE_ROOM + NAME) * pixel &&
+    above < (HANDLE_ROOM + 2 * NAME) * pixel
+  );
+}
+
+/** While a handle is pulled it stays on the side it was taken from. */
+const side = new WeakMap<EditorState, boolean>();
+
+const opposite = (about: MapPoint, p: MapPoint) => ({ x: 2 * about.x - p.x, y: 2 * about.y - p.y });
+
+/** Whether the handle stands on the far side of its object, to leave the name free. */
+function flipped(state: EditorState, node: MapNode): boolean {
+  const pixel = state.env.pixel();
+  return side.get(state) ?? underName(node, objectHandle(node, 2 * HANDLE_REACH * pixel), pixel);
+}
+
 /** The handle of the selected object, which turns and sizes it. */
 export function turnHandle(state: EditorState): MapPoint | null {
   const node = state.node;
@@ -44,7 +79,8 @@ export function turnHandle(state: EditorState): MapPoint | null {
   // A selected name is what a finger drags; the handle would lie over it.
   if (state.selection[0]?.on === 'text') return null;
   if (node.type !== 'object' && node.type !== 'platform' && node.type !== 'wreck') return null;
-  return objectHandle(node, 2 * HANDLE_REACH * state.env.pixel());
+  const handle = objectHandle(node, 2 * HANDLE_REACH * state.env.pixel());
+  return flipped(state, node) ? opposite(node, handle) : handle;
 }
 
 const along = (state: EditorState, d: number) => {
@@ -98,11 +134,16 @@ function extraDrag(state: EditorState, act: Drag, id: string): boolean {
   if (id === 'handle') {
     const node = state.node;
     if (!node) return false;
+    if (act.phase === 'start') side.set(state, flipped(state, node));
+    const far = side.get(state);
     state.dragTo((start) => {
       const before = findNode(start, node.id)!;
-      if (act.shift) return turnObject(start, node.id, Math.round(angle(before, act) / 15) * 15);
-      return dragHandle(start, node.id, act, began.get(state));
+      const to = far ? opposite(before, act) : act;
+      if (act.shift) return turnObject(start, node.id, Math.round(angle(before, to) / 15) * 15);
+      const from = began.get(state)!;
+      return dragHandle(start, node.id, to, far ? opposite(before, from) : from);
     }, act.phase);
+    if (act.phase === 'end' || act.phase === 'cancel') side.delete(state);
     return true;
   }
   if (id === 'group') {

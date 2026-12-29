@@ -782,7 +782,7 @@ describe('AdminSiteMapsPage after a save, with dives on the map', () => {
     view.button('Edit Shore')!.click();
     await settle();
     const bringBack = async () => {
-      view.button('Earlier versions')!.click();
+      view.button('More')!.click();
       await settle();
       await settle();
       view.target.querySelectorAll<HTMLButtonElement>('.versions li button')[1].click();

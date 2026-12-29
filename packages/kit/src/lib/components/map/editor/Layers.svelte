@@ -2,7 +2,7 @@
   import { lineLength, placeByBearing, type MapPoint } from '#lib/core/dive/sitemap.js';
   import type { Layer } from '#lib/core/map/act.js';
   import { parseNumber } from '../NumberField.svelte';
-  import type { EditorState } from './state.svelte.js';
+  import { legKey, type EditorState } from './state.svelte.js';
   import { groupHandle, turnHandle } from './tools/move.js';
 
   /** What only the editor draws: the run, the shape being drawn, handle lines, the ruler. */
@@ -12,11 +12,11 @@
     points.length ? `M${points.map((p) => `${p.x} ${p.y}`).join('L')}${closed ? 'Z' : ''}` : '';
 
   const run = $derived.by(() => {
-    if (ed.tool !== 'station' || !ed.run.length) return [];
-    const pink = new Set(ed.run);
+    if (ed.tool !== 'station' || !ed.legs.length) return [];
+    const pink = new Set(ed.legs);
     const at = new Map(ed.map.nodes.map((n) => [n.id, n]));
     return ed.map.edges
-      .filter((e) => pink.has(e.from) || pink.has(e.to))
+      .filter((e) => pink.has(legKey(e.from, e.to)))
       .flatMap((e) => {
         const a = at.get(e.from);
         const b = at.get(e.to);

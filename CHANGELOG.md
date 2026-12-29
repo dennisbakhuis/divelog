@@ -5,6 +5,18 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Kit: the map editor is new, the same on a phone and on a Mac: it fills the screen, has six
+  tools (Select, Station or Point, Line, Area, Object, More), and shows only the fields that fit
+  what is selected. Stations are joined as they are placed, a line or station is tapped to join or
+  split, several things are moved at once, and every gesture has a button and a key.
+- Kit: in the map editor, Line on open water starts with "Depth contour" and asks its depth after
+  Finish. The keyboard opens after placing a thing until one of that kind is left empty, kept apart
+  for stations, objects, contours and areas. "Find" beside the object signs searches them by name,
+  Dutch too. More prints the map, saves it as a picture and links to its page.
+- Kit: the fields of the drawing editors keep their own look inside the admin, where its form
+  styles used to hide their labels, and their styles no longer reach the rest of the page.
+- Kit: `UnderlayOption`, `FrameMessage` and `UnfinishedShape` are exported.
+- Kit: the package builds again; a test helper of the map editor stopped `svelte-package`.
 - The overlay of a dive stands on its own: `map_annotation` may hold its shape in `parts`, with
   kinds of legs, marks and the locator map (`docs/FORMAT.md`). When the map changes, the overlay
   follows it where it surely can and keeps its own shape elsewhere; no dive is rewritten.

@@ -73,6 +73,9 @@
     overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
+    /* The last chip fades where there are more to scroll to. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent);
+    padding-right: 16px;
   }
   .chips:has(.sign) {
     gap: 0;

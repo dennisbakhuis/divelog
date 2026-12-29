@@ -803,3 +803,149 @@ describe('SiteMapEditor a station on a line', () => {
     destroy();
   });
 });
+
+describe('SiteMapEditor the keyboard within the tap', () => {
+  const active = () => document.activeElement;
+
+  it('is in the field as soon as the tap returns, for a first station, object and shape', () => {
+    coarse();
+    const cave = mountEditor({ value: emptySiteMap('stickmap', ORIGIN) });
+    cave.tap(0, 0);
+    expect(active()).toBe(cave.field('Depth, m'));
+    cave.pick('Object');
+    cave.tap(5, 5);
+    expect(active()).toBe(cave.field('Name'));
+    cave.destroy();
+
+    const water = mountEditor({ value: emptySiteMap('sitemap', ORIGIN) });
+    water.pick('Line');
+    water.tap(-10, 0);
+    water.tap(10, 0);
+    water.press('Finish');
+    expect(active()).toBe(water.field('Depth, m'));
+    water.pick('Area');
+    water.tap(-10, 10);
+    water.tap(10, 10);
+    water.tap(0, 20);
+    water.press('Finish');
+    expect(active()).toBe(water.field('Name'));
+  });
+
+  it('is in Find of the picker as soon as "Find" returns, and Return takes the first', () => {
+    coarse();
+    const view = mountEditor({ value: emptySiteMap('sitemap', ORIGIN) });
+    view.pick('Object');
+    const strip = view.frame.querySelector('.strip')!;
+    const find = [...strip.querySelectorAll('button')].find(
+      (b) => b.textContent!.trim() === 'Find',
+    )!;
+    find.click();
+    const input = view.frame.querySelector<HTMLInputElement>('.picker input[type="search"]')!;
+    expect(active()).toBe(input);
+    view.type(input, 'fiets');
+    key(input, 'Enter');
+    flushSync();
+    expect(view.frame.querySelector('.picker')).toBeNull();
+    view.tap(0, 0);
+    expect(view.last().nodes[0].object_kind).toBe('bicycle');
+  });
+
+  it('leaves the keyboard of a phone down for "All objects"', () => {
+    coarse();
+    const view = mountEditor({ value: emptySiteMap('sitemap', ORIGIN) });
+    view.pick('Object');
+    view.press('All objects');
+    expect(active()).not.toBe(view.frame.querySelector('.picker input[type="search"]'));
+  });
+});
+
+describe('SiteMapEditor the bar and More', () => {
+  const status = (view: ReturnType<typeof mountEditor>) =>
+    view.frame.querySelector('.state [role="status"]')!.textContent;
+
+  it('dims Save when there is nothing to save, and shows View once all is saved', () => {
+    const fresh = mountEditor({ canSave: false, status: 'New, not saved' });
+    expect((fresh.button('Save') as HTMLButtonElement).disabled).toBe(true);
+    expect(status(fresh)).toBe('New, not saved');
+    fresh.destroy();
+    const changed = mountEditor({ canSave: true, viewHref: '/x', status: 'Not saved yet' });
+    expect(changed.frame.querySelector('.state a')).toBeNull();
+    changed.destroy();
+    const saved = mountEditor({ canSave: false, viewHref: '/x' });
+    expect(saved.frame.querySelector('.state a')?.getAttribute('href')).toBe('/x');
+  });
+
+  it('says why a change is not stored', () => {
+    coarse();
+    const lost = mountEditor({ canSave: true, offline: true, status: 'Not saved yet' });
+    expect(status(lost)).toBe('No connection, kept on this phone');
+    lost.destroy();
+    const out = mountEditor({ canSave: true, signIn: '/in', status: 'Not saved yet' });
+    expect(status(out)).toBe('Log in again to save');
+  });
+
+  it('prints the map and offers it as a picture', () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    const view = mountEditor({ viewHref: '/x' });
+    view.press('More');
+    expect(view.button('Save as picture')).toBeDefined();
+    expect(view.frame.querySelector('a.dl-chip[href="/x"]')?.textContent).toBe('View');
+    view.press('Print');
+    expect(print).toHaveBeenCalled();
+    document.getElementById('dl-print-sheet')?.remove();
+  });
+
+  it('names what a map is of the same in the strip and in More', () => {
+    const view = mountEditor();
+    view.press('More');
+    const lists = [...view.frame.querySelectorAll('select')].filter((s) =>
+      s.closest('label')!.textContent!.startsWith('Map of'),
+    );
+    expect(lists).toHaveLength(2);
+    for (const list of lists)
+      expect([...list.options].map((o) => o.textContent)).toEqual(['A cave', 'Open water']);
+  });
+});
+
+describe('SiteMapEditor what stays readable', () => {
+  it('draws the lengths over the pink line of the run', () => {
+    const view = mountEditor({ value: emptySiteMap('stickmap', ORIGIN) });
+    view.tap(0, 0, { pointerType: 'mouse' });
+    view.tap(40, 0, { pointerType: 'mouse' });
+    const run = view.svg().querySelector('.editor-layer .run')!;
+    const length = view.svg().querySelector('.distances .distance')!;
+    expect(run.compareDocumentPosition(length) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('puts the name of a selected object past its handle', () => {
+    let map = emptySiteMap('sitemap', ORIGIN);
+    map = addNode(map, 0, 0).map;
+    map = {
+      ...map,
+      nodes: map.nodes.map((n) => ({
+        ...n,
+        type: 'object' as const,
+        object_kind: 'boat' as const,
+        label: 'Boei',
+      })),
+    };
+    const view = mountEditor({ value: map });
+    const name = () =>
+      [...view.svg().querySelectorAll('text.label')].find((t) => t.textContent?.trim() === 'Boei')!;
+    expect(name().getAttribute('text-anchor')).toBe('start');
+    view.tap(0, 0, { pointerType: 'mouse' });
+    expect(name().getAttribute('text-anchor')).not.toBe('start');
+  });
+
+  it('thins the rings when more than twelve things are selected', () => {
+    let map = emptySiteMap('sitemap', ORIGIN);
+    for (let i = 0; i < 13; i++) map = addNode(map, i * 10, 0).map;
+    const view = mountEditor({ value: map });
+    view.press('Several');
+    view.press('Select all');
+    expect(view.svg().querySelector('.edit-layer.many')).not.toBeNull();
+    view.press('None');
+    expect(view.svg().querySelector('.edit-layer.many')).toBeNull();
+  });
+});

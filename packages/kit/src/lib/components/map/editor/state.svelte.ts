@@ -82,13 +82,20 @@ export interface Numbers {
   added: number;
 }
 
+/** What gets a field opened after it is made; each kind has its own memory. */
+export type Placed = 'station' | 'object' | 'contour' | 'area';
+
 type Snapshot = {
   map: SiteMap;
   draft: LineTap[];
   tool: ToolName;
   selection: Hit[];
   run: string[];
+  legs: string[];
 };
+
+/** A leg by its ends, the same from either side. */
+export const legKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /** What the dot of a placing tool was last told, for the hint. */
 export type Note = { joined: string } | { split: true } | null;
@@ -125,6 +132,8 @@ export class EditorState {
   tool = $state<ToolName>('select');
   /** Stations placed since the tool was picked or since the last join. */
   run = $state.raw<string[]>([]);
+  /** The legs drawn in this run, as `legKey`; only these are pink. */
+  legs = $state.raw<string[]>([]);
   note = $state.raw<Note>(null);
   /** The station a line will be laid from by "Connect". */
   connecting = $state<string | null>(null);
@@ -148,8 +157,8 @@ export class EditorState {
   /** Everything was just moved together with a traced picture left behind. */
   left = $state.raw<{ dx: number; dy: number } | null>(null);
   snapping = $state<Snap>('auto');
-  /** The station or object placed last, whose fields say whether the keyboard follows. */
-  placed: string | null = null;
+  /** What was made last, per kind: whether it got its field says if the keyboard follows. */
+  private placed: Partial<Record<Placed, string>> = {};
   /** The sheet that is open. */
   panel = $state<'more' | 'details' | 'picker' | null>(null);
   /** The size of the traced picture, once it has loaded. */
@@ -254,8 +263,8 @@ export class EditorState {
   }
 
   private now(): Snapshot {
-    const { map, draft, tool, selection, run } = this;
-    return { map, draft, tool, selection, run };
+    const { map, draft, tool, selection, run, legs } = this;
+    return { map, draft, tool, selection, run, legs };
   }
 
   /** Change the map as one undo step; changes with the same `tag` in a row are one step. */
@@ -298,6 +307,7 @@ export class EditorState {
     if (to.draft.length) this.tool = to.tool;
     this.selection = to.selection.filter((hit) => this.exists(hit));
     this.run = to.run.filter((id) => findNode(to.map, id));
+    this.legs = to.legs;
     this.note = null;
     this.connecting = null;
     this.closing = null;
@@ -365,6 +375,11 @@ export class EditorState {
     this.picture = null;
     this.byHand = false;
     this.run = [];
+    this.legs = [];
+    if (next === 'line' && !again && this.water) {
+      this.lineKind = 'depth';
+      this.lineKindPicked = false;
+    }
     if (next !== 'select') this.selection = keep ? [{ on: 'node', id: keep }] : [];
   }
 
@@ -378,18 +393,18 @@ export class EditorState {
    * Make the line or area being drawn part of the map; the kind decides which field opens. A
    * `stroke` drawn by hand is one step: Undo takes it all, without giving a shape back.
    */
-  finishShape(closed = false, stroke?: LineTap[]): Field | null {
+  finishShape(closed = false, stroke?: LineTap[]): Extract<Placed, 'contour' | 'area'> | null {
     if (this.tool !== 'line' && this.tool !== 'area') return null;
     const points = stroke ?? this.draft;
     if (points.length < (this.tool === 'area' ? 3 : 2)) return null;
     if (stroke) this.draft = [];
-    let field: Field | null;
+    let made: Extract<Placed, 'contour' | 'area'> | null;
     if (this.tool === 'area') {
       const { map, id } = addArea(this.map, this.areaKind, points.map(spot));
       this.commit(map);
       this.draft = [];
       this.selection = [{ on: 'area', id }];
-      field = 'name';
+      made = 'area';
     } else {
       const shut = this.lineClosed || (closed && points.length >= 3);
       const tied = points.some((p) => p.on);
@@ -399,11 +414,11 @@ export class EditorState {
       this.commit(map);
       this.draft = [];
       this.selection = [{ on: 'line', id }];
-      field = this.lineKind === 'depth' ? 'depth' : null;
+      made = this.lineKind === 'depth' ? 'contour' : null;
     }
     this.tool = 'select';
     this.byHand = false;
-    return field;
+    return made;
   }
 
   /** Add tapped points to the line of "Go on", at the end nearest to the first of them. */
@@ -484,8 +499,13 @@ export class EditorState {
         this.map.edges.find((e) => e.to === hit.id)?.from ??
         this.map.edges.find((e) => e.from === hit.id)?.to;
       const node = findNode(this.map, hit.id);
+      const drawn = this.map.edges
+        .filter((e) => e.from === hit.id || e.to === hit.id)
+        .filter((e) => this.legs.includes(legKey(e.from, e.to)))
+        .map((e) => (e.from === hit.id ? e.to : e.from));
       this.commit(removeStation(this.map, hit.id));
       this.run = this.run.filter((id) => id !== hit.id);
+      if (drawn.length === 2) this.legs = [...this.legs, legKey(drawn[0], drawn[1])];
       // Laying a line goes on from the station before.
       this.selection =
         this.tool === 'station' && hung && node && !isObjectNode(node)
@@ -681,16 +701,25 @@ export class EditorState {
     this.connect(b);
   }
 
+  /** Note a leg drawn in this run. */
+  drew(a: string, b: string) {
+    this.legs = [...this.legs, legKey(a, b)];
+  }
+
   /**
-   * Note what was just placed and open its field when the one before it got that field filled;
-   * the first time it opens. With a mouse only the name needs it: digits go to the depth anyway.
+   * Note what was just made and open its field when the one of its kind before it got that field
+   * filled; the first time it opens. On a station with a mouse digits go to the depth anyway.
    */
-  followWith(id: string, field: 'depth' | 'name') {
-    const before = this.placed ? findNode(this.map, this.placed) : undefined;
-    this.placed = id;
-    const filled =
-      !before || before.id === id || (field === 'depth' ? before.depth !== null : !!before.label);
-    if (filled && (field === 'name' || this.env.coarse())) this.env.focus(field);
+  followWith(kind: Placed, id: string) {
+    const before = this.placed[kind];
+    this.placed[kind] = id;
+    const last =
+      before && before !== id
+        ? [...this.map.nodes, ...this.map.lines, ...this.map.areas].find((t) => t.id === before)
+        : undefined;
+    const field = kind === 'station' || kind === 'contour' ? 'depth' : 'name';
+    const filled = !last || (field === 'depth' ? last.depth !== null : !!last.label);
+    if (filled && (kind !== 'station' || this.env.coarse())) this.env.focus(field);
   }
 
   shot(): boolean {
@@ -707,6 +736,7 @@ export class EditorState {
     this.commit(map);
     this.selection = [{ on: 'node', id }];
     this.run = [...this.run, id];
+    this.drew(from.id, id);
     this.numbers = { distance: '', azimuth: '', depth: numbers.depth, added: numbers.added + 1 };
     return true;
   }

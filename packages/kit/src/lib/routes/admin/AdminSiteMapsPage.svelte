@@ -114,7 +114,6 @@
   let looking = $state.raw<number[] | null>(null);
   /** The earlier version the drawing was taken from, until it is changed or saved. */
   let restoredFrom: { revision: number; drawing: string } | null = null;
-  let showVersions = $state(false);
   /** Pictures added while drawing, until the page has them itself. */
   let added = $state<UnderlayOption[]>([]);
 
@@ -243,7 +242,6 @@
     if (id === null || draw) forget();
     said = null;
     restoredFrom = null;
-    showVersions = false;
     openId = id;
     draft = map;
     dirty = changed;
@@ -537,7 +535,6 @@
   function bringBack(map: SiteMap, revision: number | null) {
     editor?.finishShape();
     if (!draft) return;
-    showVersions = false;
     expanded = true;
     editor?.replace(map);
     restoredFrom = revision === null ? null : { revision, drawing: versionOf(draft) };
@@ -684,7 +681,7 @@
     </div>
   {/if}
 
-  {#if said}
+  {#if said && !expanded}
     <div class="said" {@attach inSight}>
       <Message message={said} />
     </div>
@@ -804,6 +801,8 @@
           {underlays}
           fresh={isNew}
           bind:expanded
+          history={shownMap ? earlier : undefined}
+          viewHref={isNew ? undefined : urls.site(siteId)}
           status={saving
             ? 'Saving…'
             : isNew
@@ -873,22 +872,17 @@
         <div class="history">
           <p class="dl-num">Revision {shownMap.revision}</p>
           <ChangeList entries={shownMap.changelog} />
-          <button
-            type="button"
-            class="dl-btn dl-btn-ghost dl-btn-sm earlier"
-            aria-expanded={showVersions}
-            onclick={() => (showVersions = !showVersions)}
-          >
-            Earlier versions
-          </button>
-          {#if showVersions}
-            <MapVersions mapId={shownMap.id} revision={shownMap.revision} onversion={bringBack} />
-          {/if}
         </div>
       {/if}
     </div>
   {/if}
 </section>
+
+{#snippet earlier()}
+  {#if shownMap}
+    <MapVersions mapId={shownMap.id} revision={shownMap.revision} onversion={bringBack} />
+  {/if}
+{/snippet}
 
 {#if looking}
   <OverlayLook
@@ -934,9 +928,6 @@
     border-radius: 50%;
     font-weight: 700;
     line-height: 1;
-  }
-  .earlier {
-    align-self: flex-start;
   }
   .restored {
     display: flex;
@@ -1069,7 +1060,6 @@
     }
     .actions .dl-btn,
     .look,
-    .earlier,
     .save-controls .dl-btn {
       min-height: 44px;
     }

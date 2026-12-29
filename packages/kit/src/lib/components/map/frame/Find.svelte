@@ -152,6 +152,19 @@
     flex: 1;
     min-width: 0;
   }
+  :global(:is(.map-frame, #map-frame)) .box {
+    flex-direction: row;
+    color: var(--dl-color-text-muted);
+  }
+  :global(:is(.map-frame, #map-frame)) .box input {
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font-size: 16px;
+  }
   .box {
     display: flex;
     flex: 1;
