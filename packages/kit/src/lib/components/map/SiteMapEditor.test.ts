@@ -132,13 +132,11 @@ describe('SiteMapEditor shortcuts', () => {
     again.destroy();
   });
 
-  it('deletes with Delete or Backspace only while the canvas has focus', () => {
-    const { canvas, onChange, destroy } = mountEditor({ fresh: true });
-    key(document.body, 'Delete');
-    key(document.body, 'Backspace');
+  it('deletes with Delete or Backspace wherever the focus is, but not from a field', () => {
+    const { onChange, target, destroy } = mountEditor({ fresh: true });
+    key(target.querySelector('input[type="text"]')!, 'Backspace');
     expect(onChange).not.toHaveBeenCalled();
-    canvas.focus();
-    key(canvas, 'Delete');
+    key(document.body, 'Delete');
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.lastCall![0].nodes).toHaveLength(1);
     destroy();
@@ -788,6 +786,144 @@ describe('SiteMapEditor and points too far out', () => {
     );
     expect(onChange).not.toHaveBeenCalled();
     expect(text.value).toContain('100000000000000000000');
+    destroy();
+  });
+});
+
+describe('SiteMapEditor keys from anywhere', () => {
+  it('undoes and redoes after a click beside the panel', () => {
+    const { onChange, destroy } = mountEditor({ fresh: true });
+    key(document.body, 'Delete');
+    key(document.body, 'z', { metaKey: true });
+    expect(onChange.mock.lastCall![0].nodes).toHaveLength(2);
+    key(document.body, 'Z', { metaKey: true, shiftKey: true });
+    expect(onChange.mock.lastCall![0].nodes).toHaveLength(1);
+    destroy();
+  });
+
+  it('goes one level back with Escape and keeps the map', () => {
+    const { onChange, button, destroy } = mountEditor({ fresh: true });
+    expect(button('Delete')!.disabled).toBe(false);
+    key(document.body, 'Escape');
+    expect(button('Delete')!.disabled).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    destroy();
+  });
+
+  it('saves with Cmd+S, also from a field, taking over what was typed there', () => {
+    const calls: string[] = [];
+    const { target, destroy } = mountEditor({
+      onChange: (m) => calls.push(`change ${m.title}`),
+      onsave: () => calls.push('save'),
+      canSave: true,
+    });
+    const title = target.querySelector<HTMLInputElement>('input[type="text"]')!;
+    title.focus();
+    title.value = 'Cenote';
+    title.addEventListener(
+      'blur',
+      () => title.dispatchEvent(new Event('change', { bubbles: true })),
+      {
+        once: true,
+      },
+    );
+    const event = key(title, 's', { metaKey: true });
+    expect(event.defaultPrevented).toBe(true);
+    expect(calls).toEqual(['change Cenote', 'save']);
+    destroy();
+  });
+
+  it('leaves the keys to a dialog on top', () => {
+    const { onChange, destroy } = mountEditor({ fresh: true });
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.append(dialog);
+    key(document.body, 'Delete');
+    expect(onChange).not.toHaveBeenCalled();
+    destroy();
+  });
+});
+
+describe('SiteMapEditor number fields', () => {
+  const field = (target: HTMLElement, label: string) =>
+    [...target.querySelectorAll('label')]
+      .find((l) => l.textContent?.trim().startsWith(label))!
+      .querySelector('input')!;
+
+  function type(el: HTMLInputElement, text: string) {
+    el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+  }
+
+  it('takes a comma and a point in the laptop panel', () => {
+    const { target, onChange, destroy } = mountEditor({ fresh: true });
+    const depth = field(target, 'Depth (m)');
+    expect(depth.type).toBe('text');
+    type(depth, '6,5');
+    expect(onChange.mock.lastCall![0].nodes[1].depth).toBe(6.5);
+    type(depth, '7.5');
+    expect(onChange.mock.lastCall![0].nodes[1].depth).toBe(7.5);
+    destroy();
+  });
+
+  it('does not take over what is no number, and says so', () => {
+    const { target, onChange, destroy } = mountEditor({ fresh: true });
+    const east = field(target, 'East (m)');
+    type(east, '12m');
+    expect(east.getAttribute('aria-invalid')).toBe('true');
+    expect(east.value).toBe('12m');
+    expect(onChange).not.toHaveBeenCalled();
+    type(east, '');
+    expect(onChange).not.toHaveBeenCalled();
+    east.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(east.value).toBe('20');
+    destroy();
+  });
+
+  it('has no number inputs left, and reads a comma in the map fields', () => {
+    const { target, onChange, destroy } = mountEditor({ fresh: true });
+    expect(target.querySelector('input[type="number"]')).toBeNull();
+    type(field(target, 'North'), '12,5');
+    expect(onChange.mock.lastCall![0].north).toBe(12.5);
+    type(field(target, 'Origin lat'), '52,5');
+    expect(onChange.mock.lastCall![0].origin).toEqual({ lat: 52.5, lon: 5.12 });
+    destroy();
+  });
+});
+
+describe('SiteMapEditor a station on a line', () => {
+  function longLine(): SiteMap {
+    let map = emptySiteMap('stickmap', ORIGIN);
+    const a = addNode(map, 0, 0);
+    map = addNode(a.map, 200, 0, a.id).map;
+    map.nodes[0].depth = 10;
+    map.nodes[1].depth = 20;
+    return map;
+  }
+
+  it('goes into the line, is drawn on from, and its depth is only guessed', () => {
+    const { target, onChange, destroy } = mountEditor({ value: longLine(), fresh: true });
+    const svg = target.querySelector('svg.sitemap')!;
+    const click = (x: number, y: number) => {
+      svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+      flushSync();
+    };
+    click(100, 0);
+    const map = () => onChange.mock.lastCall![0] as SiteMap;
+    expect(map().edges.map((e) => [e.from, e.to])).toEqual([
+      ['n1', 'n3'],
+      ['n3', 'n2'],
+    ]);
+    expect(map().nodes[2].depth).toBeNull();
+    const depth = [...target.querySelectorAll('label')]
+      .find((l) => l.textContent?.trim().startsWith('Depth (m)'))!
+      .querySelector('input')!;
+    expect(depth.placeholder).toBe('about 15');
+    click(100, 90);
+    expect(map().edges.at(-1)).toMatchObject({ from: 'n3', to: 'n4' });
     destroy();
   });
 });

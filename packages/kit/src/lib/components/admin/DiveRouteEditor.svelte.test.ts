@@ -498,3 +498,60 @@ describe('DiveRouteEditor on a large cave map', () => {
     ed.destroy();
   });
 });
+
+describe('DiveRouteEditor keys', () => {
+  function press(k: string, init: KeyboardEventInit = {}, on: Element = document.body) {
+    const event = new KeyboardEvent('keydown', {
+      key: k,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    on.dispatchEvent(event);
+    flushSync();
+    return event;
+  }
+
+  it('undoes, redoes, lets go of a note and deletes it, wherever the focus is', () => {
+    const ed = editor([lake]);
+    ed.tool('Note pin');
+    const svg = ed.target.querySelector('svg.sitemap')!;
+    svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 }));
+    flushSync();
+    expect(ed.current()!.pins).toHaveLength(1);
+    (document.activeElement as HTMLElement).blur();
+    press('z', { metaKey: true });
+    expect(ed.current()!.pins).toHaveLength(0);
+    press('z', { metaKey: true, shiftKey: true });
+    expect(ed.current()!.pins).toHaveLength(1);
+    svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 50 }));
+    flushSync();
+    expect(ed.current()!.pins).toHaveLength(2);
+    (document.activeElement as HTMLElement).blur();
+    press('Escape');
+    press('Delete');
+    expect(ed.current()!.pins).toHaveLength(2);
+    ed.target.querySelector('.pin')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    flushSync();
+    press('Backspace');
+    expect(ed.current()!.pins).toHaveLength(1);
+    ed.destroy();
+  });
+
+  it('saves from the full-screen drawing, and leaves the key to the form otherwise', async () => {
+    const onSave = vi.fn(() => Promise.resolve(true));
+    const target = document.createElement('div');
+    document.body.append(target);
+    const app = mount(DiveRouteEditor, {
+      target,
+      props: { maps: [lake], value: null, onChange: () => {}, unsaved: true, onSave },
+    });
+    flushSync();
+    expect(press('s', { metaKey: true }).defaultPrevented).toBe(false);
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Expand')!.click();
+    flushSync();
+    expect(press('s', { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(onSave).toHaveBeenCalledOnce();
+    unmount(app);
+  });
+});

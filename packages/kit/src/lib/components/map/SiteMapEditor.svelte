@@ -34,11 +34,13 @@
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
   import FindStation, { FIND_FROM, spanAround } from './FindStation.svelte';
   import EditorFrame, { FRAME_ICONS, PHONE_QUERY, type FrameTool } from './EditorFrame.svelte';
-  import NumberField from './NumberField.svelte';
+  import NumberField, { parseNumber } from './NumberField.svelte';
   import ObjectPicker from './ObjectPicker.svelte';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import Popover from '#lib/components/ui/Popover.svelte';
   import { getDivelog } from '#lib/core/dive/context.js';
+  import { edgeAt, guessDepth, splitEdge } from '#lib/core/dive/split-edge.js';
+  import { behindDialog, editorCommand, inField } from '#lib/core/ui/editor-keys.js';
   import {
     locatorFrame,
     moveUnderlay,
@@ -440,6 +442,12 @@
     node ? node.label || (node.type === 'entry' ? 'The entry' : 'The last one') : '',
   );
 
+  /** A station without a depth between two that have one: shown as a guess, never stored. */
+  const depthGuess = $derived.by(() => {
+    const guess = node && node.depth === null ? guessDepth(map, node.id) : null;
+    return guess === null ? '' : `about ${guess}`;
+  });
+
   let depthField = $state<HTMLInputElement>();
   let typingDepth = false;
   let nameInput = $state<HTMLInputElement>();
@@ -485,7 +493,8 @@
     if (tool === 'add') {
       // A cave is laid station after station along its line; on open water points stand alone.
       const from = map.kind === 'stickmap' ? selectedNode : null;
-      const { map: next, id } = addNode(map, sx, sy, from);
+      const hit = edgeAt(map, x, y, (phone ? 14 : 8) * (view?.pixel() ?? 0));
+      const { map: next, id } = hit ? splitEdge(map, hit) : addNode(map, sx, sy, from);
       commit(next);
       selectedNode = id;
       if (typingDepth) {
@@ -649,17 +658,13 @@
     }
   }
 
-  /** What a number field or a text field with a comma holds. */
-  function numberOf(text: string | number | null): number {
-    return Number(String(text ?? '').replace(',', '.'));
-  }
-
   function addShot() {
     if (!selectedNode) return;
-    const distance = numberOf(survey.distance);
-    const azimuth = numberOf(survey.azimuth);
-    if (!(distance > 0) || !Number.isFinite(azimuth)) return;
-    const depth = String(survey.depth ?? '').trim() === '' ? null : numberOf(survey.depth);
+    const distance = parseNumber(survey.distance);
+    const azimuth = parseNumber(survey.azimuth);
+    const depth = parseNumber(survey.depth);
+    if (!distance || distance < 0 || azimuth === null || azimuth === undefined) return;
+    if (depth === undefined) return;
     const { map: next, id } = addSurveyShot(map, selectedNode, distance, azimuth, depth);
     if (!id) return;
     commit(next);
@@ -734,7 +739,11 @@
     showUnderlay = true;
   }
 
-  const measuredMetres = $derived(Number(measureDistance.toString().replace(',', '.')));
+  const measuredMetres = $derived(parseNumber(measureDistance) ?? NaN);
+
+  const notNumber = (text: string) => parseNumber(text) === undefined || undefined;
+  const notLength = (text: string) =>
+    (!!text.trim() && !((parseNumber(text) ?? 0) > 0)) || undefined;
 
   function applyMeasure() {
     if (!map.underlay || !measure || measure.length < 2) return;
@@ -780,10 +789,6 @@
     }
   }
 
-  function numberOrNull(value: string): number | null {
-    return value.trim() === '' ? null : Number(value);
-  }
-
   const TOOL_KEYS: Record<string, Tool> = {
     a: 'add',
     c: 'connect',
@@ -799,17 +804,50 @@
     return !!el && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(el.tagName);
   }
 
-  /** Undo works anywhere in the editor except in a text field, which has its own. */
+  /** Keys of both editors, from anywhere on the page while this one is open. */
   function onEditorKey(e: KeyboardEvent) {
-    if (!(e.metaKey || e.ctrlKey)) return;
-    const key = e.key.toLowerCase();
-    const forward = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey);
-    if (!forward && key !== 'z') return;
-    const el = e.target as HTMLElement | null;
-    if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
+    if ((phone && !expanded) || behindDialog(document)) return;
+    const command = editorCommand(e);
+    if (!command) return;
+    if (command.type === 'save') save();
+    else if (command.type === 'undo' && steps.past.length) undo();
+    else if (command.type === 'redo' && steps.future.length) redo();
+    else if (command.type === 'delete' && (measure?.length || draft.length || hasSelection))
+      removeLast();
+    else if (command.type === 'enter' && draft.length) finishDraft();
+    else if (command.type !== 'escape' || !goBack()) return;
     e.preventDefault();
-    if (forward) redo();
-    else undo();
+  }
+
+  function removeLast() {
+    if (measure?.length) measure = measure.slice(0, -1);
+    else if (draft.length) setDraft(draft.slice(0, -1));
+    else deleteSelection();
+  }
+
+  /** One level back; false when there is none here, so a popover or the frame takes the key. */
+  function goBack(): boolean {
+    if (helpOpen || (full && moreOpen)) return false;
+    if (menu) menu = null;
+    else if (measure) measure = null;
+    else if (aligning) aligning = false;
+    else if (draft.length) setDraft([]);
+    else if (connectFrom) connectFrom = null;
+    else if (hasSelection) clearSelection();
+    else return false;
+    return true;
+  }
+
+  function save() {
+    // A field that hands on only when it is left does so now.
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && inField(field)) {
+      field.blur();
+      field.focus();
+    }
+    if (!canSave || saving || (draft.length && !finishable)) return;
+    finishShape();
+    onsave?.();
   }
 
   /** Drawing keys, live only while the canvas has focus; letters only with the switch on. */
@@ -821,28 +859,6 @@
       return;
     }
     if (isField(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'Delete' || e.key === 'Backspace') {
-      e.preventDefault();
-      if (measure?.length) measure = measure.slice(0, -1);
-      else if (draft.length) setDraft(draft.slice(0, -1));
-      else deleteSelection();
-      return;
-    }
-    if (e.key === 'Enter' && draft.length) {
-      e.preventDefault();
-      finishDraft();
-      return;
-    }
-    if (e.key === 'Escape') {
-      if (menu) menu = null;
-      else if (measure) measure = null;
-      else if (aligning) aligning = false;
-      else {
-        if (draft.length) setDraft([]);
-        clearSelection();
-      }
-      return;
-    }
     if (!shortcutsOn || e.key.length !== 1) return;
     const key = e.key.toLowerCase();
     const next = TOOL_KEYS[key];
@@ -1043,6 +1059,7 @@
     ['Delete, Backspace', 'Remove the selection, or the last point of a shape'],
     ['Enter', 'Finish the line or area being drawn'],
     ['Escape', 'Cancel drawing, measuring or aligning; clear the selection'],
+    ['Ctrl/⌘ S', 'Save'],
     ['Ctrl/⌘ Z', 'Undo'],
     ['Ctrl/⌘ Shift Z', 'Redo'],
     ['+ − [ ] 0, arrows', 'Zoom, rotate, reset and pan the view (map focused)'],
@@ -1165,14 +1182,29 @@
     <h3>Shot from <span class="dl-num">{node.label || node.id}</span></h3>
     <div class="xy">
       <label>
-        Distance (m)<input type="number" step="0.1" min="0" bind:value={survey.distance} />
+        Distance (m)<input
+          type="text"
+          inputmode="decimal"
+          aria-invalid={notNumber(survey.distance)}
+          bind:value={survey.distance}
+        />
       </label>
       <label>
-        Bearing (°)<input type="number" step="1" min="0" max="359" bind:value={survey.azimuth} />
+        Bearing (°)<input
+          type="text"
+          inputmode="decimal"
+          aria-invalid={notNumber(survey.azimuth)}
+          bind:value={survey.azimuth}
+        />
       </label>
     </div>
     <label>
-      Depth at new station (m)<input type="number" step="0.1" bind:value={survey.depth} />
+      Depth at new station (m)<input
+        type="text"
+        inputmode="decimal"
+        aria-invalid={notNumber(survey.depth)}
+        bind:value={survey.depth}
+      />
     </label>
     <button type="button" class="dl-btn dl-btn-solid dl-btn-sm" onclick={addShot}>
       Add station
@@ -1232,85 +1264,70 @@
         onchange={(e) => patchNode({ label: e.currentTarget.value })}
       />
     </label>
-    <label>
-      Depth (m)
-      <input
-        type="number"
-        step="0.1"
-        value={node.depth ?? ''}
-        onchange={(e) => patchNode({ depth: numberOrNull(e.currentTarget.value) })}
-      />
-    </label>
+    <NumberField
+      plain
+      label="Depth (m)"
+      of={node.id}
+      value={node.depth}
+      placeholder={depthGuess}
+      oninput={(depth) => patchNode({ depth }, 'depth')}
+    />
     <div class="xy">
-      <label>
-        East (m)
-        <input
-          type="number"
-          step="0.5"
-          value={node.x}
-          onchange={(e) => patchNode({ x: Number(e.currentTarget.value) })}
-        />
-      </label>
-      <label>
-        South (m)
-        <input
-          type="number"
-          step="0.5"
-          value={node.y}
-          onchange={(e) => patchNode({ y: Number(e.currentTarget.value) })}
-        />
-      </label>
+      <NumberField
+        plain
+        label="East (m)"
+        of={node.id}
+        value={node.x}
+        required
+        oninput={(x) => patchNode({ x: x! }, 'x')}
+      />
+      <NumberField
+        plain
+        label="South (m)"
+        of={node.id}
+        value={node.y}
+        required
+        oninput={(y) => patchNode({ y: y! }, 'y')}
+      />
     </div>
     {#if map.kind === 'stickmap'}
       <div class="xy">
-        <label>
-          Left (m)
-          <input
-            type="number"
-            step="0.5"
-            min="0"
-            value={node.left ?? ''}
-            placeholder="passage"
-            onchange={(e) => patchNode({ left: numberOrNull(e.currentTarget.value) })}
-          />
-        </label>
-        <label>
-          Right (m)
-          <input
-            type="number"
-            step="0.5"
-            min="0"
-            value={node.right ?? ''}
-            placeholder="width"
-            onchange={(e) => patchNode({ right: numberOrNull(e.currentTarget.value) })}
-          />
-        </label>
+        <NumberField
+          plain
+          label="Left (m)"
+          of={node.id}
+          value={node.left}
+          placeholder="passage"
+          oninput={(left) => patchNode({ left }, 'left')}
+        />
+        <NumberField
+          plain
+          label="Right (m)"
+          of={node.id}
+          value={node.right}
+          placeholder="width"
+          oninput={(right) => patchNode({ right }, 'right')}
+        />
       </div>
     {/if}
   {:else if edge}
     <h3>Line <span class="dl-num">{edge.from} → {edge.to}</span></h3>
     <div class="xy">
-      <label>
-        Distance (m)
-        <input
-          type="number"
-          step="0.1"
-          value={edge.distance ?? ''}
-          placeholder="drawn length"
-          onchange={(e) => patchEdge({ distance: numberOrNull(e.currentTarget.value) })}
-        />
-      </label>
-      <label>
-        Azimuth (°)
-        <input
-          type="number"
-          step="1"
-          min="0"
-          max="359"
-          value={edge.azimuth ?? ''}
-          onchange={(e) => patchEdge({ azimuth: numberOrNull(e.currentTarget.value) })}
-        />
-      </label>
+      <NumberField
+        plain
+        label="Distance (m)"
+        of="{edge.from}|{edge.to}"
+        value={edge.distance}
+        placeholder="drawn length"
+        oninput={(distance) => patchEdge({ distance }, 'distance')}
+      />
+      <NumberField
+        plain
+        label="Azimuth (°)"
+        of="{edge.from}|{edge.to}"
+        value={edge.azimuth}
+        oninput={(azimuth) => patchEdge({ azimuth }, 'azimuth')}
+      />
     </div>
     <label>
       Style
@@ -1357,16 +1374,14 @@
         onchange={(e) => patchLine({ label: e.currentTarget.value })}
       />
     </label>
-    <label>
-      Depth (m)
-      <input
-        type="number"
-        step="0.1"
-        value={line.depth ?? ''}
-        placeholder={line.kind === 'depth' ? 'depth of this contour' : 'optional'}
-        onchange={(e) => patchLine({ depth: numberOrNull(e.currentTarget.value) })}
-      />
-    </label>
+    <NumberField
+      plain
+      label="Depth (m)"
+      of={line.id}
+      value={line.depth}
+      placeholder={line.kind === 'depth' ? 'depth of this contour' : 'optional'}
+      oninput={(depth) => patchLine({ depth }, 'depth')}
+    />
     <label class="row">
       <input
         type="checkbox"
@@ -1397,16 +1412,14 @@
         onchange={(e) => patchArea({ label: e.currentTarget.value })}
       />
     </label>
-    <label>
-      Depth (m)
-      <input
-        type="number"
-        step="0.1"
-        value={area.depth ?? ''}
-        placeholder={area.kind === 'depth' ? 'shallow edge of the band' : 'optional'}
-        onchange={(e) => patchArea({ depth: numberOrNull(e.currentTarget.value) })}
-      />
-    </label>
+    <NumberField
+      plain
+      label="Depth (m)"
+      of={area.id}
+      value={area.depth}
+      placeholder={area.kind === 'depth' ? 'shallow edge of the band' : 'optional'}
+      oninput={(depth) => patchArea({ depth }, 'depth')}
+    />
     <p class="muted">{area.points.length} corners. Drag the corners to reshape.</p>
   {:else if !full}
     <h3>{map.title || defaultTitle(map.kind)}</h3>
@@ -1419,50 +1432,35 @@
 
   <details class="section" open={!node && !edge && !line && !area}>
     <summary>Map</summary>
-    <label>
-      North (&deg;)
-      <input
-        type="number"
-        step="1"
-        min="0"
-        max="359"
-        value={map.north}
-        onchange={(e) => commit({ ...map, north: numberOrNull(e.currentTarget.value) ?? 0 })}
-      />
-    </label>
+    <NumberField
+      plain
+      label="North (°)"
+      of="north"
+      value={map.north}
+      required
+      oninput={(north) => commit({ ...map, north: north! }, 'north')}
+    />
     {#if !full}
       <div class="xy">
-        <label>
-          Origin lat
-          <input
-            type="number"
-            step="any"
-            value={map.origin?.lat ?? ''}
-            placeholder="of (0, 0)"
-            onchange={(e) => {
-              const lat = numberOrNull(e.currentTarget.value);
-              commit({
-                ...map,
-                origin: lat === null ? null : { lat, lon: map.origin?.lon ?? 0 },
-              });
-            }}
-          />
-        </label>
-        <label>
-          Origin lon
-          <input
-            type="number"
-            step="any"
-            value={map.origin?.lon ?? ''}
-            onchange={(e) => {
-              const lon = numberOrNull(e.currentTarget.value);
-              commit({
-                ...map,
-                origin: lon === null ? null : { lat: map.origin?.lat ?? 0, lon },
-              });
-            }}
-          />
-        </label>
+        <NumberField
+          plain
+          label="Origin lat"
+          of="origin-lat"
+          value={map.origin?.lat ?? null}
+          lazy
+          placeholder="of (0, 0)"
+          oninput={(lat) =>
+            commit({ ...map, origin: lat === null ? null : { lat, lon: map.origin?.lon ?? 0 } })}
+        />
+        <NumberField
+          plain
+          label="Origin lon"
+          of="origin-lon"
+          value={map.origin?.lon ?? null}
+          lazy
+          oninput={(lon) =>
+            commit({ ...map, origin: lon === null ? null : { lat: map.origin?.lat ?? 0, lon } })}
+        />
       </div>
     {/if}
     <label>
@@ -1501,17 +1499,14 @@
             {/if}
           </div>
           <div class="xy">
-            <label>
-              Detail (zoom)<input
-                type="number"
-                min="10"
-                max="19"
-                step="1"
-                value={locatorZoom ?? ''}
-                placeholder="auto"
-                onchange={(e) => (locatorZoom = numberOrNull(e.currentTarget.value))}
-              />
-            </label>
+            <NumberField
+              plain
+              label="Detail (zoom)"
+              of="zoom"
+              value={locatorZoom}
+              placeholder="auto"
+              oninput={(zoom) => (locatorZoom = zoom === null ? null : Math.round(zoom))}
+            />
             {#if locator}
               <label>
                 Opacity<input
@@ -1573,9 +1568,9 @@
             <div class="measure-row">
               <input
                 id={distanceId}
-                type="number"
-                min="0"
-                step="0.1"
+                type="text"
+                inputmode="decimal"
+                aria-invalid={notLength(measureDistance)}
                 bind:value={measureDistance}
                 disabled={measure.length < 2}
                 onkeydown={(e) => {
@@ -1588,7 +1583,7 @@
               <button
                 type="button"
                 class="dl-btn dl-btn-solid dl-btn-sm"
-                disabled={measure.length < 2 || !(Number(measureDistance) > 0)}
+                disabled={measure.length < 2 || !(measuredMetres > 0)}
                 onclick={applyMeasure}
               >
                 Apply scale
@@ -1604,41 +1599,41 @@
       {/if}
       {#if map.underlay}
         <div class="xy">
-          <label>
-            Scale (m/px)<input
-              type="number"
-              step="0.001"
-              min="0.001"
-              value={map.underlay.scale}
-              onchange={(e) => patchUnderlay({ scale: Number(e.currentTarget.value) || 0.1 })}
-            />
-          </label>
-          <label>
-            Rotation (°)<input
-              type="number"
-              step="1"
-              value={map.underlay.rotation}
-              onchange={(e) => patchUnderlay({ rotation: Number(e.currentTarget.value) || 0 })}
-            />
-          </label>
+          <NumberField
+            plain
+            label="Scale (m/px)"
+            of="underlay"
+            value={map.underlay.scale}
+            required
+            positive
+            oninput={(scale) => patchUnderlay({ scale: scale! }, 'scale')}
+          />
+          <NumberField
+            plain
+            label="Rotation (°)"
+            of="underlay"
+            value={map.underlay.rotation}
+            required
+            oninput={(rotation) => patchUnderlay({ rotation: rotation! }, 'rotation')}
+          />
         </div>
         <div class="xy">
-          <label>
-            Shift east (m)<input
-              type="number"
-              step="1"
-              value={map.underlay.dx}
-              onchange={(e) => patchUnderlay({ dx: Number(e.currentTarget.value) || 0 })}
-            />
-          </label>
-          <label>
-            Shift south (m)<input
-              type="number"
-              step="1"
-              value={map.underlay.dy}
-              onchange={(e) => patchUnderlay({ dy: Number(e.currentTarget.value) || 0 })}
-            />
-          </label>
+          <NumberField
+            plain
+            label="Shift east (m)"
+            of="underlay"
+            value={map.underlay.dx}
+            required
+            oninput={(dx) => patchUnderlay({ dx: dx! }, 'dx')}
+          />
+          <NumberField
+            plain
+            label="Shift south (m)"
+            of="underlay"
+            value={map.underlay.dy}
+            required
+            oninput={(dy) => patchUnderlay({ dy: dy! }, 'dy')}
+          />
         </div>
         <label>
           Opacity<input
@@ -1723,6 +1718,7 @@
           inputmode="decimal"
           autocomplete="off"
           enterkeyhint="done"
+          aria-invalid={notLength(measureDistance)}
           bind:value={measureDistance}
           onkeydown={(e) => {
             if (e.key === 'Enter') applyMeasure();
@@ -1766,15 +1762,30 @@
   {:else if tool === 'survey' && node}
     <label class="name">
       <span>Distance (m)</span>
-      <input type="text" inputmode="decimal" bind:value={survey.distance} />
+      <input
+        type="text"
+        inputmode="decimal"
+        aria-invalid={notNumber(survey.distance)}
+        bind:value={survey.distance}
+      />
     </label>
     <label class="name">
       <span>Bearing (°)</span>
-      <input type="text" inputmode="decimal" bind:value={survey.azimuth} />
+      <input
+        type="text"
+        inputmode="decimal"
+        aria-invalid={notNumber(survey.azimuth)}
+        bind:value={survey.azimuth}
+      />
     </label>
     <label class="name">
       <span>Depth (m)</span>
-      <input type="text" inputmode="decimal" bind:value={survey.depth} />
+      <input
+        type="text"
+        inputmode="decimal"
+        aria-invalid={notNumber(survey.depth)}
+        bind:value={survey.depth}
+      />
     </label>
     <button type="button" class="chip main" onclick={addShot}>Add</button>
   {:else if node}
@@ -1797,6 +1808,7 @@
         label="Depth (m)"
         of={node.id}
         value={node.depth}
+        placeholder={depthGuess}
         bind:element={depthField}
         oninput={(depth) => patchNode({ depth }, 'depth')}
       />
@@ -1952,6 +1964,8 @@
   </div>
 {/snippet}
 
+<svelte:window onkeydown={onEditorKey} />
+
 {#if farWarning}<p class="error" role="alert">{farWarning}</p>{/if}
 
 {#if phone}
@@ -1998,8 +2012,7 @@
     </EditorFrame>
   </div>
 {:else}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="editor" onkeydown={onEditorKey}>
+  <div class="editor">
     {@render meta()}
     <div class="toolbar">
       <Toolbar
@@ -2091,7 +2104,7 @@
               Enable single-key shortcuts
             </label>
             <p class="muted">
-              Shortcuts work while the drawing canvas has focus (click or Tab to it).
+              Single keys work while the drawing canvas has focus (click or Tab to it).
             </p>
             <dl class="keys">
               {#each shortcutsOn ? [...SHORTCUTS, ...ALWAYS] : ALWAYS as [k, what] (k)}

@@ -110,3 +110,38 @@ describe('EditorFrame with the keyboard of an iPhone', () => {
     expect(document.body.style.position).toBe('');
   });
 });
+
+describe('EditorFrame and Escape', () => {
+  it('leaves a field first, and closes on the next', () => {
+    const onclose = vi.fn();
+    const { target, destroy } = render(EditorFrame, {
+      open: true,
+      label: 'Map editor',
+      closeLabel: 'Close the drawing',
+      saveLabel: 'Save',
+      status: 'Saved',
+      tool: 'select',
+      tools: [],
+      canUndo: false,
+      canRedo: false,
+      canSave: true,
+      ontool: () => {},
+      onundo: () => {},
+      onredo: () => {},
+      onsave: () => {},
+      onclose,
+      children: part('<svg></svg>'),
+      hint: part('<span>Tap</span>'),
+      strip: part('<input />'),
+    });
+    const field = target.querySelector('input')!;
+    field.focus();
+    const dialog = target.querySelector('dialog')!;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(onclose).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(field);
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(onclose).toHaveBeenCalledOnce();
+    destroy();
+  });
+});

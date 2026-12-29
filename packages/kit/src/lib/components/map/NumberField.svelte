@@ -9,6 +9,8 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
+
   let {
     label,
     value,
@@ -17,6 +19,10 @@
     onenter,
     element = $bindable(),
     placeholder = '',
+    plain = false,
+    lazy = false,
+    required = false,
+    positive = false,
   }: {
     label: string;
     value: number | null;
@@ -27,18 +33,39 @@
     onenter?: () => void;
     element?: HTMLInputElement;
     placeholder?: string;
+    /** Takes the look of the form around it. */
+    plain?: boolean;
+    /** Hands on when the field is left, not while typing. */
+    lazy?: boolean;
+    /** Cannot be empty: an emptied field gets its number back when it is left. */
+    required?: boolean;
+    positive?: boolean;
   } = $props();
 
   let text = $state('');
   let shown = '';
   $effect.pre(() => {
     const key = of;
-    if (key !== shown || (parseNumber(text) ?? null) !== value) text = value?.toString() ?? '';
-    shown = key;
+    const now = value;
+    untrack(() => {
+      if (key !== shown || (read(text) ?? null) !== now) text = now?.toString() ?? '';
+      shown = key;
+    });
   });
+
+  function read(typed: string): number | null | undefined {
+    const next = parseNumber(typed);
+    return positive && typeof next === 'number' && next <= 0 ? undefined : next;
+  }
+
+  function hand() {
+    const next = read(text);
+    if (next === undefined || next === value || (required && next === null)) return;
+    oninput(next);
+  }
 </script>
 
-<label class="number">
+<label class={{ number: !plain }}>
   <span>{label}</span>
   <input
     bind:this={element}
@@ -48,13 +75,19 @@
     enterkeyhint="done"
     {placeholder}
     value={text}
+    aria-invalid={read(text) === undefined || undefined}
     oninput={(e) => {
       text = e.currentTarget.value;
-      const next = parseNumber(text);
-      if (next !== undefined && next !== value) oninput(next);
+      if (!lazy) hand();
+    }}
+    onchange={() => {
+      if (lazy) hand();
+    }}
+    onblur={() => {
+      if (required && !text.trim()) text = value?.toString() ?? '';
     }}
     onkeydown={(e) => {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter' || plain) return;
       e.preventDefault();
       if (onenter) onenter();
       else e.currentTarget.blur();
@@ -74,7 +107,7 @@
     font-size: var(--dl-text-micro);
     color: var(--dl-color-text-muted);
   }
-  input {
+  .number input {
     width: 100%;
     min-width: 0;
     min-height: 44px;
@@ -85,5 +118,8 @@
     color: var(--dl-color-text);
     font: inherit;
     font-size: 16px;
+  }
+  label input[aria-invalid='true'] {
+    border-color: var(--dl-color-error);
   }
 </style>

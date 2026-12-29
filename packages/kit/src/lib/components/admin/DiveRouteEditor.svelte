@@ -9,6 +9,7 @@
   import FindStation, { FIND_FROM, spanAround } from '#lib/components/map/FindStation.svelte';
   import { flushSync, tick, untrack } from 'svelte';
   import { noSteps, record, redoStep, undoStep } from '#lib/core/ui/steps.js';
+  import { behindDialog, editorCommand } from '#lib/core/ui/editor-keys.js';
   import Toolbar, { type ToolItem } from '#lib/components/ui/Toolbar.svelte';
   import {
     addPin,
@@ -364,6 +365,29 @@
     { value: 'pin', label: 'Note', icon: FRAME_ICONS.pin },
   ];
 
+  function deletePin() {
+    if (!value || !pin) return;
+    step(removePin(value, pin.id));
+    selectedPin = null;
+  }
+
+  /** Keys of both editors; a phone's closed preview takes none. */
+  function onEditorKey(e: KeyboardEvent) {
+    if (!value || !map || (narrow && !expanded) || behindDialog(document)) return;
+    const command = editorCommand(e);
+    if (!command) return;
+    // Closed, the dive form saves on this key itself.
+    if (command.type === 'save' && expanded) {
+      if (!saving && (!onSave || unsaved)) void finish();
+    } else if (command.type === 'undo' && canUndo) undo();
+    else if (command.type === 'redo' && canRedo) redo();
+    else if (command.type === 'delete' && pin) deletePin();
+    else if (command.type === 'escape' && shortening) shortening = false;
+    else if (command.type === 'escape' && pin) selectedPin = null;
+    else return;
+    e.preventDefault();
+  }
+
   async function finish() {
     if (!onSave) expanded = false;
     else if (!(await onSave())) {
@@ -504,19 +528,14 @@
           }}
         />
       </label>
-      <button
-        type="button"
-        class="dl-btn dl-btn-ghost dl-btn-sm danger"
-        onclick={() => {
-          step(removePin(value!, pin.id));
-          selectedPin = null;
-        }}
-      >
+      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={deletePin}>
         Delete note
       </button>
     </div>
   {/if}
 {/snippet}
+
+<svelte:window onkeydown={onEditorKey} />
 
 <div class="route-editor">
   <div class="pick">
@@ -629,15 +648,7 @@
         }}
       />
     </label>
-    <button
-      type="button"
-      class="chip"
-      aria-label="Delete note"
-      onclick={() => {
-        step(removePin(value!, pin.id));
-        selectedPin = null;
-      }}
-    >
+    <button type="button" class="chip" aria-label="Delete note" onclick={deletePin}>
       Delete
     </button>
   {:else if tool === 'route' && map && !free && !hasRoute && map.nodes.length > FIND_FROM}

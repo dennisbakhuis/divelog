@@ -31,6 +31,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { untrack } from 'svelte';
+  import { inField } from '#lib/core/ui/editor-keys.js';
 
   let {
     open,
@@ -186,7 +187,10 @@
   style:top={height ? `${top}px` : undefined}
   oncancel={(e) => {
     e.preventDefault();
-    if (sheetOpen) sheetOpen = false;
+    // Escape in a field leaves the field first.
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && dialog?.contains(field) && inField(field)) field.blur();
+    else if (sheetOpen) sheetOpen = false;
     else onclose();
   }}
   onclose={() => {
