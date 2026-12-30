@@ -18,6 +18,7 @@
     draftOnMap,
     readOverlayDraft,
     writeOverlayDraft,
+    type OverlayDraft,
   } from '#lib/core/admin/overlay-draft.js';
   import { sameStored, saveOverlay } from '#lib/core/admin/overlay-save.js';
   import { getDivelog } from '#lib/core/dive/context.js';
@@ -219,6 +220,11 @@
   let restored = $state.raw<{ at: number; more: string } | null>(null);
   /** When the draft was written that this editor wrote or put back; another tab may have its own. */
   let draftOf: number | null = null;
+  /**
+   * Recovered work that made way for the saved drawing (`draw`). The browser keeps it until
+   * something else is drawn or saved, or the cross settles it; `at` is when it was written last.
+   */
+  let aside: { draw: Draw; work: Omit<OverlayDraft, 'savedAt'>; at: number | null } | null = null;
   let conflict = $state.raw<{ theirs: DiveMapAnnotation | null } | null>(null);
   let notice = $state.raw<{ id: number; text: string } | null>(null);
   let notices = 0;
@@ -242,6 +248,7 @@
     signedOut = offline = emptied = false;
     anew = null;
     draftOf = null;
+    aside = null;
     ghost = [];
     drawnOn = {};
     panelOf = null;
@@ -340,24 +347,34 @@
     draftOf = null;
   }
 
-  /** Keep unsaved work in this browser; false when it cannot be. */
-  function keep(): boolean {
-    if (!saves || number === null || !desk.draw) return true;
-    if (!desk.dirty) {
-      dropDraft();
-      return true;
-    }
-    const { map, added } = desk.draw;
-    const kept = writeOverlayDraft(number, {
+  function work(): Omit<OverlayDraft, 'savedAt'> {
+    const { map, added } = desk.draw!;
+    return {
       overlay: desk.result,
       base: JSON.stringify(base),
       map,
       added,
       on: { ...desk.map!, changelog: [] },
-    });
+    };
+  }
+
+  /** The recovered work, while the saved drawing stands in its place. */
+  const madeWay = () => (aside && (!desk.dirty || desk.draw === aside.draw) ? aside : null);
+
+  /** Keep unsaved work in this browser; false when it cannot be. */
+  function keep(): boolean {
+    if (!saves || number === null || !desk.draw) return true;
+    const held = madeWay();
+    if (!desk.dirty && !held) {
+      dropDraft();
+      return true;
+    }
+    if (held && held.at !== null && held.at === draftOf) return true;
+    const kept = writeOverlayDraft(number, held ? held.work : work());
     if (kept === null) failure = UNKEPT;
     else {
       draftOf = kept;
+      if (held) held.at = kept;
       if (failure === UNKEPT) failure = '';
     }
     return kept !== null;
@@ -390,17 +407,40 @@
     if (open) keep();
   }
 
-  function discard() {
-    restored = conflict = null;
-    dropDraft();
-    base = value;
+  /** The saved drawing in place of the recovered one, as one step that Undo takes back. */
+  function backToSaved() {
     const map = value ? mapFor(value) : desk.map;
-    if (map) load(map, value);
+    if (!map) {
+      failure = 'The map of the saved drawing is not there any more.';
+      return;
+    }
+    const at = keep() ? draftOf : null;
+    const mine = work();
+    restored = null;
+    desk.takeOver(map, value, wasFor(value));
+    desk.ahead = !sameStored(value, base);
+    aside = { draw: desk.draw!, work: mine, at };
+    frameMap(map);
+    lookAt = '';
+    look();
+    if (anew || lookAt) return;
+    tell(
+      value
+        ? 'This is the saved drawing. Undo brings yours back.'
+        : 'The drawing is empty again. Undo brings yours back.',
+    );
   }
 
   // ── saving ──
 
   async function close() {
+    // Going back to the saved drawing and then closing on it is a choice made twice.
+    if (madeWay()) {
+      aside = null;
+      dropDraft();
+      onclose(false);
+      return;
+    }
     const safe = keep();
     const mayLose =
       safe ||
@@ -434,7 +474,7 @@
     if (out.type === 'saved') {
       base = out.overlay;
       emptied = !out.overlay;
-      conflict = restored = anew = null;
+      conflict = restored = anew = aside = null;
       lookAt = '';
       desk.kept(out.overlay, sent, out.map, out.mapFailed);
       keep();
@@ -458,7 +498,7 @@
       failure = 'The map of the other drawing is not there any more.';
       return;
     }
-    restored = anew = null;
+    restored = anew = aside = null;
     lookAt = '';
     base = theirs;
     desk.takeOver(map, theirs, wasFor(theirs));
@@ -476,6 +516,11 @@
 
   function step(way: 'undo' | 'redo') {
     const from = desk.map?.id;
+    if (way === 'undo' && aside && desk.draw === aside.draw) {
+      // What was said is about the saved drawing, which goes.
+      anew = notice = null;
+      lookAt = '';
+    }
     desk[way]();
     if (desk.map && desk.map.id !== from) frameMap(desk.map);
   }
@@ -779,7 +824,13 @@
         id: 'restored',
         kind: 'status',
         text: `Not saved yet, from ${clock(restored.at)}${restored.more ? `. ${restored.more}` : ''}`,
-        actions: [{ label: 'Discard', onclick: discard }],
+        actions: [
+          {
+            label: value ? 'Back to the saved one' : 'Back to an empty one',
+            onclick: backToSaved,
+            quiet: true,
+          },
+        ],
       };
     if (notice) return { id: `notice-${notice.id}`, kind: 'status', text: notice.text };
     if (lookAt)

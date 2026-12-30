@@ -23,7 +23,14 @@ export interface FrameMessage {
   text: string;
   /** `alert` for what went wrong; a `status` without a button leaves after 6 s. */
   kind: 'alert' | 'status';
-  actions?: { label: string; onclick?: () => void; href?: string; newTab?: boolean }[];
+  actions?: {
+    label: string;
+    onclick?: () => void;
+    href?: string;
+    newTab?: boolean;
+    /** Not bright, also as the first button: a choice that is there but not advised. */
+    quiet?: boolean;
+  }[];
 }
 
 /** A sheet from below, or a panel at the right on a wide screen. */

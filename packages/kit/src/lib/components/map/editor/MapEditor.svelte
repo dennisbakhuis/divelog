@@ -70,6 +70,7 @@
     history,
     onprint,
     onpicture,
+    onclosed,
   }: {
     value: SiteMap;
     /** Maps that can be traced over: sketches, reference maps, uploads. */
@@ -116,6 +117,8 @@
     onprint?: () => void;
     /** Replaces saving the sheet of the map as a picture. */
     onpicture?: () => void;
+    /** The cross was pressed, after `onChange` had the last of what was typed. */
+    onclosed?: () => void;
   } = $props();
 
   const coarse = () => !!window.matchMedia?.('(pointer: coarse)').matches;
@@ -172,6 +175,9 @@
     ed.panel = null;
     ed.select();
     ed.commit(normalizeSiteMap(map));
+    // A shape or picture in the making belongs to the drawing that goes; Undo has the shape.
+    ed.draft = [];
+    ed.picture = null;
   }
 
   /** `sent` is stored as `answer`: go on with the ids it has there. Gives `sent` with them. */
@@ -745,6 +751,7 @@
     onclose={() => {
       env.leave();
       expanded = false;
+      onclosed?.();
     }}
     canSave={canStore}
     onsave={save}

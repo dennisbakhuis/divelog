@@ -38,7 +38,7 @@
     {#each message.actions ?? [] as action, i (action.label)}
       {#if action.href}
         <a
-          class={['dl-chip', { 'dl-main': i === 0 }]}
+          class={['dl-chip', { 'dl-main': i === 0 && !action.quiet }]}
           href={action.href}
           target={action.newTab ? '_blank' : undefined}
           rel={action.newTab ? 'noopener' : undefined}
@@ -47,7 +47,11 @@
           {action.label}
         </a>
       {:else}
-        <button type="button" class={['dl-chip', { 'dl-main': i === 0 }]} onclick={action.onclick}>
+        <button
+          type="button"
+          class={['dl-chip', { 'dl-main': i === 0 && !action.quiet }]}
+          onclick={action.onclick}
+        >
           {action.label}
         </button>
       {/if}

@@ -21,6 +21,7 @@
     clearMapDraft,
     readMapDraft,
     writeMapDraft,
+    type MapDraft,
     type SentMap,
     type UnfinishedShape,
   } from '#lib/core/admin/map-draft.js';
@@ -153,23 +154,29 @@
   const tooFar = $derived(farPointCount(shownMap));
 
   /** A new draft holds unsaved work from the start (it exists nowhere else), unless blank. */
-  const unsaved = $derived(dirty || !!shape || tooFar > 0 || (isNew && !blank));
+  const changed = $derived(dirty || !!shape || (isNew && !blank));
+  const unsaved = $derived(changed || tooFar > 0);
 
   // ── Unsaved work stays in this browser ──
 
+  type Work = Omit<MapDraft, 'savedAt'>;
+
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Recovered work that made way for the saved map. The browser keeps it until something else is
+   * drawn or saved, or the cross settles it.
+   */
+  let aside: Work | null = null;
+
+  function work(): Work | null {
+    if (!draft || openId === null) return null;
+    return { id: openId, revision: startedFrom, map: draft, note, shape, sent: sentMap };
+  }
 
   function keep() {
     clearTimeout(keepTimer);
-    if (!unsaved || !draft || openId === null) return;
-    unkept = !writeMapDraft(siteId, {
-      id: openId,
-      revision: startedFrom,
-      map: draft,
-      note,
-      shape,
-      sent: sentMap,
-    });
+    const kept = aside && !changed ? aside : unsaved ? work() : null;
+    if (kept) unkept = !writeMapDraft(siteId, kept);
   }
 
   function keepSoon() {
@@ -180,7 +187,14 @@
   function forget() {
     clearTimeout(keepTimer);
     unkept = false;
+    aside = null;
     clearMapDraft(siteId);
+  }
+
+  /** After a change: keep what is not saved, or let the copy go when nothing is left of it. */
+  function settle() {
+    if (unsaved || aside) keepSoon();
+    else forget();
   }
 
   onMount(() => {
@@ -236,16 +250,18 @@
       title: isNew ? 'Discard the new map?' : 'Discard unsaved changes to the open map?',
       body: isNew ? 'It has not been saved yet.' : undefined,
       confirmLabel: 'Discard',
+      // The focus starts on the answer that loses nothing.
+      danger: true,
     });
   }
 
-  function show(id: string | null, map: SiteMap | null, changed: boolean, draw = true) {
+  function show(id: string | null, map: SiteMap | null, fresh: boolean, draw = true) {
     if (id === null || draw) forget();
     said = null;
     restoredFrom = null;
     openId = id;
     draft = map;
-    dirty = changed;
+    dirty = fresh;
     blank = false;
     shape = null;
     note = '';
@@ -257,9 +273,9 @@
     startedFrom = map && 'revision' in map ? Number(map.revision) : 0;
     sentMap = null;
     // Work that was never stored has nothing to go back to.
-    base = map && !changed ? JSON.stringify(normalizeSiteMap(map)) : '';
+    base = map && !fresh ? JSON.stringify(normalizeSiteMap(map)) : '';
     unkept = false;
-    if (changed && draw) keepSoon();
+    if (fresh && draw) keepSoon();
     expanded = draw && map !== null;
     editorKey += 1;
   }
@@ -303,6 +319,28 @@
   async function close() {
     if (unsaved && !(await mayDiscard())) return;
     show(null, null, false);
+  }
+
+  /** The editor closed on work that is not saved: say so, and where it is. */
+  function closed() {
+    // Going back to the saved map and then closing on it is a choice made twice.
+    if (aside && !changed) {
+      forget();
+      said = null;
+      return;
+    }
+    // A save that is still running says itself how it ended.
+    if (!unsaved || saving) return;
+    keep();
+    toast.show(
+      unkept
+        ? {
+            kind: 'error',
+            message:
+              'Not saved yet, and this browser cannot keep the drawing: save before you leave.',
+          }
+        : { kind: 'info', message: 'Not saved yet. The drawing is kept in this browser.' },
+    );
   }
 
   /** Start a blank map in the editor; nothing is stored until "Save map". */
@@ -471,6 +509,7 @@
         restoredFrom = null;
         if (note === sentNote) note = '';
         restored = null;
+        aside = null;
         base = JSON.stringify(settled);
         // Drawing went on while the save was running: that part is still to be saved.
         dirty = JSON.stringify(draft) !== base;
@@ -548,6 +587,24 @@
       id: `back-${revision}`,
       kind: 'status',
       text: 'The earlier version is back. Save keeps it, Undo takes it away again.',
+    };
+  }
+
+  /** The saved map in place of the recovered drawing, as one change that Undo takes back. */
+  function backToSaved() {
+    const saved = isNew && draft ? emptySiteMap(draft.kind, origin) : shownMap;
+    if (!saved) return;
+    // `startedFrom` stays: after Undo a save must still see what was stored elsewhere since.
+    aside = work();
+    restored = null;
+    base = JSON.stringify(normalizeSiteMap(saved));
+    editor?.replace(saved);
+    said = {
+      id: 'saved-one',
+      kind: 'status',
+      text: isNew
+        ? 'The map is empty again. Undo brings yours back.'
+        : 'This is the saved map. Undo brings yours back.',
     };
   }
 
@@ -712,6 +769,7 @@
           <span class="muted dl-num">
             {mapSummary(m)} · revision {m.revision}{m.from_commons ? ' · from the commons' : ''}
           </span>
+          {#if openId === m.id && unsaved}<span class="unsaved">Not saved yet</span>{/if}
           {#if looks}
             <button
               type="button"
@@ -754,15 +812,27 @@
                 ↓
               </button>
             {/if}
-            <button
-              type="button"
-              class="dl-btn dl-btn-ghost dl-btn-sm"
-              aria-label="{openId === m.id ? 'Close' : 'Edit'} {title}"
-              disabled={copying}
-              onclick={() => (openId === m.id ? close() : edit(m))}
-            >
-              {openId === m.id ? 'Close' : 'Edit'}
-            </button>
+            {#if openId === m.id && unsaved}
+              {@render goOn(title)}
+              <button
+                type="button"
+                class="dl-btn dl-btn-ghost dl-btn-sm danger"
+                aria-label="Discard changes to {title}"
+                onclick={close}
+              >
+                Discard changes
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="dl-btn dl-btn-ghost dl-btn-sm"
+                aria-label="{openId === m.id ? 'Close' : 'Edit'} {title}"
+                disabled={copying}
+                onclick={() => (openId === m.id ? close() : edit(m))}
+              >
+                {openId === m.id ? 'Close' : 'Edit'}
+              </button>
+            {/if}
 
             {#if !m.from_commons}
               <button
@@ -783,7 +853,8 @@
           <span class="map-title">{draft.title || defaultTitle(draft.kind)}</span>
           <span class="unsaved">new · not saved yet</span>
           <span class="row-actions">
-            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
+            {@render goOn(draft.title || defaultTitle(draft.kind))}
+            <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm danger" onclick={close}>
               Discard
             </button>
           </span>
@@ -809,8 +880,7 @@
           stored={shownMap}
           onShape={(next) => {
             shape = next;
-            if (unsaved) keepSoon();
-            else forget();
+            settle();
           }}
           value={draft}
           {underlays}
@@ -836,7 +906,13 @@
               ? {
                   text: restoredWords,
                   kind: 'status',
-                  actions: [{ label: 'Discard', onclick: close }],
+                  actions: [
+                    {
+                      label: isNew ? 'Back to an empty map' : 'Back to the saved one',
+                      onclick: backToSaved,
+                      quiet: true,
+                    },
+                  ],
                 }
               : null}
           {note}
@@ -851,9 +927,9 @@
             draft = m;
             dirty = JSON.stringify(m) !== base;
             blank = isNew && !dirty;
-            if (unsaved) keepSoon();
-            else forget();
+            settle();
           }}
+          onclosed={closed}
         />
       {/key}
       <div class="save-row">
@@ -893,6 +969,17 @@
     </div>
   {/if}
 </section>
+
+{#snippet goOn(title: string)}
+  <button
+    type="button"
+    class="dl-btn dl-btn-ghost dl-btn-sm"
+    aria-label="Go on drawing {title}"
+    onclick={() => (expanded = true)}
+  >
+    Go on drawing
+  </button>
+{/snippet}
 
 {#snippet earlier()}
   {#if shownMap}
@@ -1008,6 +1095,7 @@
   .row-actions {
     margin-left: auto;
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
   }
   .badge {

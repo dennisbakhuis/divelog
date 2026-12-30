@@ -58,6 +58,18 @@ describe('Message', () => {
     destroy();
   });
 
+  it('makes the first button bright, unless that one is quiet', () => {
+    const { state, target, destroy } = message({
+      kind: 'status',
+      text: 'Not saved yet.',
+      actions: [{ label: 'Back', quiet: true }],
+    });
+    expect(target.querySelector('.dl-chip')!.classList).not.toContain('dl-main');
+    say(state, { kind: 'status', text: 'Look.', actions: [{ label: 'Show it' }] });
+    expect(target.querySelector('.dl-chip')!.classList).toContain('dl-main');
+    destroy();
+  });
+
   it('keeps a status with a button, and draws links and buttons', () => {
     vi.useFakeTimers();
     const onclick = vi.fn();

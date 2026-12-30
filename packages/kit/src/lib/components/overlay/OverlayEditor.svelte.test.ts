@@ -503,7 +503,7 @@ describe('OverlayEditor saving', () => {
     const again = editor([lake], { saves: true, number: 7 });
     expect(status(again)).toContain('Not saved yet, from');
     expect(again.button('Save').disabled).toBe(false);
-    again.press('Discard');
+    again.press('Back to an empty one');
     expect(again.button('Save').disabled).toBe(true);
     again.destroy();
   });
@@ -669,6 +669,100 @@ describe('OverlayEditor, nothing lost', () => {
     const untouched = editor([lake], { saves: true, number: 8 });
     untouched.press('Close');
     expect(untouched.onclose).toHaveBeenLastCalledWith(false);
+  });
+
+  describe('the way back from recovered work', () => {
+    const words = () => draft()?.overlay?.pins.map((p: { note: string }) => p.note);
+    /** Closed on a second mark that was not saved, and opened again. */
+    function recovered(stored: DiveMapAnnotation | null = note('saved'), props: Props = {}) {
+      const mine = note('mine');
+      localStorage.setItem(
+        'dl-overlay-draft:7',
+        JSON.stringify({ overlay: mine, base: JSON.stringify(stored), savedAt: 1 }),
+      );
+      return editor([lake], { ...saves, value: stored, ...props });
+    }
+    it('is a quiet button, and one step that Undo takes back', () => {
+      const ed = recovered();
+      const back = ed.button('Back to the saved one');
+      expect(back.classList).not.toContain('dl-main');
+      expect(ed.dialog().querySelectorAll('.message .dl-chip')).toHaveLength(1);
+      ed.press('Back to the saved one');
+      expect(ed.button('Save').disabled).toBe(true);
+      expect(text(ed)).toContain('Undo brings yours back');
+      ed.press('Undo');
+      expect(ed.button('Save').disabled).toBe(false);
+      expect(ed.button('Undo').disabled).toBe(true);
+      expect(text(ed)).not.toContain('This is the saved drawing');
+      ed.press('Close');
+      expect(words()).toEqual(['mine']);
+    });
+
+    it('keeps the copy in the browser when the page goes', () => {
+      const ed = recovered();
+      ed.press('Back to the saved one');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(words()).toEqual(['mine']);
+      ed.destroy();
+      const again = editor([lake], { ...saves, value: note('saved') });
+      expect(text(again)).toContain('Not saved yet, from');
+    });
+
+    it('lets the copy go when the editor closes on the saved drawing', () => {
+      const ed = recovered();
+      ed.press('Back to the saved one');
+      ed.press('Close');
+      expect(ed.onclose).toHaveBeenLastCalledWith(false);
+      expect(draft()).toBeNull();
+      ed.destroy();
+      const again = editor([lake], { ...saves, value: note('saved') });
+      expect(text(again)).not.toContain('Not saved yet');
+      expect(again.dialog().querySelector('.message')).toBeNull();
+    });
+
+    it('keeps the copy also when a step after it is undone', () => {
+      const ed = recovered();
+      ed.press('Back to the saved one');
+      ed.press('Route');
+      ed.at(20, 20);
+      window.dispatchEvent(new Event('pagehide'));
+      expect(words()).toEqual(['saved']);
+      ed.press('Undo');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(words()).toEqual(['mine']);
+    });
+
+    it('lets the copy go with the next save', async () => {
+      const at = server(note('saved'));
+      const ed = recovered();
+      ed.press('Back to the saved one');
+      ed.press('Route');
+      ed.at(20, 20);
+      ed.press('Save');
+      await settle();
+      expect(at.stored?.pins[0].note).toBe('saved');
+      expect(draft()).toBeNull();
+      ed.press('Close');
+      expect(draft()).toBeNull();
+    });
+
+    it('does not call a drawing that is only in the form saved', () => {
+      const ed = recovered(note('saved'), { value: note('in the form'), saved: note('saved') });
+      ed.press('Back to the saved one');
+      expect(ed.button('Save').disabled).toBe(false);
+      window.dispatchEvent(new Event('pagehide'));
+      expect(words()).toEqual(['mine']);
+      ed.press('Close');
+      expect(draft()).toBeNull();
+    });
+
+    it('speaks of an empty one when nothing was saved', () => {
+      const ed = recovered(null);
+      ed.press('Back to an empty one');
+      expect(text(ed)).toContain('Nothing drawn yet');
+      ed.press('Undo');
+      expect(ed.button('Save').disabled).toBe(false);
+    });
   });
 
   it('asks before it closes on a drawing that the browser cannot keep', async () => {

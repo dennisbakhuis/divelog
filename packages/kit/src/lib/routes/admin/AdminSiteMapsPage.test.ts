@@ -11,6 +11,7 @@ vi.mock('$app/navigation', () => navigation);
 
 import AdminSiteMapsPage from './AdminSiteMapsPage.svelte';
 import { toast } from '#lib/components/stores/toast.svelte.js';
+import { registerConfirmHost, type ConfirmRequest } from '#lib/core/ui/confirm.js';
 import { drawnRef, fakeMap, fakeSite } from '#lib/testing/sharing.js';
 import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
 import type { Site } from '#lib/core/dive/types.js';
@@ -400,6 +401,233 @@ describe('AdminSiteMapsPage unsaved work', () => {
     await settle();
     expect(kept.size).toBe(0);
     second.destroy();
+  });
+
+  const title = (target: Element) =>
+    target.querySelector<HTMLInputElement>('.editor [data-field="title"] input')!.value;
+  const keptTitle = () => JSON.parse(kept.get(KEY) ?? 'null')?.map.title;
+  const hide = () => window.dispatchEvent(new Event('pagehide'));
+
+  /** Work on a map (or a new one) that was left behind, seen again in the open editor. */
+  async function recovered(over: Partial<SiteMapOut> = {}, draft: object = {}) {
+    kept.set(
+      KEY,
+      JSON.stringify({
+        id: stored.id,
+        revision: stored.revision,
+        map: { ...stored, title: 'Mine' },
+        note: '',
+        shape: null,
+        savedAt: 1,
+        ...draft,
+      }),
+    );
+    const view = mountPage(site(over));
+    await settle();
+    view.button('Go on drawing')!.click();
+    await settle();
+    [...view.target.querySelectorAll<HTMLButtonElement>('.editor .tool')]
+      .find((b) => b.textContent?.trim() === 'Select')!
+      .click();
+    flushSync();
+    return view;
+  }
+
+  it('goes back to the saved map as one quiet step that Undo takes back', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = await recovered();
+    expect(target.querySelectorAll('dialog .message .dl-chip')).toHaveLength(1);
+    const back = button('Back to the saved one')!;
+    expect(back.classList).not.toContain('dl-main');
+    back.click();
+    await settle();
+    expect(title(target)).toBe('Shore');
+    expect(button('Save map')!.disabled).toBe(true);
+    expect(target.querySelector('dialog')!.textContent).toContain('Undo brings yours back');
+    hide();
+    expect(keptTitle()).toBe('Mine');
+    button('Undo')!.click();
+    await settle();
+    expect(title(target)).toBe('Mine');
+    expect(button('Save map')!.disabled).toBe(false);
+    expect(button('Undo')!.disabled).toBe(true);
+    hide();
+    expect(keptTitle()).toBe('Mine');
+    destroy();
+  });
+
+  it('keeps the copy after going back until something else is drawn or saved', async () => {
+    fakeFetch({
+      'PUT /api/v1/admin/maps/nld-example-1': (body) => [
+        200,
+        { ...stored, ...(body as { data: object }).data, revision: 2 },
+      ],
+    });
+    const { target, button, destroy } = await recovered();
+    button('Back to the saved one')!.click();
+    await settle();
+    retitle(target, 'Other');
+    hide();
+    expect(keptTitle()).toBe('Other');
+    button('Undo')!.click();
+    await settle();
+    hide();
+    expect(keptTitle(), 'a step that is undone').toBe('Mine');
+    retitle(target, 'Saved');
+    button('Save map')!.click();
+    await settle();
+    await settle();
+    hide();
+    expect(kept.has(KEY)).toBe(false);
+    destroy();
+  });
+
+  it('lets the copy go when the editor closes on the saved map', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = await recovered();
+    button('Back to the saved one')!.click();
+    await settle();
+    closeEditor(target);
+    await settle();
+    expect(kept.has(KEY)).toBe(false);
+    expect(toast.items).toHaveLength(0);
+    expect(target.textContent).not.toContain('Undo brings yours back');
+    expect(target.textContent).not.toContain('Not saved yet');
+    expect(button('Close Shore')).toBeDefined();
+    destroy();
+    expect(kept.has(KEY)).toBe(false);
+    const again = mountPage(site());
+    await settle();
+    expect(again.target.textContent).not.toContain('Your unsaved drawing');
+    again.destroy();
+  });
+
+  it('keeps the copy after going back when the page goes with the editor open', async () => {
+    fakeFetch({});
+    const { button, destroy } = await recovered();
+    button('Back to the saved one')!.click();
+    await settle();
+    destroy();
+    expect(keptTitle()).toBe('Mine');
+  });
+
+  it('gives a line in the making back with Undo', async () => {
+    fakeFetch({});
+    const points = [
+      { x: 1, y: 1 },
+      { x: 9, y: 1 },
+    ];
+    const shape = { tool: 'line', kind: 'wall', closed: false, points };
+    kept.set(
+      KEY,
+      JSON.stringify({ id: stored.id, revision: 1, map: stored, note: '', shape, savedAt: 1 }),
+    );
+    const { button, destroy } = mountPage(site());
+    await settle();
+    button('Go on drawing')!.click();
+    await settle();
+    button('Back to the saved one')!.click();
+    await settle();
+    expect(button('Save map')!.disabled).toBe(true);
+    hide();
+    expect(JSON.parse(kept.get(KEY)!).shape.points).toHaveLength(2);
+    button('Undo')!.click();
+    await settle();
+    expect(button('Save map')!.disabled).toBe(false);
+    hide();
+    expect(JSON.parse(kept.get(KEY)!).shape.points).toHaveLength(2);
+    destroy();
+  });
+
+  it('still asks about a change from elsewhere after going back and Undo', async () => {
+    const theirs = { ...stored, title: 'Theirs', revision: 2 };
+    const calls = fakeFetch({
+      'GET /api/v1/admin/sites/nld-example': () => [200, fakeSite({ maps: [drawnRef(theirs)] })],
+    });
+    const { target, button, destroy } = await recovered(theirs);
+    button('Back to the saved one')!.click();
+    await settle();
+    expect(title(target)).toBe('Theirs');
+    button('Undo')!.click();
+    await settle();
+    button('Save map')!.click();
+    await settle();
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+    expect(target.textContent).toContain('changed on another device');
+    destroy();
+  });
+
+  it('goes back to an empty map when none was saved', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = await recovered({}, { id: '', revision: 0 });
+    button('Back to an empty map')!.click();
+    await settle();
+    expect(button('Undo')!.disabled).toBe(false);
+    hide();
+    expect(keptTitle()).toBe('Mine');
+    button('Undo')!.click();
+    await settle();
+    expect(title(target)).toBe('Mine');
+    destroy();
+  });
+
+  it('says on closing that the work is not saved, and the row leads back to it', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    closeEditor(target);
+    expect(toast.items).toHaveLength(0);
+    expect(button('Close Shore')).toBeDefined();
+    target.querySelector<HTMLButtonElement>('.draw')!.click();
+    await settle();
+    retitle(target, 'Mine');
+    closeEditor(target);
+    expect(toast.items.at(-1)?.message).toBe('Not saved yet. The drawing is kept in this browser.');
+    expect(keptTitle()).toBe('Mine');
+    const row = target.querySelector('.map-row.open')!;
+    expect(row.textContent).toContain('Not saved yet');
+    expect(button('Close Shore')).toBeUndefined();
+    button('Go on drawing Shore')!.click();
+    await settle();
+    expect(target.querySelector<HTMLDialogElement>('dialog.map-frame')!.open).toBe(true);
+    expect(title(target)).toBe('Mine');
+    destroy();
+  });
+
+  it('does not say that the work is kept when the browser cannot', async () => {
+    fakeFetch({});
+    localStorage.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'Mine');
+    closeEditor(target);
+    expect(toast.items.at(-1)?.message).toContain('this browser cannot keep the drawing');
+    destroy();
+  });
+
+  it('starts the question about discarding on the answer that loses nothing', async () => {
+    fakeFetch({});
+    const asked: ConfirmRequest[] = [];
+    const off = registerConfirmHost((request) => asked.push(request));
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'Mine');
+    closeEditor(target);
+    button('Discard changes to Shore')!.click();
+    await settle();
+    expect(asked[0]).toMatchObject({ confirmLabel: 'Discard', danger: true });
+    asked[0].resolve(false);
+    await settle();
+    hide();
+    expect(keptTitle()).toBe('Mine');
+    off();
+    destroy();
   });
 
   it('puts back a line that was still being drawn, and saves it with the map', async () => {
