@@ -42,6 +42,10 @@ const map: SiteMap = {
 /** Svelte makes one observer for all, at the first component: each tells that a size changed. */
 const resized: (() => void)[] = [];
 
+/** The lines of the grid, each as its own piece of the one path they are drawn with. */
+const gridOf = (target: Element) =>
+  target.querySelector('.grid path')!.getAttribute('d')!.split('M').slice(1);
+
 describe('SiteMapView on a dive', () => {
   it('gives every named mark a role, so its name is allowed', () => {
     const target = document.createElement('div');
@@ -611,8 +615,7 @@ describe('SiteMapView labels and opening view', () => {
     const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
     const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
     const { target, destroy } = render(SiteMapView, { map: flat, fill: true });
-    const upright = target.querySelector('.grid line')!;
-    const [top, bottom] = ['y1', 'y2'].map((end) => Number(upright.getAttribute(end)));
+    const [, top, bottom] = /^\S+ (\S+)V(\S+)$/.exec(gridOf(target)[0])!.map(Number);
     const [, , across] = target.querySelector('svg.sitemap')!.getAttribute('viewBox')!.split(' ');
     destroy();
     wide.mockRestore();
@@ -822,14 +825,14 @@ describe('SiteMapView with broken shapes', () => {
 
   it('draws no grid where it would take more lines than a page can hold', () => {
     const { target, app } = draw({ ...map, nodes: [node('a', 0), node('b', 900_000)], edges: [] });
-    expect(target.querySelectorAll('.grid line').length).toBeLessThan(1000);
+    expect(gridOf(target).length).toBeLessThan(1000);
     unmount(app);
   });
 
   it('ends the grid of a map so far out that a step no longer changes a number', () => {
     const far = 1e18;
     const { target, app } = draw({ ...map, nodes: [node('a', far), node('b', far)], edges: [] });
-    expect(target.querySelectorAll('.grid line').length).toBeLessThan(2000);
+    expect(gridOf(target).length).toBeLessThan(2000);
     unmount(app);
   });
 });

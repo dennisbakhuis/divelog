@@ -581,14 +581,18 @@
   const gridLines = $derived.by(() => {
     const longer = Math.max(gridBox.maxX - gridBox.minX, gridBox.maxY - gridBox.minY);
     // A frame far longer than it is wide would take more lines than a page can hold.
-    if (!(longer / gridStep <= MAX_GRID_LINES)) return { xs: [], ys: [] };
+    if (!(longer / gridStep <= MAX_GRID_LINES)) return '';
     // Counted, not added up: far from zero a step can be too small to change the number.
     const steps = (min: number, max: number) => {
       const first = Math.ceil(min / gridStep);
       const count = Math.max(0, Math.floor(max / gridStep) - first + 1);
       return Array.from({ length: count }, (_, i) => (first + i) * gridStep);
     };
-    return { xs: steps(gridBox.minX, gridBox.maxX), ys: steps(gridBox.minY, gridBox.maxY) };
+    const { minX, minY, maxX, maxY } = gridBox;
+    return [
+      ...steps(minX, maxX).map((x) => `M${x} ${minY}V${maxY}`),
+      ...steps(minY, maxY).map((y) => `M${minX} ${y}H${maxX}`),
+    ].join('');
   });
 
   let svg = $state<SVGSVGElement>();
@@ -2237,12 +2241,7 @@
         </g>
       {/if}
       <g class="grid">
-        {#each gridLines.xs as x (x)}
-          <line x1={x} y1={gridBox.minY} x2={x} y2={gridBox.maxY} />
-        {/each}
-        {#each gridLines.ys as y (y)}
-          <line x1={gridBox.minX} y1={y} x2={gridBox.maxX} y2={y} />
-        {/each}
+        <path d={gridLines} />
       </g>
 
       <g class="areas">
@@ -2994,7 +2993,8 @@
     border-radius: var(--dl-radius);
     pointer-events: none;
   }
-  .grid line {
+  .grid path {
+    fill: none;
     stroke: color-mix(in srgb, var(--dl-color-border) 70%, transparent);
     stroke-width: 1px;
     vector-effect: non-scaling-stroke;
