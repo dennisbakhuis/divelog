@@ -158,6 +158,13 @@
     finder?.start();
   }
 
+  // However Find was opened, its results are not hidden behind another panel.
+  $effect(() => {
+    if (!finding) return;
+    untrack(() => panel?.onclose());
+    keys = false;
+  });
+
   /** Give the keys back to the drawing. */
   export function focusDrawing() {
     const svg = drawing?.querySelector<SVGElement>('svg.sitemap[tabindex]');

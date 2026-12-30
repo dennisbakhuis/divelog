@@ -194,7 +194,8 @@ function hint(state: OverlayState): HintState {
   const metres = totalMetres(state);
   if (last.closed) return { at: 'route-closed', metres };
   if (begun) return { at: 'route-first', metres, deepest: deepest(state), turned: !canTurn(state) };
-  return { at: 'route-on', cave: state.cave, metres, turned: !!state.overlay.turned };
+  const round = last.points.length > 2;
+  return { at: 'route-on', cave: state.cave, metres, turned: !!state.overlay.turned, round };
 }
 
 export const route: Tool = {

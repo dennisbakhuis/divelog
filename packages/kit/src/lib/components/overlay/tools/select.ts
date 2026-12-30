@@ -537,9 +537,11 @@ function hint(state: OverlayState): HintState {
     if (mark) return { at: 'mark', ...mark };
   }
   if (chosen?.type === 'point') {
-    const node = partOf(state, chosen.part)?.points[chosen.index]?.node;
+    const points = partOf(state, chosen.part)?.points ?? [];
+    const node = points[chosen.index]?.node;
+    const middle = chosen.index > 0 && chosen.index < points.length - 1;
     const found = state.shownMap!.nodes.find((n) => n.id === node);
-    return { at: 'point', station: found?.label ?? '', depth: found?.depth ?? null };
+    return { at: 'point', station: found?.label ?? '', depth: found?.depth ?? null, middle };
   }
   if (chosen?.type === 'stretch') {
     const part = partOf(state, chosen.part);

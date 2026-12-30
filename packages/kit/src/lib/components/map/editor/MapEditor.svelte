@@ -143,6 +143,8 @@
       input?.select();
     },
     zoom: (at, factor) => view?.zoomAbout(at, factor),
+    show: (at) => view?.show(at),
+    typing: (name) => !!document.activeElement && field(name) === document.activeElement,
     leave() {
       const active = document.activeElement;
       if (active instanceof HTMLElement && root?.contains(active) && inField(active)) active.blur();

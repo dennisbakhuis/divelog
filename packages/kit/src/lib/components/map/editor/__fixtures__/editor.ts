@@ -53,6 +53,8 @@ export function editor(
     focus: vi.fn(),
     type: vi.fn(),
     zoom: vi.fn(),
+    show: vi.fn(),
+    typing: vi.fn(() => false),
     leave: vi.fn(),
   };
   const changed: Mock = vi.fn();

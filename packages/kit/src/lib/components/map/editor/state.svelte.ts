@@ -71,6 +71,10 @@ export interface Env {
   type: (field: Field, text: string) => void;
   /** Zoom by `factor` about a place of the map, which stays where it is. */
   zoom: (at: MapPoint, factor: number) => void;
+  /** Bring a place of the map in view, when it is not. */
+  show: (at: MapPoint) => void;
+  /** Whether the keyboard is in this field. */
+  typing: (field: Field) => boolean;
   /** Hand on what was typed in the field in use, for one that waits until it is left. */
   leave: () => void;
 }
@@ -494,6 +498,7 @@ export class EditorState {
   /** Choosing a tool ends the shape being drawn and what hangs on the old tool. */
   setTool(next: ToolName) {
     const again = next === this.tool;
+    const fresh = next === 'select' && (again || this.several);
     if (this.draft.length && !again) {
       if (this.finishable) this.finishShape();
       else this.setDraft([]);
@@ -515,6 +520,7 @@ export class EditorState {
       this.lineKindPicked = false;
     }
     if (next !== 'select') this.selection = keep ? [{ on: 'node', id: keep }] : [];
+    else if (fresh) this.selection = [];
   }
 
   /** The picture is placed: with two spots and a distance it gets its size. */
@@ -910,7 +916,9 @@ export class EditorState {
         : undefined;
     const field = kind === 'station' || kind === 'contour' ? 'depth' : 'name';
     const filled = !last || (field === 'depth' ? last.depth !== null : !!last.label);
-    if (filled && (kind !== 'station' || this.env.coarse())) this.env.focus(field);
+    // The keyboard stands in the name of the one before: a number typed next is no name.
+    const named = kind === 'station' && this.env.typing('name');
+    if ((filled || named) && (kind !== 'station' || this.env.coarse())) this.env.focus(field);
   }
 
   shot(): boolean {
@@ -926,6 +934,7 @@ export class EditorState {
     if (!id) return false;
     this.commit(map);
     this.selection = [{ on: 'node', id }];
+    this.env.show(findNode(map, id)!);
     this.run = [...this.run, id];
     this.drew(from.id, id);
     this.numbers = { distance: '', azimuth: '', depth: numbers.depth, added: numbers.added + 1 };

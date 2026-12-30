@@ -148,7 +148,9 @@ describe('OverlayEditor on a site map', () => {
       [0, 0],
       [40, 0],
     ]);
-    expect(ed.hint()).toBe('40 m. Click on. Click the start to close the round.');
+    expect(ed.hint()).toBe('40 m. Click on.');
+    ed.at(40, 30);
+    expect(ed.hint()).toBe('70 m. Click on. Click the start to close the round.');
     expect(ed.dialog().querySelector('svg.sitemap')!.classList.contains('routed')).toBe(false);
     ed.destroy();
   });

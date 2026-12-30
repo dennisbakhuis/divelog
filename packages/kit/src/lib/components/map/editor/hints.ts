@@ -54,6 +54,8 @@ function squareMetres({ points }: MapArea): number {
 
 export function selectHint(state: EditorState): Hint {
   const map = state.map;
+  if (state.several && !state.selection.length)
+    return say(`${tapWord(state)} things, or draw a box round them.`);
   if (state.several)
     return say(
       `Drag one to move them all. ${tapWord(state)} or box more.`,

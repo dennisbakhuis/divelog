@@ -666,7 +666,7 @@
   }
 
   /** Pan just far enough that a place of the map is clear of the edges. */
-  function show(at: MapPoint) {
+  export function show(at: MapPoint) {
     const p = applyView(view, at);
     const margin = 36 * hk;
     const dx = Math.max(0, box.minX + margin - p.x) - Math.max(0, p.x - (box.maxX - margin));

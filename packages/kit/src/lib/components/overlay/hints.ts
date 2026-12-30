@@ -11,7 +11,7 @@ export type HintState =
   | { at: 'route-lifted' }
   | { at: 'route-back' }
   | { at: 'route-first'; metres: number; deepest: number | null; turned: boolean }
-  | { at: 'route-on'; cave: boolean; metres: number; turned: boolean }
+  | { at: 'route-on'; cave: boolean; metres: number; turned: boolean; round: boolean }
   | { at: 'route-missed' }
   | { at: 'route-free' }
   | { at: 'route-followed'; what: string }
@@ -19,7 +19,7 @@ export type HintState =
   | { at: 'going-on' }
   | { at: 'select-none' }
   | { at: 'stretch'; metres: number; kind: string | null; off: boolean; station?: boolean }
-  | { at: 'point'; station: string; depth: number | null }
+  | { at: 'point'; station: string; depth: number | null; middle: boolean }
   | { at: 'turn' }
   | { at: 'mark'; number: number; name: string }
   | { at: 'mark-none'; name: string }
@@ -73,7 +73,7 @@ export function hintFor(state: HintState, touch: boolean): Hint {
             text: `${metresOf(state.metres)}. ${Tap} on${state.turned ? '' : ', or say where you turned'}.`,
           }
         : {
-            text: `${metresOf(state.metres)}. ${Tap} on. ${Tap} the start to close the round.`,
+            text: `${metresOf(state.metres)}. ${Tap} on${state.round ? `. ${Tap} the start to close the round` : ''}.`,
           };
     case 'route-missed':
       return { text: `That is beside the line. ${Tap} on the line, or press Free line.` };
@@ -103,12 +103,13 @@ export function hintFor(state: HintState, touch: boolean): Hint {
         text: state.station
           ? `End here ends the route where you ${touch ? 'tapped' : 'clicked'}.`
           : state.kind
-            ? 'Drag an end for its length, a small dot to bend the route.'
-            : 'Drag a small dot to bend the route, or say how you went.',
+            ? 'Drag an end, or a small dot to bend it.'
+            : 'Drag a small dot to bend it, or say how you went.',
       };
     case 'point': {
       const depth = state.depth === null ? '' : `, ${formatDepth(state.depth)}`;
-      return { text: state.station ? `At ${state.station}${depth}. Drag it.` : 'Drag it.' };
+      const how = state.middle ? 'Drag it, or end the route here.' : 'Drag it.';
+      return { text: state.station ? `At ${state.station}${depth}. ${how}` : how };
     }
     case 'turn':
       return { text: 'You turned here. Drag it along the route.' };

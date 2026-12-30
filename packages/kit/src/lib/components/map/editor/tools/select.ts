@@ -253,7 +253,7 @@ export function selectedActions(state: EditorState): Action[] {
           ]
         : []),
       { ...duplicate(state), off: !state.canDuplicate },
-      remove(state),
+      { ...remove(state), off: !state.selection.length },
     ];
   }
   const hit = state.selection[0];

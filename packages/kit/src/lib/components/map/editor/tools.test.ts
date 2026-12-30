@@ -3,7 +3,7 @@ import { kindChips, TEXT_KIND } from './state.svelte.js';
 import type { Act } from '#lib/core/map/act.js';
 import { toolOf } from './tools/index.js';
 import { startPicture } from './tools/picture.js';
-import { openNumbers } from './tools/select.js';
+import { openNumbers, selectedActions } from './tools/select.js';
 import { turnHandle } from './tools/move.js';
 import { cave, editor, empty } from './__fixtures__/editor.js';
 
@@ -588,6 +588,50 @@ describe('line and area', () => {
   });
 });
 
+describe('the tool in use, and what is chosen', () => {
+  it('lets everything go when Select is tapped again', () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [10, 0],
+        [20, 0],
+      ]),
+    );
+    e.state.setTool('select');
+    e.state.selectAll();
+    expect(e.state.selection.length).toBeGreaterThan(2);
+    e.state.setTool('select');
+    expect(e.state.selection).toEqual([]);
+    expect(e.state.several).toBe(false);
+  });
+
+  it('says how to begin with several, and has nothing to delete yet', () => {
+    const e = editor(
+      cave([
+        [0, 0],
+        [10, 0],
+      ]),
+    );
+    e.state.setTool('select');
+    e.state.several = true;
+    expect(e.hint()).toBe('Tap things, or draw a box round them.');
+    const bin = selectedActions(e.state).find((action) => action.id === 'delete');
+    expect(bin?.off).toBe(true);
+  });
+
+  it('asks for a depth after a name, so a number is no name', () => {
+    const e = editor(cave([[0, 0]]));
+    e.state.setTool('station');
+    e.tap(10, 0);
+    e.env.focus.mockClear();
+    e.tap(20, 0);
+    expect(e.env.focus).not.toHaveBeenCalled();
+    e.env.typing.mockReturnValue(true);
+    e.tap(30, 0);
+    expect(e.env.focus).toHaveBeenCalledWith('depth');
+  });
+});
+
 describe('placing the picture', () => {
   it('scales it from two spots and a typed distance', () => {
     const map = empty('sitemap');
@@ -838,6 +882,7 @@ describe('ids of the session', () => {
     openNumbers(s.state);
     s.state.numbers = { distance: '5', azimuth: '90', depth: '', added: 0 };
     s.state.shot();
+    expect(s.env.show, 'the new station comes in view').toHaveBeenCalled();
     s.state.setTool('object');
     s.state.objectKind = 'boat';
     s.tap(0, 60);

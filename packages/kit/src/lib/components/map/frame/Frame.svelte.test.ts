@@ -394,6 +394,17 @@ describe('Frame with the keyboard of an iPhone', () => {
 });
 
 describe('Frame with a sheet and Find', () => {
+  it('closes the open sheet when Find is tapped, so the results are seen', async () => {
+    size(393, 695);
+    const find = { items: [{ id: '1', name: 'Bus', about: '' }], onpick: vi.fn() };
+    const onclose = vi.fn();
+    const panel = { title: 'Details', content: part('<p>Kind</p>'), onclose };
+    const { named } = frame({ find, panel });
+    named('Find').click();
+    await settle();
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
   const items = [
     { id: 'a', name: 'Alpha', about: 'Station, 5 m' },
     { id: 'b', name: 'Bus', about: 'Bus, 10 m', words: ['autobus'] },
