@@ -3,7 +3,7 @@
   import MapGlyph from './MapGlyph.svelte';
   import MarkFlag from './MarkFlag.svelte';
   import { markText } from '#lib/core/dive/marks.js';
-  import { flagPlate } from '#lib/core/dive/signs.js';
+  import { arrowPath, flagPlate } from '#lib/core/dive/signs.js';
   import { objectLabel } from '#lib/core/dive/objects.js';
   import EditLayer from '#lib/components/map/frame/EditLayer.svelte';
   import Loupe from '#lib/components/map/frame/Loupe.svelte';
@@ -106,6 +106,7 @@
     legPhase = null,
     pieces = [],
     turnAt = null,
+    endAt = null,
     path = [],
     pathTurn = null,
     tracks = [],
@@ -162,6 +163,8 @@
     pieces?: RoutePiece[];
     /** Where the dive turned, when that is not at a station. */
     turnAt?: MapPoint | null;
+    /** Where the dive ended, when that is not where it began. */
+    endAt?: MapPoint | null;
     /** A free-drawn track (site maps), and the index of the point where the dive turned. */
     path?: MapPoint[];
     pathTurn?: number | null;
@@ -486,8 +489,6 @@
     const whole = !dive || (seen(dive.minX, dive.minY) && seen(dive.maxX, dive.maxY));
     const best = whole ? near : fitView(frame, zone, most, 0);
     if (!dive || buttons?.width !== clientWidth) return best;
-    // A route along the lines alone, as they were all drawn before, keeps the view it had.
-    if (!pieces.length && !pins.length) return best;
     // A route under the zoom buttons: the view is made beside them.
     const { x, y, w, h } = buttons;
     const under = zone.points.some((point) => {
@@ -1336,13 +1337,30 @@
 
   const phases = $derived(legPhase ?? legPhases(legs, turn));
 
+  type WayArrow = { key: string; phase: LegPhase; back: boolean; off: number };
+
+  /** The lines of the route with room for arrows beside them, or else the longest one. */
+  const arrowed = $derived.by(() => {
+    const used = new Set(legs.map((l) => edgeKey(l.from, l.to)));
+    const long = map.edges
+      .filter((e) => used.has(edgeKey(e.from, e.to)))
+      .map((e) => {
+        const ends = edgeEndpoints(map, e);
+        const metres = ends ? Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y) : 0;
+        return { key: edgeKey(e.from, e.to), metres };
+      })
+      .sort((a, b) => b.metres - a.metres);
+    const roomy = long.filter((e) => e.metres > 20 * k);
+    return new Set((roomy.length ? roomy : long.slice(0, 1)).map((e) => e.key));
+  });
+
   /** How the dive used an edge: on the way in, out, or both, and one arrow per way and phase. */
   function travel(edge: MapEdge): {
     in: boolean;
     out: boolean;
-    arrows: { key: string; phase: LegPhase; back: boolean }[];
+    arrows: WayArrow[];
   } {
-    const arrows: { key: string; phase: LegPhase; back: boolean }[] = [];
+    const arrows: WayArrow[] = [];
     let goingIn = false;
     let goingOut = false;
     legs.forEach((l, i) => {
@@ -1353,7 +1371,10 @@
       if (phase === 'in') goingIn = true;
       else goingOut = true;
       const key = `${phase}-${back ? 'back' : 'fwd'}`;
-      if (!arrows.some((a) => a.key === key)) arrows.push({ key, phase, back });
+      if (arrows.some((a) => a.key === key)) return;
+      // Beside the line; a second one of the same side goes further out.
+      const off = arrows.some((a) => a.back === back) ? 19 : 9;
+      arrows.push({ key, phase, back, off });
     });
     return { in: goingIn, out: goingOut, arrows };
   }
@@ -2096,7 +2117,7 @@
         <line class="track-leg {phase}" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />
         <path
           class="route-arrow {phase}"
-          d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
+          d={arrowPath(k)}
           transform="translate({(a.x + p.x) / 2} {(a.y + p.y) / 2}) rotate({heading(a, p)})"
         />
       {/each}
@@ -2106,7 +2127,7 @@
     </g>
   {/if}
 
-  <RoutePieces {pieces} {turnAt} {k} />
+  <RoutePieces {pieces} {turnAt} {endAt} {k} />
 {/snippet}
 
 {#snippet icon(d: string)}
@@ -2388,13 +2409,13 @@
               {#if way.in && way.out}
                 <line class="way-dash" x1={ends.a.x} y1={ends.a.y} x2={ends.b.x} y2={ends.b.y} />
               {/if}
-              {#each way.arrows as arrow (arrow.key)}
+              {#each arrowed.has(edgeKey(edge.from, edge.to)) ? way.arrows : [] as arrow (arrow.key)}
                 <path
                   class="route-arrow {arrow.phase}"
-                  d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
+                  d={arrowPath(k)}
                   transform="translate({(ends.a.x + ends.b.x) / 2} {(ends.a.y + ends.b.y) /
                     2}) rotate({heading(ends.a, ends.b) +
-                    (arrow.back ? 180 : 0)}) translate(0 {arrow.phase === 'in' ? -6 * k : -11 * k})"
+                    (arrow.back ? 180 : 0)}) translate(0 {-arrow.off * k})"
                 />
               {/each}
               {#if !acts && !covered}{@render measured(edge)}{/if}
@@ -3180,8 +3201,9 @@
   .route-arrow {
     fill: var(--way-in);
     stroke: var(--map-bg);
-    stroke-width: 1px;
+    stroke-width: 1.5px;
     stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
   }
   .route-arrow.out {
     fill: var(--way-out);

@@ -236,6 +236,7 @@
               legPhase={drawn.view.phases}
               pieces={drawn.view.pieces}
               turnAt={drawn.view.turnAt}
+              endAt={drawn.view.endAt}
               path={drawn.view.shown.path}
               pathTurn={drawn.view.shown.turn_at}
               turn={drawn.view.shown.turn}

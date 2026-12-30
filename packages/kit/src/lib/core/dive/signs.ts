@@ -683,3 +683,7 @@ export const OBJECT_SIGNS: Record<NewKind, { family: SignFamily; parts: Sign }> 
 export function objectSign(kind: ObjectKind): { family: SignFamily; parts: Sign } | null {
   return kind in OBJECT_SIGNS ? OBJECT_SIGNS[kind as NewKind] : null;
 }
+
+/** An arrow on a route, pointing right, for `k` map units in a pixel. */
+export const arrowPath = (k: number): string =>
+  `M${-5 * k} ${-4.5 * k}L${5 * k} 0L${-5 * k} ${4.5 * k}Z`;

@@ -519,6 +519,7 @@
         legPhase={overlay?.phases ?? null}
         pieces={overlay?.pieces ?? []}
         turnAt={overlay?.turnAt ?? null}
+        endAt={overlay?.endAt ?? null}
         path={routeAnnotation?.path ?? []}
         pathTurn={routeAnnotation?.turn_at ?? null}
         turn={routeAnnotation?.turn ?? null}

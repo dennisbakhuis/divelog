@@ -131,6 +131,7 @@ describe('an overlay of before, on the map it was drawn on', () => {
       pathTurn: before.turn_at,
       turn: before.turn,
       pins: before.pins,
+      endAt: overlayView(CAVE, annotation).endAt,
     });
     expect(overlayView(CAVE, annotation)).toMatchObject({
       shown: before,
@@ -429,6 +430,43 @@ describe('What a dive has beyond its map', () => {
     return { left, top, width, height, scale, e, f };
   }
 
+  it('has arrows where they can be told apart, or else one line with them', () => {
+    const lines = ['a-b', 'b-c', 'c-d'];
+    const legs = [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+      { from: 'c', to: 'b' },
+    ];
+    const arrowsOn = (b: number) => {
+      const cave = draw({ a: [0, 0], b: [b, 0], c: [100, 0], d: [100, 90] }, lines);
+      const { target, destroy } = render(SiteMapView, { map: cave, title: 'Map', legs });
+      const count = target.querySelectorAll('.route-arrow').length;
+      destroy();
+      return count;
+    };
+    expect(arrowsOn(50)).toBe(3);
+    expect(arrowsOn(1), 'none on the short line').toBe(2);
+  });
+
+  it('shows where a one-way dive ended, and nothing for one that came back', () => {
+    const view = (route: DiveMapAnnotation['route'], turn: string | null) =>
+      overlayView(CAVE, { ...OLD, route, turn, path: [], pins: [] }).endAt;
+    const there = [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+    ];
+    const back = [
+      { from: 'c', to: 'b' },
+      { from: 'b', to: 'a' },
+    ];
+    expect(view(there, null)).toEqual({ x: 60, y: 0 });
+    expect(view([...there, ...back], 'c')).toBeNull();
+    expect(view(there, 'c'), 'only the way there is drawn').toBeNull();
+    const endAt = view(there, null);
+    const { target } = render(SiteMapView, { map: CAVE, title: 'Map', legs: there, endAt });
+    expect(target.querySelector('.end-ring')?.getAttribute('cx')).toBe('60');
+  });
+
   it('is large enough to read when the dive was short and the cave is long', () => {
     const cave = draw({ a: [0, 0], b: [50, 10], c: [100, 0], d: [4000, 0] }, ['a-b', 'b-c', 'c-d']);
     const { target } = render(SiteMapView, {
@@ -444,9 +482,9 @@ describe('What a dive has beyond its map', () => {
   });
 
   it.each([
-    ['a free route is not', FREE, false],
-    ['a route along lines, as before, still is', ALONG, true],
-  ])('%s under the zoom buttons when the page opens', (_, route, still) => {
+    ['a free route', FREE],
+    ['a route along lines', ALONG],
+  ])('%s is not under the zoom buttons when the page opens', (_, route) => {
     vi.useFakeTimers();
     const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
     const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(290);
@@ -470,7 +508,7 @@ describe('What a dive has beyond its map', () => {
     expect(covered(onScreen()), 'it would lie under them').toBe(true);
     vi.advanceTimersByTime(500);
     flushSync();
-    expect(covered(onScreen())).toBe(still);
+    expect(covered(onScreen())).toBe(false);
     expect(onScreen().y).toBeGreaterThan(0);
     for (const spy of [wide, high, place]) spy.mockRestore();
     vi.useRealTimers();

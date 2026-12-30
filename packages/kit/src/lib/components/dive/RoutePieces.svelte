@@ -1,16 +1,20 @@
 <script lang="ts">
+  import { arrowPath } from '#lib/core/dive/signs.js';
   import type { MapPoint } from '#lib/core/dive/sitemap.js';
   import type { RoutePiece } from '#lib/core/dive/overlay-view.js';
 
   let {
     pieces,
     turnAt = null,
+    endAt = null,
     k,
   }: {
     /** The stretches of a dive that are not a whole line of the map. */
     pieces: RoutePiece[];
     /** Where the dive turned, when that is not at a station. */
     turnAt?: MapPoint | null;
+    /** Where the dive ended, when that is not where it began. */
+    endAt?: MapPoint | null;
     /** One CSS pixel in map units. */
     k: number;
   } = $props();
@@ -48,17 +52,19 @@
       {#each arrows(piece.points, piece.both ? 0.66 : 0.5) as arrow, i (i)}
         <path
           class={['arrow', piece.phase]}
-          d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
+          d={arrowPath(k)}
           transform="translate({arrow.x} {arrow.y}) rotate({arrow.angle})"
         />
       {/each}
     {/each}
   </g>
 {/if}
+{#if endAt}<circle class="end-ring" cx={endAt.x} cy={endAt.y} r={8 * k} />{/if}
 {#if turnAt}<circle class="turn-ring" cx={turnAt.x} cy={turnAt.y} r={9 * k} />{/if}
 
 <style>
   .pieces,
+  .end-ring,
   .turn-ring {
     pointer-events: none;
   }
@@ -92,7 +98,7 @@
   .arrow {
     fill: var(--way-in);
     stroke: var(--map-bg);
-    stroke-width: 1px;
+    stroke-width: 1.5px;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
@@ -104,6 +110,12 @@
     stroke: var(--dl-color-accent2);
     stroke-width: 2px;
     stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+  }
+  .end-ring {
+    fill: none;
+    stroke: var(--way-in);
+    stroke-width: 2.5px;
     vector-effect: non-scaling-stroke;
   }
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SvelteMap } from 'svelte/reactivity';
   import MarkFlag from '#lib/components/dive/MarkFlag.svelte';
+  import { arrowPath } from '#lib/core/dive/signs.js';
   import type { OverlayPart, OverlayTurn } from '#lib/core/dive/overlay.js';
   import { edgeKey, type DiveMapPin, type MapPoint } from '#lib/core/dive/sitemap.js';
   import type { Layer } from '#lib/core/map/act.js';
@@ -129,7 +130,7 @@
     {#each arrows as arrow, i (i)}
       <path
         class={['arrow', arrow.phase]}
-        d="M{-4 * k} {-3.5 * k}L{3.5 * k} 0L{-4 * k} {3.5 * k}Z"
+        d={arrowPath(k)}
         transform="translate({arrow.x} {arrow.y}) rotate({arrow.angle})"
       />
     {/each}

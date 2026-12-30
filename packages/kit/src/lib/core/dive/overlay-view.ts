@@ -41,8 +41,21 @@ export type OverlayView = {
   pieces: RoutePiece[];
   /** Where the dive turned, when that is not at a station. */
   turnAt: MapPoint | null;
+  /** Where the dive ended, when that is another place than where it began or turned. */
+  endAt: MapPoint | null;
   placed: PlacedOverlay;
 };
+
+/** The last point of a one-way dive; null when it came back, also when only the way there is drawn. */
+function endOf({ parts, turn }: PlacedOverlay): MapPoint | null {
+  const last = parts.at(-1);
+  const end = last?.points.at(-1);
+  const start = parts[0]?.points[0];
+  if (!last || !end || !start || last.points.length < 2) return null;
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 1) return null;
+  if (turn && Math.hypot(end.x - turn.x, end.y - turn.y) < 1) return null;
+  return { x: end.x, y: end.y };
+}
 
 /**
  * A dive's overlay as the map view draws it. One of before `parts` that still fits its map gives
@@ -67,6 +80,7 @@ export function overlayView(
       phases: null,
       pieces: [],
       turnAt: null,
+      endAt: endOf(placed),
       placed,
     };
 
@@ -123,6 +137,7 @@ export function overlayView(
     phases: same ? null : phases,
     pieces,
     turnAt: turn && !station ? { x: turn.x, y: turn.y } : null,
+    endAt: endOf(placed),
     placed,
   };
 }

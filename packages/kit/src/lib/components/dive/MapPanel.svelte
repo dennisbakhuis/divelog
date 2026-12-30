@@ -214,6 +214,7 @@
         legPhase={selected?.view?.phases ?? null}
         pieces={selected?.view?.pieces ?? []}
         turnAt={selected?.view?.turnAt ?? null}
+        endAt={selected?.view?.endAt ?? null}
         path={selected?.view?.shown.path ?? []}
         pathTurn={selected?.view?.shown.turn_at ?? null}
         {tracks}
