@@ -137,12 +137,25 @@ function closing(state: OverlayState, act: Act): boolean {
   return true;
 }
 
+/**
+ * A new part that starts where the last one ended is the same way swum on. Two parts there would look
+ * like one route and be two.
+ */
+function goesOn(state: OverlayState, spot: OverlayPoint, reach: number): boolean {
+  const part = state.parts.at(-1);
+  if (!state.flags.lifted || !part || part.closed || !part.points.length) return false;
+  const last = part.points.at(-1)!;
+  if (last.node && spot.node) return last.node === spot.node;
+  return distance(last, spot) <= reach;
+}
+
 /** A line drawn by hand, as one step; it goes on where the route is. */
 function stroke(state: OverlayState, raw: MapPoint[]): void {
   const map = state.shownMap!;
   const { points, closed } = cleanStroke(raw, 3 * state.k);
   if (points.length < 2) return;
   const spots = points.map((p) => spotAt(map, state.snap(p), 8 * state.k, true));
+  if (goesOn(state, spots[0], 14 * state.k)) state.set({ lifted: false, resume: null });
   const on = state.flags.lifted ? null : going(state);
   if (on) {
     const last = on.part.points.at(on.end === 'end' ? -1 : 0)!;
@@ -214,7 +227,10 @@ export const route: Tool = {
     if (closing(state, act)) return;
     const spot = spotFor(state, act, state.flags.free);
     state.set({ missed: !spot });
-    if (spot) place(state, spot);
+    if (!spot) return;
+    if (goesOn(state, spot, Math.max(reachOf(state, act.pointer), 14 * state.k))) {
+      state.set({ lifted: false, resume: null, begun: null });
+    } else place(state, spot);
   },
   command(command, state) {
     if (command.type === 'delete') return removeLast(state);

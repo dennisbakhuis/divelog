@@ -119,6 +119,32 @@ describe('Route on a cave map', () => {
 describe('Route on open water', () => {
   beforeEach(() => void on(LAKE));
 
+  it('goes on with the route when a new part starts at its end', () => {
+    route.act(tap(0, 0), desk);
+    route.act(tap(60, 0), desk);
+    desk.set({ lifted: true });
+    route.act(tap(61, 0), desk);
+    route.act(tap(60, 60), desk);
+    expect(desk.parts).toHaveLength(1);
+    expect(desk.parts[0].points).toHaveLength(3);
+  });
+
+  it('starts a new part anywhere else', () => {
+    route.act(tap(0, 0), desk);
+    route.act(tap(60, 0), desk);
+    desk.set({ lifted: true });
+    route.act(tap(60, 80), desk);
+    expect(desk.parts).toHaveLength(2);
+  });
+
+  it('goes on with the route when a new part is drawn by hand from its end', () => {
+    route.act(tap(0, 0), desk);
+    route.act(tap(60, 0), desk);
+    desk.set({ lifted: true });
+    route.act(stroke(Array.from({ length: 11 }, (_, i) => ({ x: 60, y: i * 10 }))), desk);
+    expect(desk.parts).toHaveLength(1);
+  });
+
   it('puts loose points down and closes the round at the start', () => {
     for (const [x, y] of [
       [0, 0],
