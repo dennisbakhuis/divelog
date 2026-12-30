@@ -161,13 +161,13 @@
     stroke-dasharray: 2 3;
   }
   .area.sand {
-    fill: color-mix(in srgb, var(--dl-color-text) 10%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-text) 35%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-sand) 26%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-sand) 80%, transparent);
     stroke-dasharray: 1 3;
   }
   .area.shallows {
-    fill: color-mix(in srgb, var(--dl-color-accent) 14%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-accent) 50%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-accent) 24%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-accent) 70%, transparent);
   }
   .area.wall {
     fill: color-mix(in srgb, var(--dl-color-text) 8%, transparent);
@@ -179,12 +179,12 @@
     stroke: var(--dl-color-text);
   }
   .area.reeds {
-    fill: color-mix(in srgb, var(--dl-color-success) 16%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-success) 22%, transparent);
     stroke: color-mix(in srgb, var(--dl-color-success) 70%, transparent);
     stroke-dasharray: 4 2;
   }
   .area.other {
-    fill: color-mix(in srgb, var(--dl-color-text) 8%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-text) 40%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-text) 18%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-text) 65%, transparent);
   }
 </style>

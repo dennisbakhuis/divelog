@@ -498,6 +498,7 @@ describe('What a dive has beyond its map', () => {
   it.each([
     ['a free route', FREE],
     ['a route along lines', ALONG],
+    ['a place on a map without a dive', {}],
   ])('%s is not under the zoom buttons when the page opens', (_, route) => {
     vi.useFakeTimers();
     const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);

@@ -488,8 +488,8 @@
     const { dive } = zone;
     const whole = !dive || (seen(dive.minX, dive.minY) && seen(dive.maxX, dive.maxY));
     const best = whole ? near : fitView(frame, zone, most, 0);
-    if (!dive || buttons?.width !== clientWidth) return best;
-    // A route under the zoom buttons: the view is made beside them.
+    if (buttons?.width !== clientWidth) return best;
+    // A route or a place under the zoom buttons: the view is made beside them.
     const { x, y, w, h } = buttons;
     const under = zone.points.some((point) => {
       const px = (best.a * point.x + best.e - box.minX) / unit + letterbox.x;
@@ -546,6 +546,18 @@
   const hk = $derived(unit);
   const visible = $derived(visibleBox(view, roomy ? room : box));
   const visibleWidth = $derived(Math.min(visible.maxX - visible.minX, visible.maxY - visible.minY));
+  /** The grid runs on through the empty bands beside a drawing of another shape than its frame. */
+  const gridBox = $derived.by(() => {
+    if (!(clientWidth > 0 && clientHeight > 0)) return visible;
+    const x = letterbox.x * unit;
+    const y = letterbox.y * unit;
+    return visibleBox(view, {
+      minX: box.minX - x,
+      minY: box.minY - y,
+      maxX: box.maxX + x,
+      maxY: box.maxY + y,
+    });
+  });
   const MAX_GRID_LINES = 1000;
   const gridStep = $derived(
     visibleWidth > 3000
@@ -565,7 +577,7 @@
                   : 1,
   );
   const gridLines = $derived.by(() => {
-    const longer = Math.max(visible.maxX - visible.minX, visible.maxY - visible.minY);
+    const longer = Math.max(gridBox.maxX - gridBox.minX, gridBox.maxY - gridBox.minY);
     // A frame far longer than it is wide would take more lines than a page can hold.
     if (!(longer / gridStep <= MAX_GRID_LINES)) return { xs: [], ys: [] };
     // Counted, not added up: far from zero a step can be too small to change the number.
@@ -574,7 +586,7 @@
       const count = Math.max(0, Math.floor(max / gridStep) - first + 1);
       return Array.from({ length: count }, (_, i) => (first + i) * gridStep);
     };
-    return { xs: steps(visible.minX, visible.maxX), ys: steps(visible.minY, visible.maxY) };
+    return { xs: steps(gridBox.minX, gridBox.maxX), ys: steps(gridBox.minY, gridBox.maxY) };
   });
 
   let svg = $state<SVGSVGElement>();
@@ -1481,8 +1493,8 @@
   }
 
   // Label sizes in screen pixels; the SVG text is set at size × k, so it never drops below them.
-  const NAME = 13;
-  const SOUNDING = 12;
+  const NAME = 14;
+  const SOUNDING = 13;
   const NOTE = 12;
   const LEADING = 1.3;
   // What an editor shows for a name-only object that has none yet, so it can be found again.
@@ -2221,10 +2233,10 @@
       {/if}
       <g class="grid">
         {#each gridLines.xs as x (x)}
-          <line x1={x} y1={visible.minY} x2={x} y2={visible.maxY} />
+          <line x1={x} y1={gridBox.minY} x2={x} y2={gridBox.maxY} />
         {/each}
         {#each gridLines.ys as y (y)}
-          <line x1={visible.minX} y1={y} x2={visible.maxX} y2={y} />
+          <line x1={gridBox.minX} y1={y} x2={gridBox.maxX} y2={y} />
         {/each}
       </g>
 
@@ -3002,13 +3014,13 @@
     stroke-dasharray: 2 3;
   }
   .area.sand polygon {
-    fill: color-mix(in srgb, var(--map-ink) 10%, transparent);
-    stroke: color-mix(in srgb, var(--map-ink) 35%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-sand) 26%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-sand) 80%, transparent);
     stroke-dasharray: 1 3;
   }
   .area.shallows polygon {
-    fill: color-mix(in srgb, var(--map-line) 14%, transparent);
-    stroke: color-mix(in srgb, var(--map-line) 50%, transparent);
+    fill: color-mix(in srgb, var(--map-line) 24%, transparent);
+    stroke: color-mix(in srgb, var(--map-line) 70%, transparent);
   }
   .area.wall polygon {
     fill: color-mix(in srgb, var(--map-ink) 8%, transparent);
@@ -3020,13 +3032,13 @@
     stroke: var(--map-ink);
   }
   .area.reeds polygon {
-    fill: color-mix(in srgb, var(--dl-color-success) 16%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-success) 22%, transparent);
     stroke: color-mix(in srgb, var(--dl-color-success) 70%, transparent);
     stroke-dasharray: 6 3;
   }
   .area.other polygon {
-    fill: color-mix(in srgb, var(--map-ink) 8%, transparent);
-    stroke: color-mix(in srgb, var(--map-ink) 40%, transparent);
+    fill: color-mix(in srgb, var(--map-ink) 18%, transparent);
+    stroke: color-mix(in srgb, var(--map-ink) 65%, transparent);
   }
   .editable .area {
     cursor: pointer;
@@ -3312,7 +3324,7 @@
     }
   }
   .distance {
-    fill: var(--dl-color-text-muted);
+    fill: var(--map-ink);
     paint-order: stroke;
     stroke: var(--map-bg);
     stroke-width: 0.5em;

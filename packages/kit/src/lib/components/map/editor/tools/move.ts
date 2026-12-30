@@ -30,7 +30,7 @@ type Drag = Extract<Act, { type: 'drag' }>;
 /** A handle at least this many pixels from the middle of its object. */
 export const HANDLE_REACH = 28;
 /** The size of a name on the map and half the room of a handle, in pixels. */
-const NAME = 13;
+const NAME = 14;
 const HANDLE_ROOM = 11;
 /** How far the handle of a group stands above its box, in pixels. */
 const GROUP_REACH = 30;

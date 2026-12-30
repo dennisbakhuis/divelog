@@ -577,6 +577,43 @@ describe('SiteMapView labels and opening view', () => {
     high.mockRestore();
   });
 
+  it('fills the whole frame with its grid, also around a flat drawing', () => {
+    const flat: SiteMap = {
+      ...lake,
+      nodes: [named('p', 0, 0, 'In'), named('q', 100, 0, 'Out')],
+      lines: [],
+      areas: [],
+    };
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const { target, destroy } = render(SiteMapView, { map: flat, fill: true });
+    const upright = target.querySelector('.grid line')!;
+    const [top, bottom] = ['y1', 'y2'].map((end) => Number(upright.getAttribute(end)));
+    const [, , across] = target.querySelector('svg.sitemap')!.getAttribute('viewBox')!.split(' ');
+    destroy();
+    wide.mockRestore();
+    high.mockRestore();
+    expect(bottom - top).toBeGreaterThanOrEqual(Number(across) * 0.99);
+  });
+
+  it('writes names and depths large enough to read', () => {
+    const { target, destroy } = render(SiteMapView, {
+      map: {
+        ...lake,
+        nodes: [named('p', 0, 0, 'Bus'), { ...node('q', 40), depth: 7 }],
+        lines: [],
+        areas: [],
+      },
+    });
+    const pixel =
+      Number(target.querySelector('svg.sitemap')!.getAttribute('viewBox')!.split(' ')[2]) / 800;
+    const sizes = [...target.querySelectorAll('.node text')].map(
+      (text) => Number(text.getAttribute('font-size')) / pixel,
+    );
+    destroy();
+    expect(sizes.map(Math.round)).toEqual([14, 13]);
+  });
+
   it('sets a length beside the dot that bends the route there', () => {
     const points = [
       { x: 0, y: 0 },
