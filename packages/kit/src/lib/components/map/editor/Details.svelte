@@ -20,6 +20,9 @@
     node ? ed.map.edges.filter((e) => e.from === node.id || e.to === node.id) : [],
   );
 
+  /** Drawn by hand a place has more digits than anyone can swim. */
+  const round = (metres: number) => Math.round(metres * 100) / 100;
+
   function nameOf(id: string): string {
     const other = ed.map.nodes.find((n) => n.id === id);
     if (other?.label) return other.label;
@@ -89,7 +92,7 @@
         framed
         label="East (m)"
         of={node.id}
-        value={node.x}
+        value={round(node.x)}
         required
         oninput={(x) => ed.commit(moveNode(ed.map, node.id, x!, node.y), `x:${node.id}`)}
       />
@@ -97,7 +100,7 @@
         framed
         label="South (m)"
         of={node.id}
-        value={node.y}
+        value={round(node.y)}
         required
         oninput={(y) => ed.commit(moveNode(ed.map, node.id, node.x, y!), `y:${node.id}`)}
       />

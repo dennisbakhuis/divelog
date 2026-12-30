@@ -530,6 +530,10 @@ export class EditorState {
     this.commit({ ...this.map, underlay: next });
     // The picture stays as large on the screen; the metres change under it.
     this.env.zoom(picture.spots[0], underlay.scale / next.scale);
+    const { nodes, lines, areas } = this.map;
+    // Nothing is traced yet, so there is nothing to select.
+    if (this.tool === 'select' && !nodes.length && !lines.length && !areas.length)
+      this.tool = 'station';
   }
 
   // ── Lines and areas being drawn ──

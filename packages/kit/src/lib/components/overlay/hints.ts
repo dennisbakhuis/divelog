@@ -88,7 +88,9 @@ export function hintFor(state: HintState, touch: boolean): Hint {
     case 'going-on':
       return { text: 'Going on from the end. Undo takes it back.' };
     case 'select-none':
-      return { text: `${Tap} the route or a mark to change it, or a point and then End here.` };
+      return {
+        text: `${Tap} the route or a mark to change it. To shorten the route, ${tap} its new end.`,
+      };
     case 'stretch':
       if (state.off)
         return {

@@ -605,6 +605,7 @@ describe('placing the picture', () => {
       { x: 0, y: 0 },
       2,
     );
+    expect(e.state.tool, 'an empty map has nothing to select').toBe('station');
   });
 });
 

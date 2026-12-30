@@ -116,8 +116,12 @@ describe('editorCommand, the full set of the frame', () => {
   });
 
   it('takes digits, comma and point as parts of a number', () => {
-    for (const key of ['0', '7', ',', '.'])
+    for (const key of ['1', '7', ',', '.'])
       expect(full({ key })).toEqual({ type: 'digit', digit: key });
+  });
+
+  it('shows the whole map with a 0, also with a station selected', () => {
+    expect(full({ key: '0' }, { station: true })).toEqual({ type: 'zoom-reset' });
   });
 
   it('knows the letters, which can be switched off', () => {
@@ -141,6 +145,20 @@ describe('editorCommand, the full set of the frame', () => {
     expect(
       full({ key: 'z', metaKey: true, shiftKey: true, target: field }, { clean: true }),
     ).toEqual({ type: 'redo' });
+  });
+});
+
+describe('undo in a field that changes the drawing as you type', () => {
+  const undo = (attributes: Record<string, string>) => {
+    const target = document.createElement('input');
+    for (const [name, value] of Object.entries(attributes)) target.setAttribute(name, value);
+    return editorCommand({ key: 'z', metaKey: true, target }, { full: true })?.type ?? null;
+  };
+
+  it('is the undo of the drawing, unless what is typed is no number yet', () => {
+    expect(undo({ 'data-live': '' })).toBe('undo');
+    expect(undo({ 'data-live': '', 'aria-invalid': 'true' })).toBeNull();
+    expect(undo({})).toBeNull();
   });
 });
 

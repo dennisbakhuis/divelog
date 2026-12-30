@@ -24,6 +24,8 @@
 
   let text = $state('');
   let shown = '';
+  /** As it was when the typing began: from there on back, undo is the drawing's. */
+  let before = $state('');
   $effect.pre(() => {
     const key = of;
     const now = value;
@@ -43,6 +45,8 @@
     enterkeyhint="done"
     {placeholder}
     value={text}
+    data-live={text === before ? '' : undefined}
+    onfocus={() => (before = text)}
     oninput={(e) => {
       text = e.currentTarget.value;
       oninput(text);

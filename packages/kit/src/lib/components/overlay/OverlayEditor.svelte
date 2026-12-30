@@ -779,8 +779,8 @@
     }
     if (command.type === 'digit') {
       // Not taken: the key is typed in the field that has the focus now.
-      if (command.digit !== '0' && desk.chosen?.type === 'pin') depthField?.select();
-      if (command.digit !== '0') depthField?.focus();
+      if (desk.chosen?.type === 'pin') depthField?.select();
+      depthField?.focus();
       return false;
     }
     if (command.type === 'space' && desk.tool === 'route' && !desk.cave) {

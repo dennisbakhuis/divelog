@@ -25,7 +25,7 @@
     ['Space', 'A new point beside the last'],
     ['+  −  0', 'Zoom in, zoom out, whole map'],
     ['[  ]', 'Turn the view'],
-    ['0 to 9, comma', 'The number of the selection'],
+    ['1 to 9, comma', 'The number of the selection'],
     ['?', 'This list'],
   ];
   const mapLetters: Row[] = [

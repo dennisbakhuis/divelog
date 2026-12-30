@@ -99,6 +99,7 @@
     enterkeyhint="done"
     {placeholder}
     value={text}
+    data-live={lazy ? undefined : ''}
     aria-invalid={read(text) === undefined || undefined}
     oninput={(e) => {
       text = e.currentTarget.value;

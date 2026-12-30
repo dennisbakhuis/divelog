@@ -138,10 +138,9 @@ export function shapeHint(state: EditorState): Hint {
   const counted = `${points} ${points === 1 ? 'point' : 'points'}, ${Math.round(long)} m.`;
   if (state.going) return say(`${counted} ${tap} on.`);
   if (points) return say(`${counted} ${tap} on${state.finishable ? ', or Finish' : ''}.`);
+  const way = state.tool === 'area' ? 'around it' : 'along the line';
   return say(
-    state.env.coarse()
-      ? 'Tap along the line, or hold and draw.'
-      : 'Click along the line, or drag to draw.',
+    state.env.coarse() ? `Tap ${way}, or hold and draw.` : `Click ${way}, or drag to draw.`,
   );
 }
 

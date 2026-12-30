@@ -311,10 +311,6 @@
       case 'zoom-reset':
         view?.fit();
         return !!view;
-      case 'digit':
-        if (command.digit !== '0') return false;
-        view?.fit();
-        return !!view;
       case 'turn':
         view?.turnBy(15 * command.dir);
         return !!view;
@@ -699,6 +695,10 @@
     z-index: 1;
     top: 8px;
     left: 8px;
+  }
+  /* An open panel covers the right side; the buttons for the view go beside it. */
+  .panel-right:has(:global(.panel)) :global(.view-keys) {
+    right: 432px;
   }
   .with-view :global(.view-controls) {
     display: none;

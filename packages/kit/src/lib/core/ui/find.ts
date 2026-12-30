@@ -19,11 +19,15 @@ export const FIND_LIMIT = 8;
  * Returns
  * -------
  * FindItem[]
- *     At most `FIND_LIMIT`; without a text every item, in the order given.
+ *     At most `FIND_LIMIT`. Without a text every item in the order given, but for those without a
+ *     name of their own when others have one.
  */
 export function findItems(items: readonly FindItem[], query: string): FindItem[] {
   const wanted = normalizeText(query);
-  if (!wanted) return [...items];
+  if (!wanted) {
+    const named = items.filter((item) => !item.nameless);
+    return named.length ? named : [...items];
+  }
   const words = wanted.split(/\s+/);
   const late = (item: FindItem) => Number(!normalizeText(item.name).startsWith(wanted));
   return items

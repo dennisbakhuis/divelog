@@ -51,6 +51,8 @@ export interface FindItem {
   about: string;
   /** Other words it is found by, such as Dutch names. */
   words?: string[];
+  /** One of many alike, without a name: listed only when it is looked for. */
+  nameless?: boolean;
   sign?: Snippet;
 }
 

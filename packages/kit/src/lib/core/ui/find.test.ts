@@ -15,6 +15,13 @@ describe('findItems', () => {
     expect(ids('  ')).toEqual(['1', '2', '3', '4']);
   });
 
+  it('leaves out what has no name until something is typed, unless there is nothing else', () => {
+    const many = [items[0], { id: '9', name: 'Station', about: '12 m', nameless: true }];
+    expect(findItems(many, '').map((i) => i.id)).toEqual(['1']);
+    expect(findItems(many, 'station').map((i) => i.id)).toEqual(['9']);
+    expect(findItems(many.slice(1), '')).toHaveLength(1);
+  });
+
   it('puts a name that starts with the text first', () => {
     expect(ids('bus')).toEqual(['2', '1']);
   });

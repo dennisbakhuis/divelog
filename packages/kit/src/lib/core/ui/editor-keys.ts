@@ -70,6 +70,16 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/**
+ * Whether undo in a field is the drawing's: in a number, which changes the drawing with every key,
+ * and in a text that is as it was. The browser knows nothing of a digit the editor put in, and
+ * with nothing left to undo here it would undo what was typed elsewhere.
+ */
+function live(target: unknown): boolean {
+  const field = target as Target;
+  return field.getAttribute?.('data-live') != null && !field.getAttribute('aria-invalid');
+}
+
 /** Whether the keys belong to a field that is typed or chosen in. */
 export function inField(target: unknown): boolean {
   const el = target as Target | null | undefined;
@@ -101,7 +111,7 @@ function onControl(target: unknown): boolean {
  * -------
  * EditorCommand or null
  *     Ctrl counts as Cmd. A field keeps its keys, except for saving, and in the full set for
- *     Escape, Find, and undo when nothing was typed in it.
+ *     Escape, Find, and undo when nothing was typed in it or `live` says so.
  */
 export function editorCommand(
   event: EditorKey,
@@ -117,7 +127,7 @@ export function editorCommand(
   if (full && !command && !altKey && key === 'Escape') return { type: 'escape' };
   if (full && command && !altKey && letter === 'f' && !shiftKey) return { type: 'find' };
   if (inField(target)) {
-    if (!full || !context.clean || !command || altKey) return null;
+    if (!full || !(context.clean || live(target)) || !command || altKey) return null;
     if (letter === 'z') return { type: shiftKey ? 'redo' : 'undo' };
     return letter === 'y' && !shiftKey ? { type: 'redo' } : null;
   }
@@ -143,7 +153,8 @@ export function editorCommand(
     const [dx, dy] = ARROWS[key];
     return { type: 'nudge', dx, dy, large: shiftKey };
   }
-  if ((full && /^[0-9.,]$/.test(key)) || (context.station && /^[0-9]$/.test(key)))
+  // A first 0 is no start of a number: it shows the whole map, whatever is selected.
+  if ((full && /^[1-9.,]$/.test(key)) || (!full && context.station && /^[0-9]$/.test(key)))
     return { type: 'digit', digit: key };
   if (key === '+' || key === '=') return { type: 'zoom-in' };
   if (key === '-') return { type: 'zoom-out' };

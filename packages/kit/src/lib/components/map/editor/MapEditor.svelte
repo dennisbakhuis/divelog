@@ -419,6 +419,7 @@
     return {
       id: `n:${n.id}`,
       name: n.label || kind,
+      nameless: !n.label && n.type === 'station',
       about: [n.label ? kind : null, n.depth === null ? null : `${n.depth} m`]
         .filter(Boolean)
         .join(', '),
