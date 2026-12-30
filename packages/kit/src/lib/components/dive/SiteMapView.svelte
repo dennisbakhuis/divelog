@@ -285,9 +285,9 @@
   function withDive(drawn: { minX: number; minY: number; maxX: number; maxY: number }) {
     const across = drawn.maxX - drawn.minX;
     const down = drawn.maxY - drawn.minY;
-    // Metres per pixel, near enough: a flag and its number have their size in pixels. Not from the
-    // height of the frame, which follows from this.
-    const px = Math.max(across, down * frameShape(across, down)) / (clientWidth || 360);
+    // Metres per pixel on a phone, near enough: a flag and its number have their size in pixels.
+    // Not from the size of the frame: turning the phone would then take the zoom away.
+    const px = Math.max(across, down * frameShape(across, down)) / 360;
     const grown = { ...drawn };
     const take = (p: MapPoint, side = 6, above = 6) => {
       grown.minX = Math.min(grown.minX, p.x - side * px);

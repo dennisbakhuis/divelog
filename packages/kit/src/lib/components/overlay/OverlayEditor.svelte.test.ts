@@ -863,6 +863,31 @@ describe('OverlayEditor, nothing lost', () => {
     });
   });
 
+  it.each([
+    ['back and forth', ['Undo', 'Redo']],
+    ['to the first map, and Undo', ['Other map', 'Undo']],
+  ])('keeps a drawing that has no place on another map: %s', (_, steps) => {
+    const bare = { nodes: [], areas: [], lines: [], edges: [], origin: null };
+    const far = { ...lake, id: 'far', title: 'Far', ...bare };
+    localStorage.setItem(
+      'dl-overlay-draft:7',
+      JSON.stringify({ overlay: note('mine'), base: 'null', savedAt: 1 }),
+    );
+    const ed = editor([lake, far], saves);
+    const gone = () => window.dispatchEvent(new Event('pagehide'));
+    ed.press('Other map');
+    expect(ed.dialog().textContent).toContain('Not saved yet');
+    for (const step of steps) {
+      gone();
+      ed.press(step);
+    }
+    gone();
+    expect(draft().overlay.pins[0].note).toBe('mine');
+    ed.press('Close');
+    expect(ed.onclose).toHaveBeenLastCalledWith(true);
+    expect(draft().overlay.pins[0].note).toBe('mine');
+  });
+
   it('keeps a drawing that has no place on the map that was chosen after it', () => {
     const empty = { ...lake, id: 'far', title: 'Far', nodes: [], areas: [], lines: [], edges: [] };
     localStorage.setItem(

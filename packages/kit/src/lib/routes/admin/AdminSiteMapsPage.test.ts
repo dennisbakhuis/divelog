@@ -557,7 +557,7 @@ describe('AdminSiteMapsPage unsaved work', () => {
     retitle(target, 'Drawn on');
     expect(target.textContent).toContain('Another tab has unsaved work here');
     closeEditor(target);
-    expect(toast.items.at(-1)?.message).toContain('cannot keep the drawing');
+    expect(toast.items.at(-1)?.message).toContain('another tab has unsaved work');
     button('Discard changes to Shore')!.click();
     await settle();
     expect(kept.get(KEY), 'discarded').toBe(newer);

@@ -350,6 +350,17 @@ describe('What a dive has beyond its map', () => {
     expect(swum.maxX).toBeGreaterThan(plain.maxX + 50);
   });
 
+  it('is in the same frame on a phone that is turned, so the zoom stays', () => {
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get');
+    const pins = [{ id: 'p', x: 45, y: -30, kind: 'seen', note: '' }];
+    const [upright, turned] = [393, 852].map((width) => {
+      wide.mockReturnValue(width);
+      return frameOf({ pins });
+    });
+    wide.mockRestore();
+    expect(turned).toEqual(upright);
+  });
+
   it('leaves the frame as it was for notes and routes on the map', () => {
     const points = [
       { x: 0, y: 0 },

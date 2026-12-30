@@ -223,15 +223,15 @@
   /**
    * Work that made way for the stored drawing (`draw`). The browser keeps it until something else
    * is drawn or saved, or the cross settles it; `at` is when it was written last. `moved` is the
-   * stored drawing as it was put on another map, where nothing was drawn yet. Without `draw`
+   * stored drawing as it was put on other maps, where nothing was drawn yet. Without `draw`
    * nobody chose the stored drawing: only another map, on which the work has no place.
    */
-  let aside: {
+  let aside = $state.raw<{
     draw: Draw | null;
-    moved: Draw | null;
+    moved: Draw[];
     work: Omit<OverlayDraft, 'savedAt'>;
     at: number | null;
-  } | null = null;
+  } | null>(null);
   let conflict = $state.raw<{ theirs: DiveMapAnnotation | null } | null>(null);
   let notice = $state.raw<{ id: number; text: string } | null>(null);
   let notices = 0;
@@ -366,8 +366,13 @@
   }
 
   /** The work that made way, while nothing else was drawn. */
-  const madeWay = () =>
-    aside && (!desk.dirty || desk.draw === aside.draw || desk.draw === aside.moved) ? aside : null;
+  function madeWay() {
+    if (!aside || !desk.draw) return null;
+    if (desk.draw === aside.draw || aside.moved.includes(desk.draw)) return aside;
+    // On its own map a clean drawing means that the work itself was undone.
+    const away = !!aside.draw || desk.map?.id !== aside.work.on?.id;
+    return !desk.dirty && away ? aside : null;
+  }
 
   /** Whether the stored drawing that the work made way for is on the screen. */
   const onStored = () =>
@@ -395,7 +400,6 @@
       const others = there !== undefined && there !== draftOf;
       if (others || (held.at !== null && held.at === draftOf)) return true;
     }
-    if (!held && aside && !aside.draw) aside = null;
     const kept = writeOverlayDraft(number, held ? held.work : work());
     if (kept === null) failure = UNKEPT;
     else {
@@ -447,7 +451,7 @@
     restored = null;
     swap(map, value);
     desk.ahead = !sameStored(value, base);
-    aside = { draw: desk.draw!, moved: null, work: mine, at };
+    aside = { draw: desk.draw!, moved: [], work: mine, at };
     lookAt = '';
     look();
     if (anew || lookAt) return;
@@ -532,7 +536,7 @@
     lookAt = '';
     base = theirs;
     swap(map, theirs);
-    aside = { draw: desk.draw!, moved: null, work: mine, at };
+    aside = { draw: desk.draw!, moved: [], work: mine, at };
     tell('This is the other drawing. Undo brings yours back.');
   }
 
@@ -595,7 +599,7 @@
     const held = madeWay();
     const drawn =
       saves && desk.dirty && !held
-        ? { draw: null, moved: null, at: keep() ? draftOf : null, work: work() }
+        ? { draw: null, moved: [], at: keep() ? draftOf : null, work: work() }
         : null;
     swap(target, mine);
     const { steps } = desk;
@@ -603,7 +607,7 @@
     // Choosing the map and what is put on it is one step.
     desk.steps = steps;
     desk.ahead = ahead;
-    if (held) held.moved = desk.draw;
+    if (held) held.moved.push(desk.draw!);
     else if (drawn && !desk.dirty) aside = drawn;
   }
 
@@ -848,7 +852,7 @@
     if (signedOut) return 'Log in again to save';
     if (offline) return `No connection, kept on this ${kept}`;
     if (!saves) return 'Goes with the dive when you save it';
-    if (dirty) return 'Not saved yet';
+    if (dirty || (aside && !aside.draw && madeWay())) return 'Not saved yet';
     return desk.stored || emptied ? 'Saved' : 'Nothing drawn yet';
   });
 

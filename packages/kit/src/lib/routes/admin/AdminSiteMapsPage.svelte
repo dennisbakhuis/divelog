@@ -164,6 +164,8 @@
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
   /** When the copy was written that this page wrote or put back, and what is in it. */
   let ours: { at: number; text: string } | null = null;
+  /** Why it is not kept: the copy of another tab is there. */
+  let otherTab = false;
 
   /** One side of "Back to the saved one": what belongs to the drawing besides the drawing. */
   type Side = { drawing: string; revision: number; note: string };
@@ -210,6 +212,7 @@
     const there = readMapDraft(siteId);
     if (there && there.savedAt !== ours?.at) {
       // Another tab keeps its work there: that is not written over, so this must be saved.
+      otherTab = true;
       if (!unkept)
         said = {
           id: 'other-tab',
@@ -225,6 +228,7 @@
     }
     const at = writeMapDraft(siteId, kept);
     unkept = at === null;
+    otherTab = false;
     if (at === null) return;
     ours = { at, text };
     if (said?.id === 'other-tab') said = null;
@@ -414,8 +418,9 @@
       unkept
         ? {
             kind: 'error',
-            message:
-              'Not saved yet, and this browser cannot keep the drawing: save before you leave.',
+            message: otherTab
+              ? 'Not saved yet, and not kept in the browser: another tab has unsaved work here. Save before you leave.'
+              : 'Not saved yet, and this browser cannot keep the drawing: save before you leave.',
           }
         : { kind: 'info', message: 'Not saved yet. The drawing is kept in this browser.' },
     );
