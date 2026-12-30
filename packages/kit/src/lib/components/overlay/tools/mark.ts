@@ -55,7 +55,7 @@ function hint(state: OverlayState): HintState {
     const written = state.overlay.pins.some((p) => p.id === chosen.id && p.note.trim());
     if (mark) return { at: 'mark-placed', name: mark.name, typing: !written };
   }
-  return { at: 'mark-none' };
+  return { at: 'mark-none', name: state.nextMark === 'note' ? '' : markLabel(state.nextMark) };
 }
 
 export const mark: Tool = {

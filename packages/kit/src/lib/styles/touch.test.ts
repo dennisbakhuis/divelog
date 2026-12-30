@@ -128,6 +128,13 @@ describe('phone styles', () => {
     );
   });
 
+  it('keeps a date and a time inside the card on a phone', () => {
+    const blocks = mediaBlocks(read('styles/divelog.css'), '(pointer: coarse)');
+    expect(blocks).toMatch(
+      /input:is\(\[type='date'\], \[type='time'\]\)\s*\{\s*appearance:\s*none/,
+    );
+  });
+
   it('shows the error of an address above its input, clear of the keyboard', () => {
     const form = read('components/admin/DiveForm.svelte');
     expect(rule(form, '.address :global(.dl-field-error)')).toMatch(/order:\s*-1/);

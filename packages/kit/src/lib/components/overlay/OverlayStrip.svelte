@@ -285,6 +285,7 @@
     d="M-8 0h.01M0 0h.01M8 0h.01"
     stroke="currentColor"
     stroke-width="3"
+    stroke-linecap="round"
   />{/snippet}
 
 <style>

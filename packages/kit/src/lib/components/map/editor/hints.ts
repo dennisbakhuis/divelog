@@ -8,6 +8,7 @@ import {
   NODE_TYPES,
   type MapArea,
   type MapNode,
+  type NodeType,
   type SiteMap,
 } from '#lib/core/dive/sitemap.js';
 import { kindInWords, kindOffer, objectLabel, knownKind } from '#lib/core/dive/objects.js';
@@ -30,7 +31,8 @@ const article = (word: string) => `${/^[aeiou]/i.test(word) ? 'An' : 'A'} ${word
 function stationWords(map: SiteMap, node: MapNode): string {
   const kind = NODE_TYPES.find((t) => t.type === node.type)?.label ?? 'Station';
   const lines = map.edges.filter((e) => e.from === node.id || e.to === node.id).length;
-  const word = node.type === 't' ? kind : kind.toLowerCase();
+  const loose = map.kind === 'sitemap' && node.type === 'station';
+  const word = loose ? 'point' : node.type === 't' ? kind : kind.toLowerCase();
   return [
     article(word),
     node.depth === null ? null : `${node.depth} m`,
@@ -97,6 +99,10 @@ export function selectHint(state: EditorState): Hint {
   return say(`${tapWord(state)} something to change or move it.`);
 }
 
+/** What a loose point is called on open water, where there are no survey stations. */
+export const pointWord = (type: NodeType) =>
+  type === 'station' ? 'Point' : NODE_TYPES.find((t) => t.type === type)!.label;
+
 export function stationHint(state: EditorState): Hint {
   const tap = tapWord(state);
   const node = state.station;
@@ -112,7 +118,10 @@ export function stationHint(state: EditorState): Hint {
     if (isEmptyMap(state.map))
       return say(`${tap} the first point, or draw a contour or the shore with Line.`);
   }
-  if (state.water) return say(`${tap} where it is.`);
+  if (state.water)
+    return node
+      ? say(`${tap} for the next point.`, `${node.label || pointWord(node.type)}.`)
+      : say(`${tap} where it is.`);
   const note = state.note;
   if (note && 'joined' in note) {
     const name = findNode(state.map, note.joined)?.label;

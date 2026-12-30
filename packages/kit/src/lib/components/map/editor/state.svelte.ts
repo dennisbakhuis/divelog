@@ -896,6 +896,8 @@ export class EditorState {
    * filled; the first time it opens. On a station with a mouse digits go to the depth anyway.
    */
   followWith(kind: Placed, id: string) {
+    const area = kind === 'area' ? this.map.areas.find((a) => a.id === id) : null;
+    if (area && this.env.coarse() && SAY_ENOUGH.includes(area.kind)) return;
     const before = this.placed[kind];
     this.placed[kind] = id;
     const last =
@@ -941,6 +943,9 @@ const spot = ({ x, y }: MapPoint): MapPoint => ({ x, y });
 function lastLineKind(map: SiteMap): LineKind | undefined {
   return map.lines.at(-1)?.kind;
 }
+
+/** Areas that need no name: the keyboard would only lie over the tools of a phone. */
+const SAY_ENOUGH: AreaKind[] = ['shallows', 'coral', 'sand', 'reeds'];
 
 /** The kinds of line, the usual ones first, so a phone shows them without a swipe. */
 const USUAL_LINES: LineKind[] = ['shoreline', 'depth', 'line', 'path', 'wall', 'pipe'];

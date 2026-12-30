@@ -24,6 +24,7 @@
   import SelectField from '../frame/SelectField.svelte';
   import TextField from '../frame/TextField.svelte';
   import { kindChips, TEXT_KIND, type EditorState, type Numbers } from './state.svelte.js';
+  import { pointWord } from './hints.js';
   import { openNumbers } from './tools/select.js';
   import { bearingText, MAP_OF } from './words.js';
 
@@ -75,6 +76,11 @@
 
   const options = (list: readonly { kind: string; label: string }[]) =>
     list.map((k) => ({ value: k.kind, label: k.label }));
+
+  /** By the word of its chip. */
+  const LINES = options(LINE_KINDS).map((k) =>
+    k.value === 'line' ? { ...k, label: 'Rope / line' } : k,
+  );
 
   function setShot(key: Exclude<keyof Numbers, 'added'>, value: string) {
     if (ed.numbers) ed.numbers = { ...ed.numbers, [key]: value };
@@ -135,7 +141,10 @@
   <SelectField
     label="Kind"
     value={node.type}
-    options={typesFor(node).map((t) => ({ value: t.type, label: t.label }))}
+    options={typesFor(node).map((t) => ({
+      value: t.type,
+      label: ed.water ? pointWord(t.type) : t.label,
+    }))}
     onchange={(v) => ed.patchNode({ type: v as NodeType })}
   />
 {/snippet}
@@ -237,7 +246,12 @@
     </button>
   {:else}
     <div class="kinds">
-      <SelectField label="Kind" value={chosen} options={options(list)} onchange={pickShape} />
+      <SelectField
+        label="Kind"
+        value={chosen}
+        options={ed.tool === 'line' ? LINES : options(list)}
+        onchange={pickShape}
+      />
     </div>
     {#if ed.tool === 'line' && !ed.going}
       <button
@@ -344,9 +358,7 @@
     <SelectField
       label="Kind"
       value={line.kind}
-      options={options(LINE_KINDS).map((k) =>
-        k.value === 'line' ? { ...k, label: 'Rope / guide line' } : k,
-      )}
+      options={LINES}
       onchange={(v) => ed.patchLine({ kind: v as LineKind })}
     />
   </div>

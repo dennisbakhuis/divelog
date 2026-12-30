@@ -10,6 +10,8 @@ describe('the hint row', () => {
     const water = editor(cave([[0, 0]], 'sitemap'));
     water.state.setTool('station');
     expect(water.hint()).toBe('Tap where it is.');
+    water.tap(20, 0);
+    expect(water.hint()).toBe('Point. Tap for the next point.');
   });
 
   it('says click to a mouse', () => {

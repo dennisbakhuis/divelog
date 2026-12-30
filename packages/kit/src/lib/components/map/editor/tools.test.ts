@@ -43,6 +43,26 @@ describe('station and point', () => {
     expect(e.state.map.edges.map((edge) => `${edge.from}-${edge.to}`)).toContain('n3-n4');
   });
 
+  it('keeps the keyboard away from the tools of a phone after an area that needs no name', () => {
+    for (const [kind, coarse, times] of [
+      ['sand', true, 0],
+      ['outline', true, 1],
+      ['sand', false, 1],
+    ] as const) {
+      const e = editor(empty('sitemap'), { coarse });
+      e.state.setTool('area');
+      e.state.areaKind = kind;
+      for (const [x, y] of [
+        [0, 0],
+        [20, 0],
+        [20, 20],
+      ])
+        e.tap(x, y);
+      e.action('Finish');
+      expect(e.env.focus, `${kind} ${coarse}`).toHaveBeenCalledTimes(times);
+    }
+  });
+
   it('puts a point just beside a wreck, and takes the wreck only on its sign', () => {
     const map = empty('sitemap');
     map.nodes.push({ ...cave([[0, 0]]).nodes[0], id: 'w', type: 'object', object_kind: 'boat' });

@@ -455,6 +455,25 @@ describe('The turning point', () => {
   });
 });
 
+describe('What is said of what was chosen', () => {
+  it('names the sign to put down, and the place where the route would end', () => {
+    on(CAVE);
+    route.act(tapNode(CAVE, 'c'), desk);
+    desk.use('mark');
+    desk.markKind = 'scooter';
+    expect(hintFor(mark.hint(desk), true)).toEqual({
+      strong: 'Scooter left.',
+      text: 'Tap where it was.',
+    });
+    desk.use('select');
+    const part = desk.parts[0].id;
+    select.act(tap(100, 0, { on: 'extra', id: `part:${part}`, at: 1 }), desk);
+    expect(said()).toContain('End here ends the route where you tapped.');
+    select.act(tap(50, 0, { on: 'extra', id: `part:${part}`, at: 0.5 }), desk);
+    expect(said()).not.toContain('End here');
+  });
+});
+
 describe('What is said of a note', () => {
   it('no longer asks for a text once there is one', () => {
     on(CAVE);

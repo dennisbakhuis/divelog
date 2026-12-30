@@ -262,6 +262,14 @@ describe('OverlayEditor on a site map', () => {
     ed.destroy();
   });
 
+  it('has a sign with "All" that can be seen', () => {
+    const ed = editor([lake]);
+    ed.press('Mark');
+    const dots = ed.dialog().querySelector('[aria-label="Kind of mark"] button:last-child path');
+    expect(dots?.getAttribute('stroke-linecap')).toBe('round');
+    ed.destroy();
+  });
+
   it('makes a sign of a note that says a scooter was left, and picks it up at the next tap', () => {
     const ed = editor([lake]);
     ed.press('Mark');

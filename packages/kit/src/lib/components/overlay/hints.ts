@@ -18,11 +18,11 @@ export type HintState =
   | { at: 'route-closed'; metres: number }
   | { at: 'going-on' }
   | { at: 'select-none' }
-  | { at: 'stretch'; metres: number; kind: string | null; off: boolean }
+  | { at: 'stretch'; metres: number; kind: string | null; off: boolean; station?: boolean }
   | { at: 'point'; station: string; depth: number | null }
   | { at: 'turn' }
   | { at: 'mark'; number: number; name: string }
-  | { at: 'mark-none' }
+  | { at: 'mark-none'; name: string }
   | { at: 'mark-placed'; name: string; typing: boolean }
   | { at: 'dragging'; metres: number }
   | { at: 'line-part'; small?: boolean };
@@ -98,9 +98,11 @@ export function hintFor(state: HintState, touch: boolean): Hint {
       return {
         strong: `${metresOf(state.metres)}${state.kind && BY[state.kind] ? ` ${BY[state.kind]}` : ''}.`,
         // Only a stretch by scooter or at the surface has ends of its own.
-        text: state.kind
-          ? 'Drag an end for its length, a small dot to bend the route.'
-          : 'Drag a small dot to bend the route, or say how you went.',
+        text: state.station
+          ? `End here ends the route where you ${touch ? 'tapped' : 'clicked'}.`
+          : state.kind
+            ? 'Drag an end for its length, a small dot to bend the route.'
+            : 'Drag a small dot to bend the route, or say how you went.',
       };
     case 'point': {
       const depth = state.depth === null ? '' : `, ${formatDepth(state.depth)}`;
@@ -111,7 +113,9 @@ export function hintFor(state: HintState, touch: boolean): Hint {
     case 'mark':
       return { strong: `${state.number}. ${state.name}.`, text: 'Drag it.' };
     case 'mark-none':
-      return { text: `Pick a sign, then ${tap} where it was.` };
+      return state.name
+        ? { strong: `${state.name}.`, text: `${Tap} where it was.` }
+        : { text: `Pick a sign, then ${tap} where it was.` };
     case 'mark-placed':
       return state.typing
         ? state.name === 'Note'

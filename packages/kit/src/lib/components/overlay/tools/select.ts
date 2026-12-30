@@ -549,6 +549,7 @@ function hint(state: OverlayState): HintState {
         metres: metresOf(state, [pieceOf(part, chosen.from, chosen.to)]),
         kind: kindAt(part, chosen.from),
         off: state.cave && !part.legs?.length && isFree(state, part),
+        station: chosen.at === 0 || chosen.at === 1,
       };
   }
   return { at: 'select-none' };
