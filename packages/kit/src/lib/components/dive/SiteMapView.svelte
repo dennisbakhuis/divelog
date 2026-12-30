@@ -298,7 +298,8 @@
     const beyond = (p: MapPoint) =>
       p.x < drawn.minX || p.x > drawn.maxX || p.y < drawn.minY || p.y > drawn.maxY;
     for (const piece of pieces) for (const p of piece.points) if (beyond(p)) take(p);
-    for (const pin of pins) if (pin.kind || beyond(pin)) take(pin, 30, 50);
+    // The drop of a note needs less than a flag, and its words fit beside it.
+    for (const pin of pins) take(pin, 30, pin.kind || beyond(pin) ? 50 : 28);
     return grown;
   }
   const fitted = $derived.by(() => {
@@ -407,10 +408,13 @@
     const half = (size: number) => Math.max(least, size) / 2 + least * 0.3;
     const w = half(found.maxX - found.minX);
     const h = half(found.maxY - found.minY);
+    // Metres per pixel on a phone, near enough, as in `withDive`: a mark is more than its point.
+    const px = (2 * Math.max(w, 1.1 * h)) / 300;
+    const above = (pin: DiveMapPin) => pin.y - (pin.kind ? 50 : 28) * px;
     return {
-      minX: cx - w,
-      minY: cy - h,
-      maxX: cx + w,
+      minX: Math.min(cx - w, ...pins.map((pin) => pin.x - 14 * px)),
+      minY: Math.min(cy - h, ...pins.map(above)),
+      maxX: Math.max(cx + w, ...pins.map((pin) => pin.x + 14 * px)),
       maxY: cy + h,
       dive: single || pins.length ? found : null,
     };

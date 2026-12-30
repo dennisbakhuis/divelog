@@ -350,6 +350,36 @@ describe('What a dive has beyond its map', () => {
     expect(swum.maxX).toBeGreaterThan(plain.maxX + 50);
   });
 
+  it('has the whole drop of a note at the edge of the map in view, with room for words beside it', () => {
+    const plain = frameOf();
+    const noted = frameOf({ pins: [{ id: 'p', x: 45, y: plain.minY + 1, note: 'the platform' }] });
+    const px = (plain.maxX - plain.minX) / 360;
+    expect(noted.minY).toBeLessThan(plain.minY + 1 - 27 * px);
+  });
+
+  it.each([null, 'seen'])('has a mark (%s) over the route whole in the opening view', (kind) => {
+    const lake = draw({ a: [0, 0], b: [400, 0], c: [400, 400], d: [0, 400] }, ['a-b', 'c-d']);
+    const points = [
+      { x: 180, y: 360 },
+      { x: 200, y: 100 },
+      { x: 220, y: 360 },
+    ];
+    const pin = { id: 'p', x: 200, y: 60, kind, note: 'the platform' };
+    const { target } = render(SiteMapView, {
+      map: lake,
+      title: 'Map',
+      pieces: [{ points, phase: 'in', kind: null }],
+      pins: [pin],
+    });
+    const box = target.querySelector('svg[aria-label="Map"]')!.getAttribute('viewBox')!;
+    const [, top, width] = box.split(' ').map(Number);
+    const view = target.querySelector('g.view')!.getAttribute('transform')!;
+    const [scale, , , , , f] = view.match(/-?[\d.]+(?:e-?\d+)?/g)!.map(Number);
+    expect(scale).toBeGreaterThan(1.1);
+    const fromTop = (scale * pin.y + f - top) / (width / 360);
+    expect(fromTop).toBeGreaterThan(kind ? 46 : 28);
+  });
+
   it('is in the same frame on a phone that is turned, so the zoom stays', () => {
     const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get');
     const pins = [{ id: 'p', x: 45, y: -30, kind: 'seen', note: '' }];
