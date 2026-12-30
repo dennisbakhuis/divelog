@@ -298,6 +298,10 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
+  /* The row scrolls, so the kinds keep their room beside the buttons. */
+  .overlay-strip > :global(.segments) {
+    flex: 1 0 168px;
+  }
   .words {
     display: flex;
     flex: 1 0 150px;

@@ -65,12 +65,12 @@ export function hintFor(state: HintState, touch: boolean): Hint {
       const deep = state.deepest === null ? '' : `, deepest ${formatDepth(state.deepest)}`;
       return state.turned
         ? { text: `${metresOf(state.metres)} in${deep}, and back. ${Tap} on if you swam on.` }
-        : { text: `${metresOf(state.metres)} in${deep}. ${Tap} on, or say where you turned.` };
+        : { text: `${metresOf(state.metres)} in${deep}. ${Tap} on. Swam back? Press Turned here.` };
     }
     case 'route-on':
       return state.cave
         ? {
-            text: `${metresOf(state.metres)}. ${Tap} on${state.turned ? '' : ', or say where you turned'}.`,
+            text: `${metresOf(state.metres)}. ${Tap} on.${state.turned ? '' : ' Swam back? Press Turned here.'}`,
           }
         : {
             text: `${metresOf(state.metres)}. ${Tap} on${state.round ? `. ${Tap} the start to close the round` : ''}.`,

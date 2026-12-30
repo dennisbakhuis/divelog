@@ -42,7 +42,7 @@ describe('Route on a cave map', () => {
     expect(words()).toBe('Tap how far you went. The way there is drawn for you.');
     route.act(tapNode(CAVE, 'c'), desk);
     expect(path()).toEqual(['a', 'b', 'c']);
-    expect(words()).toBe('200 m in, deepest 10 m. Tap on, or say where you turned.');
+    expect(words()).toBe('200 m in, deepest 10 m. Tap on. Swam back? Press Turned here.');
     turnedHere(desk);
     expect(desk.overlay.turned).toEqual({ part: desk.parts[0].id, point: 2 });
     expect(words()).toBe('200 m in, deepest 10 m, and back. Tap on if you swam on.');
