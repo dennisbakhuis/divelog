@@ -24,7 +24,13 @@ export type TextBox = {
 
 type Dot = MapPoint & { id: string; object: boolean; size: number | null; turn: number | null };
 type Leg = { of: 'edge' | 'line' | 'area'; id: string; to: string; a: MapPoint; b: MapPoint };
-type Shape = { id: string; closed: boolean; points: MapPoint[] };
+type Shape = {
+  id: string;
+  closed: boolean;
+  points: MapPoint[];
+  /** A shore or a contour: the ground itself, not a thing that lies on it. */
+  ground?: boolean;
+};
 type Region = Shape & { box: Box };
 
 /** A map sorted into cells, so a pointer only looks at what is near. */
@@ -119,7 +125,8 @@ export function indexMap(map: SiteMap, areas = map.areas): MapIndex {
   };
   const copy = (points: MapPoint[]) => points.map(({ x, y }) => ({ x, y }));
   for (const line of map.lines) {
-    const shape = { id: line.id, closed: line.closed, points: copy(line.points) };
+    const ground = line.kind === 'shoreline' || line.kind === 'depth';
+    const shape = { id: line.id, closed: line.closed, points: copy(line.points), ground };
     lines.set(line.id, shape);
     addLegs('line', shape);
   }
@@ -507,7 +514,8 @@ export type HoldOptions = HitOptions & {
  * The thing a drag from here moves, or null when it pans or draws.
  *
  * A finger moves what is selected, from up to 28 pixels beside it; a mouse moves stations,
- * objects, marks, points and names at once, and lines, areas and routes once they are selected.
+ * objects, marks, points, names, ropes, pipes and walls at once. Shores, contours, areas and routes
+ * are the ground a drag pans over, so they come along once they are selected.
  */
 export function heldAt(scene: Scene, x: number, y: number, options: HoldOptions): Hit | null {
   const { pointer, selection = [], drawing = false, visible } = options;
@@ -546,7 +554,10 @@ export function heldAt(scene: Scene, x: number, y: number, options: HoldOptions)
   if (mine && !(mine.inside && !first.inside) && mine.d <= first.d + TIE) return mine.hit;
   const { hit } = first;
   const atOnce =
-    hit.on === 'node' || hit.on === 'pin' || (hit.on === 'text' && hit.part !== 'length');
+    hit.on === 'node' ||
+    hit.on === 'pin' ||
+    (hit.on === 'text' && hit.part !== 'length') ||
+    (hit.on === 'line' && scene.index.lines.get(hit.id)?.ground === false);
   return atOnce ? hit : pulledLeg(hit, extras);
 }
 

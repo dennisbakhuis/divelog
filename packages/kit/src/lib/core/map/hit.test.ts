@@ -33,7 +33,10 @@ const map: SiteMap = normalizeSiteMap({
     { id: 'bus', x: 0, y: 200, type: 'object', object_kind: 'bus' },
   ],
   edges: [{ from: 'a', to: 'b' }],
-  lines: [{ id: 'wall', kind: 'wall', points: [point(0, 300), point(100, 300)] }],
+  lines: [
+    { id: 'wall', kind: 'wall', points: [point(0, 300), point(100, 300)] },
+    { id: 'shore', kind: 'shoreline', points: [point(0, 360), point(100, 360)] },
+  ],
   areas: [
     { id: 'lake', kind: 'outline', points: square(-500, -500, 2000) },
     { id: 'band', kind: 'depth', points: square(400, 400, 200) },
@@ -219,13 +222,16 @@ describe('what a drag takes', () => {
     expect(acts.at(-1)).toMatchObject({ type: 'drag', phase: 'end', x: 20, y: -50 });
   });
 
-  it('takes stations, objects, marks and names at once with a mouse, lines when selected', () => {
+  it('takes stations, objects, marks, names and a wall at once with a mouse, a shore when selected', () => {
     expect(held(0, 0, mouse)).toEqual(node('a'));
     expect(held(0, 200, mouse)).toEqual(node('bus'));
     expect(held(200, 200, mouse)?.on).toBe('pin');
     expect(held(40, -40, mouse)?.on).toBe('text');
     expect(held(45, 0, mouse)).toBeNull();
-    expect(held(50, 300, mouse)).toBeNull();
+    expect(held(20, 300, mouse)).toEqual(wall);
+    expect(held(20, 360, mouse), 'the ground pans').toBeNull();
+    const shore: Hit = { on: 'line', id: 'shore' };
+    expect(held(20, 360, { ...mouse, selection: [shore] })).toEqual(shore);
     expect(held(20, 300, { ...mouse, selection: [wall] })).toEqual(wall);
   });
 
