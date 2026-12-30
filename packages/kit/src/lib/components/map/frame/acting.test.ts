@@ -138,6 +138,27 @@ describe('a map with onact', () => {
     expect(view()).not.toBe(before);
   });
 
+  it('zooms with two fingers on the trackpad in Safari, and keeps them from the page', () => {
+    const { svg } = show();
+    const view = () => svg.querySelector('.view')!.getAttribute('transform');
+    const before = view();
+    const send = (type: string, scale: number) => {
+      const event = Object.assign(new Event(type, { cancelable: true }), {
+        scale,
+        rotation: 0,
+        clientX: 50,
+        clientY: 50,
+      });
+      svg.dispatchEvent(event);
+      flushSync();
+      return event.defaultPrevented;
+    };
+    expect(send('gesturestart', 1)).toBe(true);
+    expect(send('gesturechange', 2)).toBe(true);
+    expect(send('gestureend', 2)).toBe(true);
+    expect(view()).not.toBe(before);
+  });
+
   it('says what is selected, in the words of the editor when it has them', () => {
     show({ selection: [{ on: 'node', id: 'a' }] });
     expect(document.querySelector('[aria-live]')?.textContent).toBe(
