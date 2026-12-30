@@ -281,7 +281,7 @@
       </div>
     {/if}
     {#if loaded?.anew}
-      <a class="dl-btn dl-btn-solid" href="{urls.admin.diveMap(number)}?place=new">
+      <a class="dl-btn dl-btn-solid long" href="{urls.admin.diveMap(number)}?place=new">
         Place it on the new map
       </a>
     {:else}
@@ -389,6 +389,10 @@
   }
   .drawings:not(.wide) ~ .buttons > :global(.dl-btn) {
     flex: 1 1 0;
+  }
+  /* Its words need the whole width of a phone. */
+  .drawings:not(.wide) ~ .buttons > .long {
+    flex-basis: 100%;
   }
   .buttons > :global(.dl-btn) {
     height: 48px;
