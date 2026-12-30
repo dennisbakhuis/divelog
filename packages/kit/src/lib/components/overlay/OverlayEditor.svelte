@@ -597,6 +597,8 @@
     }
     const { ahead } = desk;
     const held = madeWay();
+    // The work itself was undone on its own map: nothing is left to go back to.
+    if (!held && !desk.dirty) aside = null;
     const drawn =
       saves && desk.dirty && !held
         ? { draw: null, moved: [], at: keep() ? draftOf : null, work: work() }
@@ -627,9 +629,12 @@
     const all = count(from.overlay);
     if (!all) return;
     const placed = placeOnMap(from.map, from.overlay, target);
-    desk.commit(placed.overlay);
     const there = count(placed.overlay);
-    if (there) desk.use('select');
+    // Nothing of it here: what is stored on this map stays, rather than an empty drawing over it.
+    if (there) {
+      desk.commit(placed.overlay);
+      desk.use('select');
+    }
     frameMap(target);
     if (there < all)
       tell(

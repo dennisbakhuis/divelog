@@ -888,6 +888,46 @@ describe('OverlayEditor, nothing lost', () => {
     expect(draft().overlay.pins[0].note).toBe('mine');
   });
 
+  it('leaves the stored drawing of a map on which the work has no place', () => {
+    const bare = { nodes: [], areas: [], lines: [], edges: [], origin: null };
+    const far = { ...lake, id: 'far', title: 'Far', ...bare };
+    const stored = note('saved');
+    localStorage.setItem(
+      'dl-overlay-draft:7',
+      JSON.stringify({
+        overlay: { ...note('mine'), map_id: 'far' },
+        base: JSON.stringify(stored),
+        savedAt: 1,
+      }),
+    );
+    const ed = editor([{ ...lake, origin: null }, far], { ...saves, value: stored });
+    expect(ed.dialog().querySelector('.map-name')!.textContent).toBe('Far');
+    ed.press('Other map');
+    expect(text(ed)).toContain('What you drew is not on this map');
+    expect(ed.button('Save').disabled, 'nothing here to save').toBe(true);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(draft().overlay.pins[0].note).toBe('mine');
+    ed.press('Close');
+    expect(ed.onclose).toHaveBeenLastCalledWith(true);
+    expect(draft().overlay.pins[0].note).toBe('mine');
+  });
+
+  it('does not bring back work that was undone on its own map', () => {
+    const bare = { nodes: [], areas: [], lines: [], edges: [], origin: null };
+    const far = { ...lake, id: 'far', title: 'Far', ...bare };
+    const ed = editor([lake, far], saves);
+    ed.press('Lake');
+    ed.at(0, 0);
+    ed.at(40, 0);
+    ed.press('Other map');
+    expect(text(ed)).toContain('What you drew is not on this map');
+    while (!ed.button('Undo').disabled) ed.press('Undo');
+    ed.press('Other map');
+    ed.press('Close');
+    expect(ed.onclose).toHaveBeenLastCalledWith(false);
+    expect(draft()).toBeNull();
+  });
+
   it('keeps a drawing that has no place on the map that was chosen after it', () => {
     const empty = { ...lake, id: 'far', title: 'Far', nodes: [], areas: [], lines: [], edges: [] };
     localStorage.setItem(
