@@ -386,10 +386,11 @@
   :global(.map-frame:not(.wide)) .cave:not(.drawing) {
     --dl-field-width: 56px;
     & :global(.dl-field) {
-      padding-inline: 6px 4px;
+      /* The frame sets its own by id. */
+      padding-inline: 6px 4px !important;
     }
     & :global(.dl-field:focus-within) {
-      padding-inline: 5px 3px;
+      padding-inline: 5px 3px !important;
     }
     & :global(.unit) {
       font-size: 0;
