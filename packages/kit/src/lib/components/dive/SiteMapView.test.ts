@@ -577,6 +577,30 @@ describe('SiteMapView labels and opening view', () => {
     high.mockRestore();
   });
 
+  it('makes the dots of a long cave smaller, so the line stays in sight', () => {
+    const cave = (step: number): SiteMap => ({
+      ...lake,
+      nodes: Array.from({ length: 80 }, (_, i) => node(`s${i}`, i * step)),
+      edges: Array.from({ length: 79 }, (_, i) => ({
+        from: `s${i}`,
+        to: `s${i + 1}`,
+        distance: null,
+        azimuth: null,
+        note: '',
+        style: 'line',
+      })) as SiteMap['edges'],
+      lines: [],
+      areas: [],
+    });
+    const { target, destroy } = render(SiteMapView, { map: cave(5) });
+    const pixel =
+      Number(target.querySelector('svg.sitemap')!.getAttribute('viewBox')!.split(' ')[2]) / 800;
+    const dot = Number(target.querySelector('.node .upright circle')!.getAttribute('r')) / pixel;
+    destroy();
+    expect(dot * 2).toBeLessThan(5 / pixel);
+    expect(dot).toBeLessThan(3);
+  });
+
   it('fills the whole frame with its grid, also around a flat drawing', () => {
     const flat: SiteMap = {
       ...lake,

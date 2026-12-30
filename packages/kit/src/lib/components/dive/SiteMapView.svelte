@@ -619,11 +619,14 @@
     return legs.length ? legs[Math.floor(legs.length / 2)] : Infinity;
   });
   /** Stations closer together than their own dots would hide the line, so those get smaller. */
-  const dotScale = $derived(!steady ? 1 : Math.min(1, Math.max(0.35, typicalLeg / k / 12)));
+  const dotScale = $derived(Math.min(1, Math.max(0.35, typicalLeg / k / 12)));
+  const SMALLER = new Set(['t', 'end', 'jump', 'restriction']);
   function glyph(node: MapNode): number {
     // An object with a size is drawn as large as it is, and never smaller than its sign.
     if (node.size && isObject(node)) return Math.max(k, node.size / SIGN_WIDTH);
-    return node.type === 'station' && selection?.node !== node.id ? k * dotScale : k;
+    if (selection?.node === node.id) return k;
+    if (node.type === 'station') return k * dotScale;
+    return SMALLER.has(node.type) ? k * Math.max(0.6, dotScale) : k;
   }
 
   /** What zooming and turning keep in place: the selected station when in sight, else the middle. */
