@@ -392,8 +392,7 @@
       padding-inline: 5px 3px;
     }
     & :global(.unit) {
-      position: absolute;
-      clip-path: inset(50%);
+      font-size: 0;
     }
     & .more > :global(.choose) {
       --dl-field-width: 108px;
