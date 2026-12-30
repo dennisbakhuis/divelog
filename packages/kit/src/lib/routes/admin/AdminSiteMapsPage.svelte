@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
   import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import {
@@ -162,11 +162,40 @@
   type Work = Omit<MapDraft, 'savedAt'>;
 
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the copy was written that this page wrote or put back, and what is in it. */
+  let ours: { at: number; text: string } | null = null;
+
+  /** One side of "Back to the saved one": what belongs to the drawing besides the drawing. */
+  type Side = { drawing: string; revision: number; note: string };
   /**
-   * Recovered work that made way for the saved map. The browser keeps it until something else is
-   * drawn or saved, or the cross settles it.
+   * Recovered work that made way for the saved map. Undo and Redo go from one side to the other;
+   * what is drawn after that belongs to the side it was drawn on.
    */
-  let aside: Work | null = null;
+  let way: {
+    work: Work;
+    mine: Side;
+    saved: Side;
+    at: 'mine' | 'saved';
+    /** The browser keeps `work` until something else is saved, or the cross settles it. */
+    held: boolean;
+  } | null = null;
+
+  /** What tells the sides apart: the ids a save adds to every step do not. */
+  function sideOf(map: SiteMap, unfinished: UnfinishedShape | null): string {
+    const plain = { ...normalizeSiteMap(map), retired_nodes: undefined, renamed_nodes: undefined };
+    return JSON.stringify([plain, unfinished]);
+  }
+
+  /** After each change: whether Undo or Redo went over to the other side. */
+  function crossOver() {
+    if (!way || !draft || way.mine.drawing === way.saved.drawing) return;
+    const other = way.at === 'mine' ? 'saved' : 'mine';
+    if (sideOf(draft, shape) !== way[other].drawing) return;
+    way[way.at] = { ...way[way.at], revision: startedFrom, note };
+    way.at = other;
+    startedFrom = way[other].revision;
+    note = way[other].note;
+  }
 
   function work(): Work | null {
     if (!draft || openId === null) return null;
@@ -175,8 +204,30 @@
 
   function keep() {
     clearTimeout(keepTimer);
-    const kept = aside && !changed ? aside : unsaved ? work() : null;
-    if (kept) unkept = !writeMapDraft(siteId, kept);
+    const kept = way?.held && !changed ? way.work : unsaved ? work() : null;
+    if (!kept) return;
+    const text = JSON.stringify(kept);
+    const there = readMapDraft(siteId);
+    if (there && there.savedAt !== ours?.at) {
+      // Another tab keeps its work there: that is not written over, so this must be saved.
+      if (!unkept)
+        said = {
+          id: 'other-tab',
+          kind: 'alert',
+          text: 'Another tab has unsaved work here, so this drawing is not kept in the browser. Save it before you leave.',
+        };
+      unkept = true;
+      return;
+    }
+    if (there && ours?.text === text) {
+      unkept = false;
+      return;
+    }
+    const at = writeMapDraft(siteId, kept);
+    unkept = at === null;
+    if (at === null) return;
+    ours = { at, text };
+    if (said?.id === 'other-tab') said = null;
   }
 
   function keepSoon() {
@@ -187,19 +238,23 @@
   function forget() {
     clearTimeout(keepTimer);
     unkept = false;
-    aside = null;
-    clearMapDraft(siteId);
+    if (way) way.held = false;
+    if (ours) clearMapDraft(siteId, ours.at);
+    ours = null;
   }
 
   /** After a change: keep what is not saved, or let the copy go when nothing is left of it. */
   function settle() {
-    if (unsaved || aside) keepSoon();
+    crossOver();
+    if (unsaved || way?.held) keepSoon();
     else forget();
   }
 
   onMount(() => {
     const kept = readMapDraft(siteId);
     const stored = kept?.id ? drawn.find((m) => m.id === kept.id) : undefined;
+    // Also a copy for a map that is gone: nobody can go on with that, so it may be replaced.
+    if (kept) ours = { at: kept.savedAt, text: '' };
     if (kept && (!kept.id || stored)) {
       show(kept.id, kept.map, true, false);
       shape = kept.shape;
@@ -208,6 +263,8 @@
       startedFrom = kept.revision;
       sentMap = kept.sent ?? null;
       restored = { at: kept.savedAt, newer: !!stored && stored.revision > kept.revision };
+      // Written again only when it is changed: until then it is the same copy in every tab.
+      ours = { at: kept.savedAt, text: JSON.stringify(work()) };
     }
     const hide = () => document.visibilityState === 'hidden' && keep();
     document.addEventListener('visibilitychange', hide);
@@ -257,6 +314,7 @@
 
   function show(id: string | null, map: SiteMap | null, fresh: boolean, draw = true) {
     if (id === null || draw) forget();
+    way = null;
     said = null;
     restoredFrom = null;
     openId = id;
@@ -318,13 +376,33 @@
 
   async function close() {
     if (unsaved && !(await mayDiscard())) return;
+    const id = openId;
     show(null, null, false);
+    void focusRow(id);
+  }
+
+  let section = $state<HTMLElement>();
+
+  /**
+   * The button that opened a dialog may be another one by now, or gone: then the first button of
+   * the map gets the focus, or that of the page when the map has no row any more.
+   */
+  async function focusRow(id: string | null) {
+    await tick();
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest('dialog')) return;
+    const rows = [...(section?.querySelectorAll<HTMLElement>('.map-row') ?? [])];
+    const button =
+      rows.find((row) => row.dataset.map === id)?.querySelector<HTMLElement>('[data-open]') ??
+      section?.querySelector<HTMLElement>('.head button:not(:disabled)');
+    button?.focus({ preventScroll: true });
   }
 
   /** The editor closed on work that is not saved: say so, and where it is. */
   function closed() {
+    void focusRow(openId);
     // Going back to the saved map and then closing on it is a choice made twice.
-    if (aside && !changed) {
+    if (way?.held && !changed) {
       forget();
       said = null;
       return;
@@ -509,7 +587,14 @@
         restoredFrom = null;
         if (note === sentNote) note = '';
         restored = null;
-        aside = null;
+        if (way) {
+          // Work that began on an older map than the saved one must still ask after Undo.
+          const { mine, saved } = way;
+          if (way.at === 'mine' || mine.revision === saved.revision)
+            mine.revision = stored.revision;
+          saved.revision = stored.revision;
+          way.held = false;
+        }
         base = JSON.stringify(settled);
         // Drawing went on while the save was running: that part is still to be saved.
         dirty = JSON.stringify(draft) !== base;
@@ -592,10 +677,20 @@
 
   /** The saved map in place of the recovered drawing, as one change that Undo takes back. */
   function backToSaved() {
+    const mine = work();
     const saved = isNew && draft ? emptySiteMap(draft.kind, origin) : shownMap;
-    if (!saved) return;
-    // `startedFrom` stays: after Undo a save must still see what was stored elsewhere since.
-    aside = work();
+    // The answer to a save is about the drawing that was sent.
+    if (!mine || !saved || saving) return;
+    const revision = isNew ? 0 : (shownMap?.revision ?? 0);
+    way = {
+      work: mine,
+      mine: { drawing: sideOf(mine.map, shape), revision: startedFrom, note },
+      saved: { drawing: sideOf(saved, null), revision, note: '' },
+      at: 'saved',
+      held: true,
+    };
+    startedFrom = revision;
+    note = '';
     restored = null;
     base = JSON.stringify(normalizeSiteMap(saved));
     editor?.replace(saved);
@@ -697,7 +792,7 @@
 
 <svelte:window onbeforeunload={beforeUnload} />
 
-<section class="editor-page">
+<section class="editor-page" bind:this={section}>
   {#if restored && draft && openId !== null}
     <div class="restored" role="status">
       <p>{restoredWords}</p>
@@ -763,7 +858,7 @@
       {#each drawn as m, i (m.id)}
         {const title = $derived(m.title || defaultTitle(m.kind))}
         {const looks = $derived(site.maps.find((r) => r.ref === `drawn:${m.id}`)?.needs_look ?? 0)}
-        <li class={['map-row', { open: openId === m.id }]}>
+        <li class={['map-row', { open: openId === m.id }]} data-map={m.id}>
           <span class="badge">{defaultTitle(m.kind)}</span>
           <span class="map-title">{title}</span>
           <span class="muted dl-num">
@@ -826,6 +921,7 @@
               <button
                 type="button"
                 class="dl-btn dl-btn-ghost dl-btn-sm"
+                data-open
                 aria-label="{openId === m.id ? 'Close' : 'Edit'} {title}"
                 disabled={copying}
                 onclick={() => (openId === m.id ? close() : edit(m))}
@@ -848,7 +944,7 @@
         </li>
       {/each}
       {#if isNew && draft}
-        <li class="map-row open">
+        <li class="map-row open" data-map={NEW}>
           <span class="badge">{defaultTitle(draft.kind)}</span>
           <span class="map-title">{draft.title || defaultTitle(draft.kind)}</span>
           <span class="unsaved">new · not saved yet</span>
@@ -902,7 +998,7 @@
           {saving}
           notice={said
             ? said
-            : restoredWords
+            : restoredWords && !saving
               ? {
                   text: restoredWords,
                   kind: 'status',
@@ -923,7 +1019,7 @@
           onsave={() => void save()}
           onAddPicture={addPicture}
           onChange={(m) => {
-            if (said && said.id !== 'conflict') said = null;
+            if (said?.id !== 'conflict' && said?.id !== 'other-tab') said = null;
             draft = m;
             dirty = JSON.stringify(m) !== base;
             blank = isNew && !dirty;
@@ -974,6 +1070,7 @@
   <button
     type="button"
     class="dl-btn dl-btn-ghost dl-btn-sm"
+    data-open
     aria-label="Go on drawing {title}"
     onclick={() => (expanded = true)}
   >

@@ -756,6 +756,104 @@ describe('OverlayEditor, nothing lost', () => {
       expect(draft()).toBeNull();
     });
 
+    const pond: SiteMapOut = { ...lake, id: 'pond', title: 'Pond' };
+
+    it.each([
+      ['on which the drawing has a place', pond],
+      ['on which it has none', { ...pond, nodes: [], areas: [], lines: [], edges: [] }],
+    ])('stays in reach after choosing another map %s', (_, other) => {
+      const stored = note('saved');
+      localStorage.setItem(
+        'dl-overlay-draft:7',
+        JSON.stringify({ overlay: note('mine'), base: JSON.stringify(stored), savedAt: 1 }),
+      );
+      const ed = editor([lake, other], { ...saves, value: stored });
+      ed.press('Back to the saved one');
+      ed.press('Other map');
+      expect(ed.dialog().querySelector('.map-name')!.textContent).toBe('Pond');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(words()).toEqual(['mine']);
+      ed.press('Undo');
+      expect(ed.dialog().querySelector('.map-name')!.textContent).toBe('Lake');
+      expect(ed.button('Save').disabled).toBe(true);
+      ed.press('Undo');
+      expect(ed.button('Save').disabled).toBe(false);
+      ed.press('Redo');
+      ed.press('Redo');
+      ed.press('Close');
+      expect(ed.onclose).toHaveBeenLastCalledWith(true);
+      expect(words()).toEqual(['mine']);
+      ed.set(stored, true);
+      expect(text(ed)).toContain('Not saved yet, from');
+      ed.press('Back to the saved one');
+      ed.press('Other map');
+      ed.press('Undo');
+      ed.press('Close');
+      expect(ed.onclose).toHaveBeenLastCalledWith(false);
+      expect(draft()).toBeNull();
+    });
+
+    it('stays on its map while a save is running', async () => {
+      let answer!: () => void;
+      const waiting = new Promise<void>((resolve) => (answer = resolve));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          await waiting;
+          return new Response('{}', { status: 503 });
+        }),
+      );
+      localStorage.setItem(
+        'dl-overlay-draft:7',
+        JSON.stringify({ overlay: note('mine'), base: 'null', savedAt: 1 }),
+      );
+      const ed = editor([lake, pond], saves);
+      const map = () => ed.dialog().querySelector('.map-name')!.textContent;
+      ed.press('Save');
+      ed.press('Other map');
+      expect(map()).toBe('Lake');
+      answer();
+      await settle();
+      ed.press('Other map');
+      expect(map()).toBe('Pond');
+    });
+
+    it('is not offered while a save is running', async () => {
+      let answer!: () => void;
+      const waiting = new Promise<void>((resolve) => (answer = resolve));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          await waiting;
+          return new Response('{}', { status: 503 });
+        }),
+      );
+      const ed = recovered();
+      const back = ed.button('Back to the saved one');
+      ed.press('Save');
+      expect(ed.button('Back to the saved one')).toBeUndefined();
+      back.click();
+      flushSync();
+      expect(text(ed)).not.toContain('This is the saved drawing');
+      answer();
+      await settle();
+      ed.press('Hide the message');
+      expect(words()).toEqual(['mine']);
+      expect(ed.button('Save').disabled).toBe(false);
+    });
+
+    it('is still in the browser after "Take the other", until the editor closes', async () => {
+      server(note('theirs'));
+      const ed = recovered();
+      ed.press('Save');
+      await settle();
+      ed.press('Take the other');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(words()).toEqual(['mine']);
+      ed.press('Close');
+      expect(draft()).toBeNull();
+    });
+
     it('speaks of an empty one when nothing was saved', () => {
       const ed = recovered(null);
       ed.press('Back to an empty one');
@@ -763,6 +861,20 @@ describe('OverlayEditor, nothing lost', () => {
       ed.press('Undo');
       expect(ed.button('Save').disabled).toBe(false);
     });
+  });
+
+  it('keeps a drawing that has no place on the map that was chosen after it', () => {
+    const empty = { ...lake, id: 'far', title: 'Far', nodes: [], areas: [], lines: [], edges: [] };
+    localStorage.setItem(
+      'dl-overlay-draft:7',
+      JSON.stringify({ overlay: note('mine'), base: 'null', savedAt: 1 }),
+    );
+    const ed = editor([lake, { ...empty, origin: null }], saves);
+    ed.press('Other map');
+    expect(text(ed)).toContain('What you drew is not on this map');
+    ed.press('Close');
+    expect(ed.onclose).toHaveBeenLastCalledWith(true);
+    expect(draft().overlay.pins[0].note).toBe('mine');
   });
 
   it('asks before it closes on a drawing that the browser cannot keep', async () => {

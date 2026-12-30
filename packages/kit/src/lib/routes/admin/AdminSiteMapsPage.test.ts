@@ -511,6 +511,122 @@ describe('AdminSiteMapsPage unsaved work', () => {
     expect(keptTitle()).toBe('Mine');
   });
 
+  it('does not go back while a save is running', async () => {
+    let answer!: () => void;
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const { target, button, destroy } = await recovered();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await waiting;
+        return new Response(JSON.stringify({ detail: 'Broken' }), { status: 500 });
+      }),
+    );
+    const back = button('Back to the saved one')!;
+    button('Save map')!.click();
+    flushSync();
+    expect(button('Back to the saved one')).toBeUndefined();
+    back.click();
+    flushSync();
+    expect(title(target)).toBe('Mine');
+    answer();
+    await settle();
+    await settle();
+    expect(title(target)).toBe('Mine');
+    destroy();
+  });
+
+  it('leaves the newer copy of another tab alone', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = await recovered();
+    button('Back to the saved one')!.click();
+    await settle();
+    const newer = JSON.stringify({
+      ...JSON.parse(kept.get(KEY)!),
+      map: { ...stored, title: 'Other tab' },
+      savedAt: 99,
+    });
+    kept.set(KEY, newer);
+    hide();
+    expect(kept.get(KEY), 'hidden on the saved map').toBe(newer);
+    retitle(target, 'Drawn here');
+    hide();
+    expect(kept.get(KEY), 'hidden with other work').toBe(newer);
+    flushSync();
+    expect(target.textContent).toContain('Another tab has unsaved work here');
+    retitle(target, 'Drawn on');
+    expect(target.textContent).toContain('Another tab has unsaved work here');
+    closeEditor(target);
+    expect(toast.items.at(-1)?.message).toContain('cannot keep the drawing');
+    button('Discard changes to Shore')!.click();
+    await settle();
+    expect(kept.get(KEY), 'discarded').toBe(newer);
+    destroy();
+  });
+
+  it('saves a change to the newest map after going back without a question', async () => {
+    const theirs = { ...stored, title: 'Theirs', revision: 2 };
+    let now: SiteMapOut = theirs;
+    const calls = fakeFetch({
+      'GET /api/v1/admin/sites/nld-example': () => [200, fakeSite({ maps: [drawnRef(now)] })],
+      'PUT /api/v1/admin/maps/nld-example-1': (body) => {
+        now = { ...now, ...(body as { data: object }).data, revision: now.revision + 1 };
+        return [200, now];
+      },
+    });
+    const { target, button, destroy } = await recovered(theirs, { note: 'My own words' });
+    const puts = () => calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+    const noteField = () => target.querySelector<HTMLInputElement>('.save-row .note')!;
+    expect(noteField().value).toBe('My own words');
+    button('Back to the saved one')!.click();
+    await settle();
+    expect(noteField().value).toBe('');
+    retitle(target, 'Better');
+    button('Save map')!.click();
+    await settle();
+    await settle();
+    expect(puts()).toMatchObject([{ data: { title: 'Better' }, note: '' }]);
+    expect(target.textContent).not.toContain('changed on another device');
+    button('Undo')!.click();
+    button('Undo')!.click();
+    await settle();
+    expect(title(target)).toBe('Mine');
+    expect(noteField().value).toBe('My own words');
+    button('Save map')!.click();
+    await settle();
+    await settle();
+    expect(puts(), 'the work is older than what was stored').toHaveLength(1);
+    expect(target.textContent).toContain('changed on another device');
+    destroy();
+  });
+
+  it('gives the keyboard a place after the editor closes and after discarding', async () => {
+    fakeFetch({});
+    const { target, button, destroy } = mountPage(site());
+    button('Edit Shore')!.focus();
+    button('Edit Shore')!.click();
+    await settle();
+    retitle(target, 'Mine');
+    closeEditor(target);
+    await settle();
+    expect(document.activeElement).toBe(button('Go on drawing Shore'));
+    button('Discard changes to Shore')!.focus();
+    button('Discard changes to Shore')!.click();
+    await settle();
+    expect(document.activeElement).toBe(button('Edit Shore'));
+    button('Blank site map')!.click();
+    await settle();
+    retitle(target, 'New');
+    closeEditor(target);
+    await settle();
+    expect(document.activeElement).toBe(button('Go on drawing New'));
+    button('Discard')!.focus();
+    button('Discard')!.click();
+    await settle();
+    expect(target.querySelector('.head')!.contains(document.activeElement)).toBe(true);
+    destroy();
+  });
+
   it('gives a line in the making back with Undo', async () => {
     fakeFetch({});
     const points = [

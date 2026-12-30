@@ -42,12 +42,14 @@ export interface MapDraft {
 
 const key = (siteId: string) => `dl-map-draft:${siteId}`;
 
-export function writeMapDraft(siteId: string, draft: Omit<MapDraft, 'savedAt'>): boolean {
+/** When it was kept, which tells it from the copy of another tab; null when it cannot be. */
+export function writeMapDraft(siteId: string, draft: Omit<MapDraft, 'savedAt'>): number | null {
+  const savedAt = Date.now();
   try {
-    localStorage.setItem(key(siteId), JSON.stringify({ ...draft, savedAt: Date.now() }));
-    return true;
+    localStorage.setItem(key(siteId), JSON.stringify({ ...draft, savedAt }));
+    return savedAt;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -71,8 +73,10 @@ export function readMapDraft(siteId: string): MapDraft | null {
   }
 }
 
-export function clearMapDraft(siteId: string): void {
+/** Let the copy go, unless another tab wrote one since `savedAt`. */
+export function clearMapDraft(siteId: string, savedAt: number): void {
   try {
+    if (readMapDraft(siteId)?.savedAt !== savedAt) return;
     localStorage.removeItem(key(siteId));
   } catch {
     // Blocked storage held no draft either.

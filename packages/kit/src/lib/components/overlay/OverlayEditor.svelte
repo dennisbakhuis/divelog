@@ -221,10 +221,17 @@
   /** When the draft was written that this editor wrote or put back; another tab may have its own. */
   let draftOf: number | null = null;
   /**
-   * Recovered work that made way for the saved drawing (`draw`). The browser keeps it until
-   * something else is drawn or saved, or the cross settles it; `at` is when it was written last.
+   * Work that made way for the stored drawing (`draw`). The browser keeps it until something else
+   * is drawn or saved, or the cross settles it; `at` is when it was written last. `moved` is the
+   * stored drawing as it was put on another map, where nothing was drawn yet. Without `draw`
+   * nobody chose the stored drawing: only another map, on which the work has no place.
    */
-  let aside: { draw: Draw; work: Omit<OverlayDraft, 'savedAt'>; at: number | null } | null = null;
+  let aside: {
+    draw: Draw | null;
+    moved: Draw | null;
+    work: Omit<OverlayDraft, 'savedAt'>;
+    at: number | null;
+  } | null = null;
   let conflict = $state.raw<{ theirs: DiveMapAnnotation | null } | null>(null);
   let notice = $state.raw<{ id: number; text: string } | null>(null);
   let notices = 0;
@@ -358,8 +365,22 @@
     };
   }
 
-  /** The recovered work, while the saved drawing stands in its place. */
-  const madeWay = () => (aside && (!desk.dirty || desk.draw === aside.draw) ? aside : null);
+  /** The work that made way, while nothing else was drawn. */
+  const madeWay = () =>
+    aside && (!desk.dirty || desk.draw === aside.draw || desk.draw === aside.moved) ? aside : null;
+
+  /** Whether the stored drawing that the work made way for is on the screen. */
+  const onStored = () =>
+    !!aside &&
+    (desk.draw === aside.draw || (!desk.dirty && desk.map?.id === aside.draw?.overlay.map_id));
+
+  /** Put another drawing or map on the screen as one step, with the steps before it. */
+  function swap(map: SiteMapOut, stored: DiveMapAnnotation | null) {
+    const { past } = desk.steps;
+    desk.takeOver(map, stored, wasFor(stored));
+    desk.steps = { ...desk.steps, past: [...past, ...desk.steps.past] };
+    frameMap(map);
+  }
 
   /** Keep unsaved work in this browser; false when it cannot be. */
   function keep(): boolean {
@@ -369,7 +390,12 @@
       dropDraft();
       return true;
     }
-    if (held && held.at !== null && held.at === draftOf) return true;
+    if (held) {
+      const there = readOverlayDraft(number)?.savedAt;
+      const others = there !== undefined && there !== draftOf;
+      if (others || (held.at !== null && held.at === draftOf)) return true;
+    }
+    if (!held && aside && !aside.draw) aside = null;
     const kept = writeOverlayDraft(number, held ? held.work : work());
     if (kept === null) failure = UNKEPT;
     else {
@@ -409,6 +435,8 @@
 
   /** The saved drawing in place of the recovered one, as one step that Undo takes back. */
   function backToSaved() {
+    // The answer to a save is about the drawing that was sent.
+    if (saving) return;
     const map = value ? mapFor(value) : desk.map;
     if (!map) {
       failure = 'The map of the saved drawing is not there any more.';
@@ -417,10 +445,9 @@
     const at = keep() ? draftOf : null;
     const mine = work();
     restored = null;
-    desk.takeOver(map, value, wasFor(value));
+    swap(map, value);
     desk.ahead = !sameStored(value, base);
-    aside = { draw: desk.draw!, work: mine, at };
-    frameMap(map);
+    aside = { draw: desk.draw!, moved: null, work: mine, at };
     lookAt = '';
     look();
     if (anew || lookAt) return;
@@ -435,7 +462,7 @@
 
   async function close() {
     // Going back to the saved drawing and then closing on it is a choice made twice.
-    if (madeWay()) {
+    if (onStored()) {
       aside = null;
       dropDraft();
       onclose(false);
@@ -451,12 +478,12 @@
         cancelLabel: 'Stay',
         danger: true,
       }));
-    if (mayLose) onclose(safe && saves && desk.dirty);
+    if (mayLose) onclose(safe && saves && (desk.dirty || !!madeWay()));
   }
 
   export async function save(force = false) {
     if (!saves) return close();
-    if (number === null || !desk.draw) return;
+    if (number === null || !desk.draw || saving) return;
     saving = true;
     failure = '';
     signedOut = offline = false;
@@ -491,6 +518,7 @@
   }
 
   function takeTheirs() {
+    if (saving) return;
     const theirs = conflict!.theirs;
     const map = theirs ? mapFor(theirs) : desk.map;
     conflict = null;
@@ -498,16 +526,19 @@
       failure = 'The map of the other drawing is not there any more.';
       return;
     }
-    restored = anew = aside = null;
+    const at = keep() ? draftOf : null;
+    const mine = work();
+    restored = anew = null;
     lookAt = '';
     base = theirs;
-    desk.takeOver(map, theirs, wasFor(theirs));
-    frameMap(map);
+    swap(map, theirs);
+    aside = { draw: desk.draw!, moved: null, work: mine, at };
     tell('This is the other drawing. Undo brings yours back.');
   }
 
   /** The overlay needs a look and is right as it shows. */
   function looksRight() {
+    if (saving) return;
     anew = null;
     lookAt = '';
     desk.accept();
@@ -522,7 +553,15 @@
       lookAt = '';
     }
     desk[way]();
-    if (desk.map && desk.map.id !== from) frameMap(desk.map);
+    const { map, draw, steps, flags, ahead } = desk;
+    if (!map || map.id === from) return;
+    // What counts as changed is worked out for the map that is on the screen.
+    desk.load(map, desk.stored, wasFor(desk.stored), draw);
+    desk.steps = steps;
+    desk.flags = flags;
+    desk.ahead = ahead;
+    notice = null;
+    frameMap(map);
   }
 
   function download() {
@@ -537,21 +576,48 @@
   // ── other maps and dives ──
 
   function chooseMap(target: SiteMapOut) {
+    // The answer to a save is about the map that was sent; the list stays open for another tap.
+    if (saving) return;
     panelOf = null;
     dives = null;
     if (target.id === desk.map?.id) return;
-    notice = null;
+    // Undo leads back to the recovered work from here on.
+    restored = notice = null;
     const from = desk.draw ? { map: desk.shownMap!, overlay: desk.draw.overlay } : null;
     if (from) drawnOn[from.map.id] = desk.draw!;
     const before = drawnOn[target.id];
     const mine = desk.stored ?? value;
-    load(target, mine);
+    if (!from) {
+      load(target, mine);
+      return;
+    }
+    const { ahead } = desk;
+    const held = madeWay();
+    const drawn =
+      saves && desk.dirty && !held
+        ? { draw: null, moved: null, at: keep() ? draftOf : null, work: work() }
+        : null;
+    swap(target, mine);
+    const { steps } = desk;
+    fill(target, from, before);
+    // Choosing the map and what is put on it is one step.
+    desk.steps = steps;
+    desk.ahead = ahead;
+    if (held) held.moved = desk.draw;
+    else if (drawn && !desk.dirty) aside = drawn;
+  }
+
+  /** What was drawn goes along to a chosen map, or what was drawn there before comes back. */
+  function fill(
+    target: SiteMapOut,
+    from: { map: SiteMapOut; overlay: DiveMapAnnotation },
+    before: Draw | undefined,
+  ) {
     if (before) {
       desk.commit(before.overlay, null, { map: before.map, added: before.added });
       desk.use('select');
       return;
     }
-    if (!from) return;
     const count = (o: DiveMapAnnotation) =>
       (o.parts ?? []).reduce((n, p) => n + p.points.length, 0) + o.pins.length;
     const all = count(from.overlay);
@@ -790,7 +856,7 @@
     new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   const message = $derived.by((): FrameMessage | null => {
-    if (conflict)
+    if (conflict && !saving)
       return {
         id: 'conflict',
         kind: 'alert',
@@ -819,7 +885,7 @@
           ...(saves ? [{ label: 'Looks right', onclick: looksRight }] : []),
         ],
       };
-    if (restored)
+    if (restored && !saving)
       return {
         id: 'restored',
         kind: 'status',
