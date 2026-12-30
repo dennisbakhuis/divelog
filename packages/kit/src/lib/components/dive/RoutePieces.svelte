@@ -94,6 +94,7 @@
     stroke: var(--map-bg);
     stroke-width: 1px;
     stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
   }
   .arrow.out {
     fill: var(--way-out);
