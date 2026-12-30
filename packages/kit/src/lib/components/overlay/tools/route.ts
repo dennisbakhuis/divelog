@@ -117,11 +117,11 @@ function place(state: OverlayState, spot: OverlayPoint): void {
   }
   state.commit(drawTo(map, before, spot, { part: resume?.part, end: on.end, free: loose }));
   const passed = spot.node ? on.part.points.findLastIndex((p) => p.node === spot.node) : -1;
-  const back = !loose && on.end === 'end' && passed >= 0 && passed < on.part.points.length - 1;
-  const leg = Math.max(0, passed - 1);
+  // Not at the way in: a dive that swam home does end there.
+  const back = !loose && on.end === 'end' && passed > 0 && passed < on.part.points.length - 1;
   state.set({
     begun: null,
-    wentBack: back ? { before, place: { part: on.part.id, leg, at: passed ? 1 : 0 } } : null,
+    wentBack: back ? { before, place: { part: on.part.id, leg: passed - 1, at: 1 } } : null,
     ...(free && spot.node ? { free: false } : {}),
   });
 }

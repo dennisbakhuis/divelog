@@ -68,6 +68,8 @@
 
   /** The first click takes the whole number, so typing replaces it; a second one sets the caret. */
   let entering = false;
+  /** The whole window lost the focus, not this field: what was typed goes on where it was. */
+  let away = false;
 
   function hand() {
     const next = read(text);
@@ -93,13 +95,15 @@
     onchange={() => {
       if (lazy) hand();
     }}
-    onblur={() => {
+    onblur={(e) => {
+      away = document.activeElement === e.currentTarget;
       if (lazy) hand();
       if (required && !text.trim()) text = value?.toString() ?? '';
     }}
     onpointerdown={(e) => (entering = framed && document.activeElement !== e.currentTarget)}
     onfocus={(e) => {
-      if (framed) e.currentTarget.select();
+      if (framed && !away) e.currentTarget.select();
+      away = false;
     }}
     onmouseup={(e) => {
       if (entering) e.preventDefault();

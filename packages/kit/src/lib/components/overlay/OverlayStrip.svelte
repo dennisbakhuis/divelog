@@ -211,11 +211,11 @@
       }}
     />
   {:else if desk.tool === 'route'}
+    {#if desk.flags.wentBack}{@render button('End here instead', () => endThere(desk))}{/if}
     {#if resume}
       {@render button('End here', () => cut('end'), atEnd('end'))}
       {@render button('Start here', () => cut('start'), atEnd('start'))}
     {:else}
-      {#if desk.flags.wentBack}{@render button('End here instead', () => endThere(desk))}{/if}
       {#if desk.flags.begun}{@render button('Start here', () => startHere(desk))}{/if}
       {#if desk.flags.followed}
         {@render button('Straight instead', () => straightInstead(desk))}

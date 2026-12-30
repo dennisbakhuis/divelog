@@ -144,12 +144,18 @@ function actions(state: EditorState): Action[] {
           } as const,
         ]
       : []),
-    ...(!state.water && !closing && state.run.length > 1
+    ...(!state.water && !closing && drawing(state)
       ? [{ id: 'end-line', label: 'End line', run: () => endLine(state) } as const]
       : []),
     remove(state),
     details(state),
   ];
+}
+
+/** Whether a line is being drawn: a leg of it is there, also when it left an old station. */
+function drawing(state: EditorState): boolean {
+  const last = state.run.at(-1);
+  return !!last && state.map.edges.some((edge) => edge.from === last || edge.to === last);
 }
 
 function command(key: EditorCommand, state: EditorState): boolean {

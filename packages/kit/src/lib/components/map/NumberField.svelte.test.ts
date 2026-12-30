@@ -32,4 +32,26 @@ describe('NumberField', () => {
     expect(click()).toBe(false);
     destroy();
   });
+
+  it('leaves the caret where it was when the window comes back', () => {
+    const { target, destroy } = render(NumberField, {
+      label: 'Depth, m',
+      value: 12,
+      of: 'a',
+      framed: true,
+      oninput: () => {},
+    });
+    document.body.append(target);
+    const input = target.querySelector('input')!;
+    input.focus();
+    input.setSelectionRange(2, 2);
+    // Another app: the field hears a blur, but stays the one of the page with the focus.
+    input.dispatchEvent(new FocusEvent('blur'));
+    input.dispatchEvent(new FocusEvent('focus'));
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2]);
+    input.blur();
+    input.focus();
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+    destroy();
+  });
 });

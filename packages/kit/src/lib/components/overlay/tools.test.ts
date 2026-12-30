@@ -73,9 +73,14 @@ describe('Route on a cave map', () => {
     expect(desk.flags.wentBack).toBeNull();
     desk.undo();
     expect(path()).toEqual([...there, 'b']);
+  });
+
+  it('does not ask whether a dive that swam home ended there: it did', () => {
+    route.act(tapNode(CAVE, 'e'), desk);
     route.act(tapNode(CAVE, 'a'), desk);
-    endThere(desk);
-    expect(path()).toEqual(['a']);
+    expect(path().at(-1)).toBe('a');
+    expect(desk.flags.wentBack).toBeNull();
+    expect(words()).not.toContain('swam back');
   });
 
   it('takes no tap beside the line, and loose points on a free line until a station', () => {
