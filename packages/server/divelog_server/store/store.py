@@ -926,6 +926,10 @@ class Store(LogRepo):
         """A drawn map as it was at ``revision``, or None when the history does not have it."""
         return self._history_of(record).record(record, revision)
 
+    def deleted_map_ids(self, site_id: str) -> set[str]:
+        """The ids that deleted maps of a site had."""
+        return self._history.deleted(site_id)
+
     def map_id_taken(self, map_id: str) -> bool:
         """Whether a map has the id, or a file of the log that could not be read may have it."""
         return map_id in self.maps or os.path.lexists(self.map_path(map_id))

@@ -672,3 +672,14 @@ async def test_the_history_is_not_read_on_the_event_loop(
     threads.clear()
     assert (await owner.get(f"{PUBLIC}/dives/902")).status_code == 200
     assert not threads, "what is known is not read again"
+
+
+async def test_a_new_map_never_gets_the_id_of_a_deleted_one(
+    under_git: Path, owner: AsyncClient
+) -> None:
+    body = {"data": drawing(STATIONS, LINES)}
+    first = (await owner.post(f"{ADMIN}/sites/{SITE}/maps", json=body)).json()["id"]
+    assert (await owner.delete(f"{ADMIN}/maps/{first}")).status_code == 204
+    second = (await owner.post(f"{ADMIN}/sites/{SITE}/maps", json=body)).json()["id"]
+    assert second != first
+    assert (await owner.put(f"{ADMIN}/maps/{first}", json=body)).status_code == 404

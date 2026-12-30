@@ -1020,9 +1020,12 @@ def _map_or_404(store: Store, map_id: str) -> SiteMapRecord:
     "/sites/{site_id}/maps", response_model=SiteMapOut, status_code=status.HTTP_201_CREATED
 )
 async def admin_create_map(site_id: str, body: SiteMapIn, store: StoreDep) -> SiteMapOut:
+    _site_or_404(store, site_id)
+    deleted = await asyncio.to_thread(store.deleted_map_ids, site_id)
+
     def build() -> SiteMapRecord:
         return SiteMapRecord(
-            id=_new_map_id(store, site_id),
+            id=_new_map_id(store, site_id, deleted),
             site_id=_site_or_404(store, site_id).site_id,
             sort=len(store.maps_by_site.get(site_id, [])),
             **body.data.model_dump(by_alias=True),
@@ -1033,18 +1036,26 @@ async def admin_create_map(site_id: str, body: SiteMapIn, store: StoreDep) -> Si
     return dive_service.site_map_out(store, record)
 
 
-def _new_map_id(store: Store, site_id: str) -> str:
-    """A free id for a map of a site; ``-p<n>`` where the commons may add maps of its own."""
+def _new_map_id(store: Store, site_id: str, deleted: set[str]) -> str:
+    """A free id for a map of a site; ``-p<n>`` where the commons may add maps of its own.
+
+    The id of a deleted map stays unused: an editor that is still open on that map would save its
+    drawing over the new one.
+    """
+
+    def taken(map_id: str) -> bool:
+        return map_id in deleted or store.map_id_taken(map_id)
+
     existing = store.maps_by_site.get(site_id, [])
     if store.site_origin.get(site_id) in ("commons", "fork"):
         personal = sum(1 for m in existing if PERSONAL_MAP_ID.search(m))
         map_id = f"{site_id}-p{personal + 1}"
-        while store.map_id_taken(map_id):
+        while taken(map_id):
             personal += 1
             map_id = f"{site_id}-p{personal + 1}"
         return map_id
     map_id = f"{site_id}-{len(existing) + 1}"
-    while store.map_id_taken(map_id):
+    while taken(map_id):
         map_id = f"{site_id}-{uuid4().hex[:6]}"
     return map_id
 
@@ -1057,13 +1068,16 @@ async def admin_copy_map(map_id: str, store: StoreDep) -> SiteMapOut:
     map is already a personal one.
     """
 
+    drawn = _map_or_404(store, map_id)
+    deleted = await asyncio.to_thread(store.deleted_map_ids, drawn.site_id)
+
     def build() -> SiteMapRecord:
         source = _map_or_404(store, map_id)
         if store.map_origin.get(map_id) != "commons":
             raise HTTPException(status_code=409, detail="This map is already your own")
         _site_or_404(store, source.site_id)
         return SiteMapRecord(
-            id=_new_map_id(store, source.site_id),
+            id=_new_map_id(store, source.site_id, deleted),
             site_id=source.site_id,
             sort=len(store.maps_by_site.get(source.site_id, [])),
             copied_from=f"{source.id}@{source.revision}",

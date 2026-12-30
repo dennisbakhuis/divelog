@@ -87,6 +87,22 @@ class MapHistory:
                 self._records[key] = None
         return self._records[key]
 
+    def deleted(self, site_id: str) -> set[str]:
+        """The ids that deleted maps of a site had, as far as git knows them."""
+        if not (self.root / ".git").exists():
+            return set()
+        log = self._git(
+            "log",
+            "--no-renames",
+            "--diff-filter=D",
+            "--name-only",
+            "--format=",
+            "HEAD",
+            "--",
+            f"maps/drawn/{site_id}-*.json",
+        )
+        return {Path(name).stem for name in (log or b"").decode("utf-8", "replace").splitlines()}
+
     def _read_versions(self, map_id: str) -> list[MapVersion]:
         if not (self.root / ".git").exists():
             return []
