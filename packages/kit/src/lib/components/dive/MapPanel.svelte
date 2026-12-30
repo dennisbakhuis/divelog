@@ -116,7 +116,12 @@
 </script>
 
 {#if maps.length}
-  <section class="panel dl-card" bind:this={panel}>
+  <!-- The id a link asks for: the router goes to the top when it finds none. -->
+  <section
+    class="panel dl-card"
+    id={active?.drawn ? `map-${active.drawn.id}` : undefined}
+    bind:this={panel}
+  >
     <Tabs
       tabs={maps.map((m) => ({ id: m.ref, label: m.title, class: m.public ? '' : 'private' }))}
       bind:active={

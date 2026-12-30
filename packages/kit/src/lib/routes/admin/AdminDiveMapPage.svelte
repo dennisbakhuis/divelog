@@ -74,7 +74,7 @@
         saves
         help={dive.overlay ?? null}
         oldMap={oldMapOf(dive)}
-        viewHref={urls.dive(dive.number)}
+        viewHref={`${urls.dive(dive.number)}#dive-map`}
         photos={divePhotos(dive.attachments)}
         tanks={tankLabels(dive.tanks)}
         onclose={close}

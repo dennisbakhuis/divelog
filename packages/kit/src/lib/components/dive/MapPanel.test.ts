@@ -303,6 +303,7 @@ it('opens the map that a link asks for, though another is shown first', () => {
     'Shore',
   );
   expect(scrolled).toHaveBeenCalled();
+  expect(document.getElementById('map-m2')?.classList).toContain('panel');
   location.hash = '';
   unmount(app);
 });

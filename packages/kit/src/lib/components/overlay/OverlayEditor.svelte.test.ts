@@ -407,6 +407,16 @@ describe('OverlayEditor on a stick map', () => {
     ed.destroy();
   });
 
+  it('draws to a station also with a tap on the result of Find', () => {
+    const ed = editor([CAVE]);
+    const search = ed.dialog().querySelector<HTMLInputElement>('input[type="search"]')!;
+    ed.write(search, 'D');
+    ed.dialog().querySelector<HTMLElement>('[role="option"]')!.click();
+    flushSync();
+    expect(ed.current()?.parts?.[0].points.map((p) => p.node)).toEqual(['a', 'b', 'c', 'd']);
+    ed.destroy();
+  });
+
   it('ends or starts a route along the line at any station of it', () => {
     const ed = editor([CAVE]);
     ed.at(300, 0, node('d'));

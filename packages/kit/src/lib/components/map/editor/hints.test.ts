@@ -5,7 +5,7 @@ describe('the hint row', () => {
   it('says how to begin', () => {
     expect(editor(empty('stickmap'), { fresh: true }).hint()).toBe('Tap where the entrance is.');
     expect(editor(empty('sitemap'), { fresh: true }).hint()).toBe(
-      'Tap the first point, or draw the shore with Line.',
+      'Tap the first point, or draw a contour or the shore with Line.',
     );
     const water = editor(cave([[0, 0]], 'sitemap'));
     water.state.setTool('station');

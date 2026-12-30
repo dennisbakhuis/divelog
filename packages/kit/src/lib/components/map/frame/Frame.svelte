@@ -519,7 +519,7 @@
         <button
           type="button"
           class="tool"
-          aria-pressed={tool === item.value}
+          aria-pressed={!ruler && tool === item.value}
           tabindex={stop === item.value ? 0 : -1}
           onclick={(e) => {
             ontool(item.value);

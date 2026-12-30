@@ -108,7 +108,8 @@ export function stationHint(state: EditorState): Hint {
   if (state.connecting) return say(`${tap} the other station. A line that is there goes.`);
   if (!state.map.nodes.some((n) => !isObjectNode(n))) {
     if (!state.water) return say(`${tap} where the entrance is.`);
-    if (isEmptyMap(state.map)) return say(`${tap} the first point, or draw the shore with Line.`);
+    if (isEmptyMap(state.map))
+      return say(`${tap} the first point, or draw a contour or the shore with Line.`);
   }
   if (state.water) return say(`${tap} where it is.`);
   const note = state.note;

@@ -963,6 +963,7 @@ describe('DiveForm save flow', () => {
       '/api/v1/admin/dives/7/map-annotation',
     ]);
     expect(target.querySelector('.save-bar .unsaved')).not.toBeNull();
+    expect(frame().querySelector('header a')!.getAttribute('href')).toMatch(/#dive-map$/);
     unmount(app);
     localStorage.clear();
   });

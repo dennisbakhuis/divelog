@@ -109,12 +109,21 @@ export function overlaySentences(map: SiteMap, placed: PlacedOverlay): string[] 
     scooter ? `${scooter} m by scooter` : '',
     surface ? `${surface} m at the surface` : '',
   ].filter(Boolean);
+  const { turn } = placed;
+  // Nothing is drawn after the turn: the metres are of the way in alone.
+  const last = parts.at(-1);
+  const andBack =
+    !!last &&
+    !!turn &&
+    turn.part !== null &&
+    placed.parts[turn.part] === last &&
+    turn.point === last.points.length - 1;
   if (ways.length) {
     const pieces = new Set(parts.map((p) => p.id)).size;
-    out.push(`${ways.join(', ')}${pieces > 1 ? `, in ${pieces} parts` : ''}.`);
+    const inParts = pieces > 1 ? `, in ${pieces} parts` : '';
+    out.push(`${ways.join(', ')}${andBack ? ' in, and back' : ''}${inParts}.`);
   }
 
-  const { turn } = placed;
   if (turn) {
     const part = turn.part === null ? null : placed.parts[turn.part];
     const node = turn.node ? map.nodes.find((n) => n.id === turn.node) : undefined;

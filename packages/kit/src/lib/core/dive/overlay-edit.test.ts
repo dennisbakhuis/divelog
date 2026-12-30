@@ -450,6 +450,15 @@ describe('the text under the map', () => {
     ]);
   });
 
+  it('says that the way back is not in the metres when nothing is drawn after the turn', () => {
+    const there = setTurned(via('a', 'd'), { part: '1', point: 3 });
+    expect(say(there).slice(0, 2)).toEqual([
+      '60 m swum in, and back.',
+      'Turned at End (9 m), 60 m from the start.',
+    ]);
+    expect(say(via('a', 'd'))[0]).toBe('60 m swum.');
+  });
+
   it('never breaks off when no station has a name', () => {
     const bare = draw({ a: [0, 0], b: [20, 0, '', 11] }, ['a-b']);
     const dive = setTurned(drawTo(bare, drawTo(bare, EMPTY, on('a', bare)), on('b', bare)), {
@@ -457,7 +466,7 @@ describe('the text under the map', () => {
       point: 1,
     });
     expect(say(dive, bare)).toEqual([
-      '20 m swum.',
+      '20 m swum in, and back.',
       'Turned 20 m from the start, at 11 m.',
       'The deepest point on the route is 11 m.',
     ]);

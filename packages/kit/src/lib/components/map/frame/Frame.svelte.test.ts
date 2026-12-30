@@ -117,6 +117,14 @@ describe('Frame', () => {
     expect(document.activeElement?.matches('svg.sitemap')).toBe(true);
   });
 
+  it('shows no tool as pressed while the ruler is on', () => {
+    const tools = [{ value: 'select', label: 'Select', icon: '' }];
+    const on = frame({ tools, tool: 'select', ruler: true });
+    expect(on.button('Select').getAttribute('aria-pressed')).toBe('false');
+    const off = frame({ tools, tool: 'select', ruler: false });
+    expect(off.button('Select').getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('keeps More as a tool that opens', () => {
     const onmore = vi.fn();
     const { button } = frame({ more: true, onmore });

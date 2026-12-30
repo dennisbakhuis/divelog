@@ -223,6 +223,17 @@ describe('earlier versions of a map', () => {
     destroy();
   });
 
+  it('shows a note without the words the server puts before it', async () => {
+    const notes = ['Update map m1: Second sump', 'Add map m1: Created', 'Add map m9: Kept'];
+    const { target, destroy } = await open({
+      ...answers,
+      '/admin/maps/m1/versions': notes.map((note, i) => ({ ...list[1], revision: 3 - i, note })),
+    });
+    const shown = [...target.querySelectorAll('li strong + span')].map((s) => s.textContent);
+    expect(shown).toEqual(['Second sump', 'Created', 'Add map m9: Kept']);
+    destroy();
+  });
+
   it('shows one large and brings it back; the one in use cannot be', async () => {
     const back = vi.fn();
     const { target, destroy } = await open(answers, back);

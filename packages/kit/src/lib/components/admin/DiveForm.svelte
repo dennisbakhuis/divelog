@@ -2025,7 +2025,7 @@
           oldMap={dive ? oldMapOf(dive) : null}
           photos={divePhotos(dive?.attachments ?? [])}
           tanks={tankLabels(form.tanks)}
-          viewHref={dive ? urls.dive(dive.number) : undefined}
+          viewHref={dive ? `${urls.dive(dive.number)}#dive-map` : undefined}
           onSaved={overlaySaved}
           onKept={showKept}
         />

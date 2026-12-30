@@ -979,7 +979,7 @@
     }));
     return {
       items: [...named, ...marks],
-      onpick: (item, { enter }) => {
+      onpick: (item) => {
         const [type, id] = [item.id[0], item.id.slice(2)];
         const at = type === 'n' ? findNode(map, id) : desk.overlay.pins.find((p) => p.id === id);
         if (!at) return;
@@ -988,7 +988,7 @@
         if (type === 'p') {
           desk.use('select');
           desk.select({ type: 'pin', id });
-        } else if (enter && desk.tool === 'route') {
+        } else if (desk.tool === 'route') {
           const hit: Hit = { on: 'node', id };
           act({ type: 'tap', x: at.x, y: at.y, hit, under: [], pointer, shift: false });
         } else sought = { on: 'node', id };

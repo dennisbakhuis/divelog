@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'svelte';
+import { flushSync, type ComponentProps } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/dive/9'), state: {} } }));
@@ -398,5 +398,81 @@ describe('What a dive has beyond its map', () => {
     ];
     const pins = [{ id: 'p', x: 45, y: 0, note: 'Eel' }];
     expect(frameOf({ pins, pieces: [{ points, phase: 'in', kind: null }] })).toEqual(frameOf());
+  });
+
+  const FREE = {
+    pieces: [
+      {
+        points: [
+          { x: 90, y: 80 },
+          { x: 90, y: 0 },
+          { x: 10, y: 40 },
+        ],
+        phase: 'in' as const,
+        kind: null,
+      },
+    ],
+  };
+  const ALONG = {
+    legs: [
+      { from: 'c', to: 'b' },
+      { from: 'b', to: 'a' },
+    ],
+  };
+
+  /** The scale, the shift and the frame of the opening view. */
+  function opening(target: HTMLElement) {
+    const svg = target.querySelector('svg[aria-label="Map"]')!;
+    const [left, top, width, height] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    const view = target.querySelector('g.view')!.getAttribute('transform')!;
+    const [scale, , , , e, f] = view.match(/-?[\d.]+(?:e-?\d+)?/g)!.map(Number);
+    return { left, top, width, height, scale, e, f };
+  }
+
+  it('is large enough to read when the dive was short and the cave is long', () => {
+    const cave = draw({ a: [0, 0], b: [50, 10], c: [100, 0], d: [4000, 0] }, ['a-b', 'b-c', 'c-d']);
+    const { target } = render(SiteMapView, {
+      map: cave,
+      title: 'Map',
+      legs: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c' },
+      ],
+    });
+    const { width, scale } = opening(target);
+    expect((100 * scale) / width).toBeGreaterThan(0.25);
+  });
+
+  it.each([
+    ['a free route is not', FREE, false],
+    ['a route along lines, as before, still is', ALONG, true],
+  ])('%s under the zoom buttons when the page opens', (_, route, still) => {
+    vi.useFakeTimers();
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(290);
+    const place = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.matches('svg') ? new DOMRect(0, 0, 360, 290) : new DOMRect(212, 238, 140, 44);
+    });
+    const lake = draw({ a: [0, 0], b: [90, 0], c: [90, 80], d: [0, 80] }, ['a-b', 'b-c', 'c-d']);
+    const start = { x: 90, y: 80 };
+    const { target } = render(SiteMapView, { map: lake, title: 'Map', ...route });
+    const onScreen = () => {
+      const { left, top, width, height, scale, e, f } = opening(target);
+      const unit = Math.max(width / 360, height / 290);
+      return {
+        x: (scale * start.x + e - left) / unit + (360 - width / unit) / 2,
+        y: (scale * start.y + f - top) / unit + (290 - height / unit) / 2,
+      };
+    };
+    const covered = ({ x, y }: { x: number; y: number }) => x > 212 && x < 352 && y > 238;
+    expect(covered(onScreen()), 'it would lie under them').toBe(true);
+    vi.advanceTimersByTime(500);
+    flushSync();
+    expect(covered(onScreen())).toBe(still);
+    expect(onScreen().y).toBeGreaterThan(0);
+    for (const spy of [wide, high, place]) spy.mockRestore();
+    vi.useRealTimers();
   });
 });

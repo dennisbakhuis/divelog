@@ -88,6 +88,12 @@
   const asideLabel = (entry: AsideMap) =>
     entry.whose === 'mine' ? 'Yours, not saved' : 'The other one';
 
+  /** A note as the list shows it: without the words the server puts before it. */
+  function noteOf(note: string): string {
+    const lead = [`Add map ${mapId}: `, `Update map ${mapId}: `].find((w) => note.startsWith(w));
+    return note.slice(lead?.length ?? 0);
+  }
+
   function bringBack() {
     if (!chosen) return;
     const { map, revision } = chosen;
@@ -144,7 +150,7 @@
             </span>
             <span class="words">
               <strong>{formatDate(version.date)}</strong>
-              <span>{version.note || 'No note'}</span>
+              <span>{noteOf(version.note ?? '') || 'No note'}</span>
               {#if version.current || device}
                 <span class="more">
                   {[version.current && 'In use', device && `From ${device}`]

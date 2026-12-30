@@ -240,6 +240,9 @@
     if (hit.on === 'node') return { node: hit.id };
     if (hit.on === 'pin') return { pin: hit.id };
     if (hit.on === 'edge') return { edge: hit };
+    // The depth or the name of a station or a mark: the ring shows whose it is.
+    if (hit.on === 'text')
+      return hit.of.on === 'node' || hit.of.on === 'pin' ? onlyOne([hit.of]) : null;
     const shape = hit.on === 'point' || hit.on === 'mid' ? hit.of : hit.on;
     if (!('id' in hit)) return null;
     return shape === 'line' ? { line: hit.id } : shape === 'area' ? { area: hit.id } : null;
@@ -280,6 +283,9 @@
   });
   /** Width to height of the frame around a drawing. */
   const frameShape = (w: number, h: number) => Math.min(2.2, Math.max(1.1, w / h));
+
+  /** At the opening a dive takes at least some two fifths of the view. */
+  const CLOSE = 1.5;
 
   /** The frame grown by what the dive has beyond the map; most dives lie within it. */
   function withDive(drawn: { minX: number; minY: number; maxX: number; maxY: number }) {
@@ -347,6 +353,22 @@
       user = opening ? fitView(box, opening, undefined, leastZoom) : IDENTITY;
     });
   });
+  /** Where the one selected thing is; the middle of a line or an area. */
+  function chosenPlace(): MapPoint | undefined {
+    const text = picked.length === 1 && picked[0].on === 'text' ? picked[0].of : null;
+    const chosen = text ? onlyOne([text]) : selection;
+    const place =
+      map.nodes.find((n) => n.id === chosen?.node) ?? pins.find((p) => p.id === chosen?.pin);
+    if (place || !chosen) return place;
+    const { edge } = chosen;
+    const points = edge
+      ? map.nodes.filter((n) => n.id === edge.from || n.id === edge.to)
+      : (map.areas.find((a) => a.id === chosen.area) ?? map.lines.find((l) => l.id === chosen.line))
+          ?.points;
+    if (!points?.length) return undefined;
+    const { minX, minY, maxX, maxY } = extentOf(points);
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
   // The frame got lower: what is selected stays in sight. With the height back, so is the view.
   let nudged: { from: View; to: View; height: number } | null = null;
   $effect(() => {
@@ -360,10 +382,7 @@
       const before = user;
       const height = shownHeight;
       shownHeight = clientHeight;
-      const id = selection?.node;
-      const at = id
-        ? map.nodes.find((n) => n.id === id)
-        : pins.find((p) => p.id === selection?.pin);
+      const at = chosenPlace();
       if (at && held) show(at);
       if (user !== before && height > clientHeight)
         nudged =
@@ -372,6 +391,19 @@
   });
   const width = $derived(box.maxX - box.minX);
   const height = $derived(box.maxY - box.minY);
+  // Map units per CSS pixel before any zoom: the tighter of the two axes sets the scale.
+  const unit = $derived(
+    clientWidth > 0
+      ? Math.max(width / clientWidth, clientHeight > 0 ? height / clientHeight : 0)
+      : width / 800,
+  );
+  // The drawing is letterboxed into the frame: the empty band on each side, in pixels.
+  const letterbox = $derived({
+    x: (clientWidth - width / unit) / 2,
+    y: (clientHeight - height / unit) / 2,
+  });
+  /** Where the zoom buttons lie over the opening view, in pixels of the frame. */
+  let buttons = $state.raw<(LabelBox & { width: number }) | null>(null);
   /**
    * Where the dive happened, in map units: the route and track of one dive, or else the drawn
    * features without the long shoreline and the depth bands, so a lake opens on its objects
@@ -401,13 +433,17 @@
     if (!points.length) return null;
     const found = extentOf(points);
     const span = Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY);
-    // Never closer than a fifth of the site (or 25 m), so one object still shows its setting.
-    const least = Math.max(25, span * 0.2);
+    // Never closer than a fifth of the site (or 25 m), so one object still shows its setting. A
+    // short dive in a long cave comes closer, or its route would be a dot under its own marks.
+    const swum = Math.max(found.maxX - found.minX, found.maxY - found.minY);
+    const least = Math.max(25, Math.min(span * 0.2, single ? swum * CLOSE : Infinity));
     const cx = (found.minX + found.maxX) / 2;
     const cy = (found.minY + found.maxY) / 2;
-    const half = (size: number) => Math.max(least, size) / 2 + least * 0.3;
+    const half = (size: number, part = 1) => Math.max(least * part, size) / 2 + least * 0.3 * part;
     const w = half(found.maxX - found.minX);
-    const h = half(found.maxY - found.minY);
+    // The frame is wider than high, so a short dive needs less of the setting above and below.
+    const lower = least < span * 0.2 ? 0.5 : 1;
+    const h = half(found.maxY - found.minY, lower);
     // Metres per pixel on a phone, near enough, as in `withDive`: a mark is more than its point.
     const px = (2 * Math.max(w, 1.1 * h)) / 300;
     const above = (pin: DiveMapPin) => pin.y - (pin.kind ? 50 : 28) * px;
@@ -417,20 +453,56 @@
       maxX: Math.max(cx + w, ...pins.map((pin) => pin.x + 14 * px)),
       maxY: cy + h,
       dive: single || pins.length ? found : null,
+      single,
+      points,
     };
+  });
+  /** The box with the empty bands beside a long, thin drawing: the whole frame. */
+  const room = $derived.by(() => {
+    const shape = frameShape(width, height);
+    const x = Math.max(0, height * shape - width) / 2;
+    const y = Math.max(0, width / shape - height) / 2;
+    return { minX: box.minX - x, minY: box.minY - y, maxX: box.maxX + x, maxY: box.maxY + y };
+  });
+  /** A dive too small to read in the drawing's own box gets the whole frame. */
+  const roomy = $derived.by(() => {
+    if (!zone?.dive || !zone.single) return false;
+    const { minX, minY, maxX, maxY } = zone.dive;
+    const across = Math.max(maxX - minX, maxY - minY) * fitView(box, zone, 8).a;
+    return across < width / 4;
   });
   // The opening view, framing the dive zone; reset returns here.
   const home = $derived.by(() => {
     if (!zone) return IDENTITY;
-    const near = fitView(box, zone, 8);
+    const frame = roomy ? room : box;
+    const most = roomy ? 20 : 8;
+    const near = fitView(frame, zone, most);
     // A dive that goes past the drawing is shown whole, smaller than the drawing alone would be.
     const seen = (x: number, y: number) => {
       const at = { x: near.a * x + near.e, y: near.d * y + near.f };
-      return at.x >= box.minX && at.x <= box.maxX && at.y >= box.minY && at.y <= box.maxY;
+      return at.x >= frame.minX && at.x <= frame.maxX && at.y >= frame.minY && at.y <= frame.maxY;
     };
     const { dive } = zone;
     const whole = !dive || (seen(dive.minX, dive.minY) && seen(dive.maxX, dive.maxY));
-    return whole ? near : fitView(box, zone, 8, 0);
+    const best = whole ? near : fitView(frame, zone, most, 0);
+    if (!dive || buttons?.width !== clientWidth) return best;
+    // A route along the lines alone, as they were all drawn before, keeps the view it had.
+    if (!pieces.length && !pins.length) return best;
+    // A route under the zoom buttons: the view is made beside them.
+    const { x, y, w, h } = buttons;
+    const under = zone.points.some((point) => {
+      const px = (best.a * point.x + best.e - box.minX) / unit + letterbox.x;
+      const py = (best.d * point.y + best.f - box.minY) / unit + letterbox.y;
+      return px > x - 8 && px < x + w + 8 && py > y - 8 && py < y + h + 8;
+    });
+    if (!under) return best;
+    const low = w > h;
+    const beside = {
+      ...frame,
+      minX: low ? frame.minX : Math.max(frame.minX, box.minX + (x + w + 8 - letterbox.x) * unit),
+      maxY: low ? box.minY + (y - 8 - letterbox.y) * unit : frame.maxY,
+    };
+    return fitView(beside, zone, most, 0);
   });
   /** An editor starts small and may need room: it zooms out until some 2 km are in view. */
   const leastZoom = $derived(Math.min(MIN_ZOOM, steady ? width / 2000 : home.a));
@@ -454,15 +526,11 @@
   // One CSS pixel in map units, so glyphs and text keep a fixed on-screen size
   // however large the site is and however far in the reader zooms. The drawing is
   // letterboxed into the frame, so the tighter of the two axes sets the scale.
-  const k = $derived(
-    (clientWidth > 0
-      ? Math.max(width / clientWidth, clientHeight > 0 ? height / clientHeight : 0)
-      : width / 800) / zoom,
-  );
+  const k = $derived(unit / zoom);
   const aspect = $derived(frameShape(width, height));
   // Compass and scale bar live in the home frame, outside the zoomed group.
-  const hk = $derived(k * zoom);
-  const visible = $derived(visibleBox(view, box));
+  const hk = $derived(unit);
+  const visible = $derived(visibleBox(view, roomy ? room : box));
   const visibleWidth = $derived(Math.min(visible.maxX - visible.minX, visible.maxY - visible.minY));
   const MAX_GRID_LINES = 1000;
   const gridStep = $derived(
@@ -1449,11 +1517,6 @@
     null,
   );
   let controls = $state<HTMLDivElement>();
-  // The drawing is letterboxed into the frame: the empty band on each side, in pixels.
-  const letterbox = $derived({
-    x: (clientWidth - width / hk) / 2,
-    y: (clientHeight - height / hk) / 2,
-  });
   // How far the scale bar sits from the drawing's left edge, in pixels: clear of the control column.
   const scaleInset = $derived.by(() => {
     const group = chrome?.controls;
@@ -1540,6 +1603,9 @@
       height: clientHeight,
       controls: r && r.width ? { x: r.left - x0, y: r.top - y0, w: r.width, h: r.height } : null,
     };
+    // Once per width: with the view moved there is a button more, and the opening view stays.
+    if (!editable && !moved && chrome.controls && buttons?.width !== clientWidth)
+      buttons = { ...chrome.controls, width: clientWidth };
   }
 
   // Everything that moves the frame, the controls, the compass or the scale bar on screen.

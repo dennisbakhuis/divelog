@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import SiteMapView from './SiteMapView.svelte';
 import { render } from '../ui/__fixtures__/test-utils.js';
+import type { Hit } from '#lib/core/map/act.js';
 import type { RoutePiece } from '#lib/core/dive/overlay-view.js';
 import { edgeKey, type MapNode, type SiteMap } from '#lib/core/dive/sitemap.js';
 
@@ -38,6 +39,9 @@ const map: SiteMap = {
   to_scale: true,
 };
 
+/** Svelte makes one observer for all, at the first component: each tells that a size changed. */
+const resized: (() => void)[] = [];
+
 describe('SiteMapView on a dive', () => {
   it('gives every named mark a role, so its name is allowed', () => {
     const target = document.createElement('div');
@@ -51,7 +55,14 @@ describe('SiteMapView on a dive', () => {
 
   beforeAll(() => {
     globalThis.ResizeObserver ??= class {
-      observe() {}
+      private readonly tell: ResizeObserverCallback;
+      constructor(tell: ResizeObserverCallback) {
+        this.tell = tell;
+      }
+      observe(target: Element) {
+        const entry = { target } as ResizeObserverEntry;
+        resized.push(() => this.tell([entry], this as unknown as ResizeObserver));
+      }
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
@@ -515,6 +526,54 @@ describe('SiteMapView labels and opening view', () => {
     expect(inside(desk, 300, 150)).toBe(true);
     unmount(editor);
     size.mockRestore();
+    high.mockRestore();
+  });
+
+  it.each([
+    ['an area', { on: 'area', id: 'room' }],
+    ['a line', { on: 'line', id: 'wall' }],
+    ['a leg', { on: 'edge', from: 'p', to: 'q', at: 0.5 }],
+    ['the depth of a station', { on: 'text', of: { on: 'node', id: 'p' }, part: 'depth' }],
+    ['the name of an area', { on: 'text', of: { on: 'area', id: 'room' }, part: 'name' }],
+  ] as [string, Hit][])('keeps %s in sight when the keyboard opens', (_, hit) => {
+    const low = [
+      { x: 10, y: 180 },
+      { x: 30, y: 180 },
+      { x: 20, y: 184 },
+    ];
+    const lower: SiteMap = {
+      ...lake,
+      nodes: [named('top', 0, 0, 'Bus'), named('p', 10, 180, ''), named('q', 30, 184, '')],
+      edges: [
+        { from: 'p', to: 'q', distance: null, azimuth: null, note: '', style: 'line' },
+      ] as SiteMap['edges'],
+      lines: [
+        { id: 'wall', kind: 'wall', label: '', depth: null, points: low },
+      ] as unknown as SiteMap['lines'],
+      areas: [
+        { id: 'room', kind: 'other', label: '', depth: null, points: low },
+      ] as unknown as SiteMap['areas'],
+    };
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const target = document.createElement('div');
+    const app = mount(SiteMapView, {
+      target,
+      props: {
+        map: lower,
+        steady: true,
+        onact: () => {},
+        selection: [hit],
+        opening: { minX: -100, minY: -20, maxX: 100, maxY: 200 },
+      },
+    });
+    flushSync();
+    high.mockReturnValue(250);
+    for (const tell of resized) tell();
+    flushSync();
+    expect(inside(target, 20, 181)).toBe(true);
+    unmount(app);
+    wide.mockRestore();
     high.mockRestore();
   });
 

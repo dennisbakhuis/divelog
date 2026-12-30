@@ -94,3 +94,12 @@ it('asks before leaving only when this browser cannot keep the drawing', async (
   expect(leave()).not.toHaveBeenCalled();
   destroy();
 });
+
+it('leads with View to the map on the page of the dive', async () => {
+  const { target, destroy } = await page();
+  [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'More')!.click();
+  await settle();
+  const view = [...target.querySelectorAll('dialog a')].find((a) => a.textContent === 'View');
+  expect(view?.getAttribute('href')).toMatch(/640#dive-map$/);
+  destroy();
+});
