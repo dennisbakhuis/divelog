@@ -528,4 +528,24 @@ describe('What a dive has beyond its map', () => {
     for (const spy of [wide, high, place]) spy.mockRestore();
     vi.useRealTimers();
   });
+
+  it('stays in sight when the frame is not higher than its zoom buttons', () => {
+    vi.useFakeTimers();
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(50);
+    const place = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.matches('svg') ? new DOMRect(0, 0, 360, 50) : new DOMRect(8, 3, 344, 44);
+    });
+    const lake = draw({ a: [0, 0], b: [90, 0], c: [90, 80] }, ['a-b', 'b-c']);
+    const { target } = render(SiteMapView, { map: lake, title: 'Map' });
+    vi.advanceTimersByTime(500);
+    flushSync();
+    const { scale } = opening(target);
+    for (const spy of [wide, high, place]) spy.mockRestore();
+    vi.useRealTimers();
+    expect(scale).toBeGreaterThan(0.5);
+    expect(target.innerHTML).not.toContain('Infinity');
+  });
 });

@@ -503,7 +503,9 @@
       minX: low ? frame.minX : Math.max(frame.minX, box.minX + (x + w + 8 - letterbox.x) * unit),
       maxY: low ? box.minY + (y - 8 - letterbox.y) * unit : frame.maxY,
     };
-    return fitView(beside, zone, most, 0);
+    // In a frame that is hardly higher than the buttons there is no room beside them.
+    const left = beside.maxX - beside.minX > width / 3 && beside.maxY - beside.minY > height / 3;
+    return left ? fitView(beside, zone, most, 0) : best;
   });
   /** The north arrow stands top right, or top left when the opening view has the dive there. */
   const compassX = $derived.by(() => {
