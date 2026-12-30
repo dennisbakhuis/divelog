@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/dive/9'), state: {} } }));
@@ -320,5 +321,41 @@ describe('an overlay with parts', () => {
     });
     expect(target.querySelectorAll('.piece')).toHaveLength(2);
     expect(target.textContent).toContain('Drawn where the site is');
+  });
+});
+
+describe('What a dive has beyond its map', () => {
+  function frameOf(props: Partial<ComponentProps<typeof SiteMapView>> = {}) {
+    const { target, destroy } = render(SiteMapView, { map: CAVE, title: 'Map', ...props });
+    const [x, y, w, h] = target
+      .querySelector('svg[aria-label="Map"]')!
+      .getAttribute('viewBox')!
+      .split(' ')
+      .map(Number);
+    destroy();
+    return { minX: x, minY: y, maxX: x + w, maxY: y + h };
+  }
+
+  it('is in view: a mark with its number, and a part of the route', () => {
+    const plain = frameOf();
+    const marked = frameOf({
+      pins: [{ id: 'p', x: 45, y: plain.minY - 40, kind: 'seen', note: '' }],
+    });
+    expect(marked.minY).toBeLessThan(plain.minY - 45);
+    const points = [
+      { x: 90, y: 0 },
+      { x: plain.maxX + 50, y: 0 },
+    ];
+    const swum = frameOf({ pieces: [{ points, phase: 'in', kind: null }] });
+    expect(swum.maxX).toBeGreaterThan(plain.maxX + 50);
+  });
+
+  it('leaves the frame as it was for notes and routes on the map', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 90, y: 0 },
+    ];
+    const pins = [{ id: 'p', x: 45, y: 0, note: 'Eel' }];
+    expect(frameOf({ pins, pieces: [{ points, phase: 'in', kind: null }] })).toEqual(frameOf());
   });
 });

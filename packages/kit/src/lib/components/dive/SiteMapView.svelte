@@ -278,11 +278,34 @@
       { x: w, y: h },
     ].map((corner) => underlayPoint(under, corner));
   });
+  /** Width to height of the frame around a drawing. */
+  const frameShape = (w: number, h: number) => Math.min(2.2, Math.max(1.1, w / h));
+
+  /** The frame grown by what the dive has beyond the map; most dives lie within it. */
+  function withDive(drawn: { minX: number; minY: number; maxX: number; maxY: number }) {
+    const across = drawn.maxX - drawn.minX;
+    const down = drawn.maxY - drawn.minY;
+    // Metres per pixel, near enough: a flag and its number have their size in pixels. Not from the
+    // height of the frame, which follows from this.
+    const px = Math.max(across, down * frameShape(across, down)) / (clientWidth || 360);
+    const grown = { ...drawn };
+    const take = (p: MapPoint, side = 6, above = 6) => {
+      grown.minX = Math.min(grown.minX, p.x - side * px);
+      grown.maxX = Math.max(grown.maxX, p.x + side * px);
+      grown.minY = Math.min(grown.minY, p.y - above * px);
+      grown.maxY = Math.max(grown.maxY, p.y + 6 * px);
+    };
+    const beyond = (p: MapPoint) =>
+      p.x < drawn.minX || p.x > drawn.maxX || p.y < drawn.minY || p.y > drawn.maxY;
+    for (const piece of pieces) for (const p of piece.points) if (beyond(p)) take(p);
+    for (const pin of pins) if (pin.kind || beyond(pin)) take(pin, 30, 50);
+    return grown;
+  }
   const fitted = $derived.by(() => {
     if (framed) return framed;
     const drawn = mapBounds(map, Math.max(10, Math.min(30, (extent.maxX - extent.minX) * 0.12)));
     const empty = !map.nodes.length && !map.areas.length && !map.lines.length;
-    if (!picture.length) return empty && opening ? opening : drawn;
+    if (!picture.length) return empty && opening ? opening : acts ? drawn : withDive(drawn);
     const xs = [...picture.map((p) => p.x), ...(empty ? [] : [drawn.minX, drawn.maxX])];
     const ys = [...picture.map((p) => p.y), ...(empty ? [] : [drawn.minY, drawn.maxY])];
     return {
@@ -432,7 +455,7 @@
       ? Math.max(width / clientWidth, clientHeight > 0 ? height / clientHeight : 0)
       : width / 800) / zoom,
   );
-  const aspect = $derived(Math.min(2.2, Math.max(1.1, width / height)));
+  const aspect = $derived(frameShape(width, height));
   // Compass and scale bar live in the home frame, outside the zoomed group.
   const hk = $derived(k * zoom);
   const visible = $derived(visibleBox(view, box));
