@@ -320,7 +320,6 @@
     if (help.old_map) {
       if (oldMap && value.revision < desk.map.revision)
         anew = { map: oldMap, overlay: openOverlay(oldMap, value) };
-      if (anew && placeNew) placeAnew();
       return;
     }
     if (help.state !== 'look') return;
@@ -347,6 +346,10 @@
 
   $effect.pre(() => {
     if (open) untrack(start);
+  });
+  // After the editor stands, as if the button was pressed: so it is a change to save or undo.
+  $effect(() => {
+    if (placeNew && anew) untrack(placeAnew);
   });
 
   // ── keeping ──
@@ -654,7 +657,7 @@
     const { map: from, overlay: old } = anew!;
     const placed = placeOnMap(from, old, desk.map!);
     ghost = (old.parts ?? []).map((p) => p.points);
-    desk.commit(placed.overlay);
+    desk.place(placed.overlay);
     desk.use('select');
     // Taken hold of already: a finger can put a bend right without a tap on the route first.
     const first = desk.parts.find((p) => p.points.length > 1);

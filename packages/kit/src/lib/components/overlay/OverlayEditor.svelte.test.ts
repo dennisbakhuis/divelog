@@ -1092,6 +1092,7 @@ describe('OverlayEditor, nothing lost', () => {
     const ed = editor([now], { ...saves, value, help, oldMap: CAVE });
     ed.press('Place it on the new map');
     expect(ed.dialog().querySelector('.overlay-strip [aria-label="How you went"]')).not.toBeNull();
+    expect(ed.button('Save').disabled, 'it lies right at once').toBe(false);
     // Asked for in the review of the dives, it is done without another press.
     const at = editor([now], { ...saves, value, help, oldMap: CAVE, placeNew: true });
     expect(at.button('Place it on the new map')).toBeUndefined();

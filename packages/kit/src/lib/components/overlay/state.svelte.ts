@@ -240,6 +240,12 @@ export class OverlayState {
     this.#opened = null;
   }
 
+  /** Put on a map that was drawn anew: to be saved, also when it needs no correction there. */
+  place(overlay: DiveMapAnnotation): void {
+    this.commit(overlay);
+    this.#opened = null;
+  }
+
   /** The map of `sent` was stored, its overlay was not: the next try has no map to save. */
   mapKept(sent: Draw, map: SiteMapOut): void {
     const draw = this.draw;
