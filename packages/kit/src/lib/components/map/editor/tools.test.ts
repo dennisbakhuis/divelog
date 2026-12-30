@@ -16,7 +16,7 @@ const line = [
 describe('the kinds as chips', () => {
   it('have short words, the last used first', () => {
     const words = kindChips('line', 'wall').map((chip) => chip.label);
-    expect(words).toEqual(['Wall', 'Shore', 'Contour', 'Path', 'Pipe', 'Rope / line']);
+    expect(words).toEqual(['Wall', 'Shore', 'Contour', 'Rope / line', 'Path', 'Pipe']);
     expect(kindChips('area', 'sand').map((chip) => chip.label)[0]).toBe('Sand');
   });
 });
@@ -41,6 +41,20 @@ describe('station and point', () => {
     e.tap(10, 0, { on: 'edge', from: 'n1', to: 'n2', at: 0.5 });
     e.tap(10, 10);
     expect(e.state.map.edges.map((edge) => `${edge.from}-${edge.to}`)).toContain('n3-n4');
+  });
+
+  it('puts a point just beside a wreck, and takes the wreck only on its sign', () => {
+    const map = empty('sitemap');
+    map.nodes.push({ ...cave([[0, 0]]).nodes[0], id: 'w', type: 'object', object_kind: 'boat' });
+    const e = editor(map);
+    e.state.setTool('station');
+    const wreck = { on: 'node', id: 'w' } as const;
+    e.tap(3.9, 0, wreck);
+    expect(e.state.selection).toEqual([wreck]);
+    expect(e.state.map.nodes).toHaveLength(1);
+    e.tap(5, 0, wreck);
+    expect(e.state.map.nodes).toHaveLength(2);
+    expect(e.state.map.nodes[1]).toMatchObject({ x: 5, y: 0 });
   });
 
   it('lays a cave line station after station, and on open water points alone', () => {

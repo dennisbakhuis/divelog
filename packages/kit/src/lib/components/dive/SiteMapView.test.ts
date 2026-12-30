@@ -577,6 +577,28 @@ describe('SiteMapView labels and opening view', () => {
     high.mockRestore();
   });
 
+  it('sets a length beside the dot that bends the route there', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+    ];
+    const above = (mids: number[]) => {
+      const { target, destroy } = render(SiteMapView, {
+        map,
+        onact: () => {},
+        extras: [{ id: 'route:1', points, handles: [0, 1], mids }],
+        selection: [{ on: 'extra', id: 'route:1' }] as Hit[],
+      });
+      const [first, second] = [...target.querySelectorAll('text.distance')].map((text) =>
+        Number(text.getAttribute('y')),
+      );
+      destroy();
+      return [first < 0, second < 0];
+    };
+    expect(above([0])).toEqual([true, false]);
+    expect(above([])).toEqual([false, false]);
+  });
+
   it('shows the whole drawing in the editor', () => {
     const target = document.createElement('div');
     const app = mount(SiteMapView, { target, props: { map: lake, editable: true } });

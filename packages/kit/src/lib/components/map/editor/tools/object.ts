@@ -24,13 +24,13 @@ export function placeObject(state: EditorState, at: { x: number; y: number }) {
   state.followWith('object', added.id);
 }
 
-/** The object a tap is on, rather than beside. */
-function under(state: EditorState, act: Act): string | null {
+/** The object a tap is on, rather than beside; `room` is how far off its sign that still is. */
+export function under(state: EditorState, act: Act, room = ON_ANOTHER): string | null {
   if (act.hit.on !== 'node') return null;
   const node = findNode(state.map, act.hit.id);
   if (!node || !isObjectNode(node)) return null;
   const k = state.env.pixel();
-  const reach = Math.max((ON_ANOTHER + SIGN) * k, (node.size ?? 0) / 2);
+  const reach = Math.max((room + SIGN) * k, (node.size ?? 0) / 2);
   return Math.hypot(node.x - act.x, node.y - act.y) <= reach ? node.id : null;
 }
 

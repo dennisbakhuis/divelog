@@ -344,7 +344,9 @@
     <SelectField
       label="Kind"
       value={line.kind}
-      options={options(LINE_KINDS)}
+      options={options(LINE_KINDS).map((k) =>
+        k.value === 'line' ? { ...k, label: 'Rope / guide line' } : k,
+      )}
       onchange={(v) => ed.patchLine({ kind: v as LineKind })}
     />
   </div>

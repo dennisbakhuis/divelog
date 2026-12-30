@@ -1882,6 +1882,14 @@
     return box.y + box.h <= at.y ? ('above' as const) : ('below' as const);
   }
 
+  /** How far a text on a line steps aside for the dot that bends it there. */
+  function offDot(at: MapPoint): number {
+    const dotted = acts && acting.handles.some((h) => apartOn(h, at) < 6 && h.hit.on === 'mid');
+    return dotted ? 14 * k : 0;
+  }
+
+  const apartOn = (a: MapPoint, b: MapPoint) => Math.hypot(a.x - b.x, a.y - b.y) / k;
+
   function lineText(line: MapLine): string {
     const base = line.label || depthLabel(line.depth);
     if (!base) return '';
@@ -2039,7 +2047,7 @@
     <text
       class="distance"
       x={mid.x}
-      y={mid.y}
+      y={mid.y - offDot(mid)}
       font-size={SOUNDING * k}
       dominant-baseline="central"
       text-anchor="middle"
@@ -2294,7 +2302,7 @@
               <text
                 class={['line-label', { land: line.kind === 'shoreline' }]}
                 x={at.x}
-                y={at.y}
+                y={at.y - offDot(at)}
                 font-size={(line.label ? NAME - 1 : SOUNDING) * k}
                 dominant-baseline="central"
                 text-anchor="middle"

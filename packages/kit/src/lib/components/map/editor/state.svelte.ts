@@ -942,7 +942,8 @@ function lastLineKind(map: SiteMap): LineKind | undefined {
   return map.lines.at(-1)?.kind;
 }
 
-/** Short words, so a phone shows most kinds without a swipe. */
+/** The kinds of line, the usual ones first, so a phone shows them without a swipe. */
+const USUAL_LINES: LineKind[] = ['shoreline', 'depth', 'line', 'path', 'wall', 'pipe'];
 const SHORT: Partial<Record<LineKind, string>> = {
   shoreline: 'Shore',
   depth: 'Contour',
@@ -952,7 +953,10 @@ const SHORT: Partial<Record<LineKind, string>> = {
 
 /** The kinds as chips, the last used first. */
 export function kindChips(tool: 'line' | 'area', first: string) {
-  const all = tool === 'line' ? LINE_KINDS : AREA_KINDS;
+  const all =
+    tool === 'line'
+      ? USUAL_LINES.map((kind) => LINE_KINDS.find((k) => k.kind === kind)!)
+      : AREA_KINDS;
   const short = (kind: string, label: string) =>
     (tool === 'line' && SHORT[kind as LineKind]) || label.split(' / ')[0];
   return [...all.filter((k) => k.kind === first), ...all.filter((k) => k.kind !== first)].map(

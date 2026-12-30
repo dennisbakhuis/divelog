@@ -7,11 +7,14 @@ import type { EditorCommand } from '#lib/core/ui/editor-keys.js';
 import { stationHint } from '../hints.js';
 import { legKey, type EditorState } from '../state.svelte.js';
 import { dragThing } from './move.js';
+import { under } from './object.js';
 import { commonCommand, details, remove } from './select.js';
 import type { Action, Tool } from './types.js';
 
 /** How far beside the last point the space bar places the next, in pixels. */
 const BESIDE = 30;
+/** How far off the sign of an object a tap still means the object, in pixels. */
+const ON_OBJECT = 4;
 
 const joinedEnd = (state: EditorState) => !!state.note && 'joined' in state.note;
 
@@ -98,7 +101,9 @@ function tap(act: Act, state: EditorState) {
   }
   if (hit.on === 'node') {
     const node = findNode(state.map, hit.id)!;
-    if (isObjectNode(node) || state.water || state.numbers) state.select(hit);
+    // A spot just beside a wreck is a place of its own.
+    if (isObjectNode(node) && !under(state, act, ON_OBJECT)) place(state, act);
+    else if (isObjectNode(node) || state.water || state.numbers) state.select(hit);
     else tapStation(state, hit.id);
     return;
   }
