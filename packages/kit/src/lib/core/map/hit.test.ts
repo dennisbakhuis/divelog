@@ -247,6 +247,15 @@ describe('what a drag takes', () => {
     expect(held(402, 470, { ...touch, selection, visible: box(100) })).toEqual(band);
   });
 
+  it('bends a route by the middle of a leg at once with a mouse, not near its ends', () => {
+    const extras = [{ ...route, pull: true, handles: [], closed: false }];
+    const bend = { on: 'mid', of: 'extra', id: 'route', index: 0 };
+    expect(held(110, 702, mouse, { extras })).toEqual(bend);
+    expect(held(20, 702, mouse, { extras })).toBeNull();
+    expect(held(110, 702, touch, { extras })).toBeNull();
+    expect(held(110, 702, mouse, { extras: [{ ...extras[0], pull: false }] })).toBeNull();
+  });
+
   it('follows what an extra allows', () => {
     const at = (drag: Extra['drag'], options: HoldOptions, y = 700) =>
       held(100, y, options, { extras: [{ ...route, drag, handles: [], closed: false }] });

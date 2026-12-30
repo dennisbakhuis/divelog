@@ -102,6 +102,7 @@ export function extrasFor(state: OverlayState, pointer: 'touch' | 'mouse'): Extr
       closed: !!part.closed,
       handles: pointer === 'mouse' ? [] : handles,
       mids: part.id === active ? (stretch ? mids : []) : [],
+      pull: pointer === 'mouse' && isFree(state, part),
     });
     if (pointer === 'mouse')
       for (const i of handles)

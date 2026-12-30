@@ -142,6 +142,20 @@ describe('Route on open water', () => {
     expect(desk.parts[0].points).toHaveLength(2);
   });
 
+  it('gives a mouse the middle of a free route to bend, and never one that follows a line', () => {
+    route.act(tap(0, 0), desk);
+    route.act(tap(100, 0), desk);
+    const pulls = (pointer: 'mouse' | 'touch') =>
+      extrasFor(desk, pointer).find((e) => e.id.startsWith('part:'))?.pull;
+    expect([pulls('mouse'), pulls('touch')]).toEqual([true, false]);
+    const hit = { on: 'mid', of: 'extra', id: `part:${desk.parts[0].id}`, index: 0 } as const;
+    select.act(drag('end', hit, 50, 40), desk);
+    expect(desk.parts[0].points).toHaveLength(3);
+    on(CAVE);
+    route.act(tapNode(CAVE, 'c'), desk);
+    expect(pulls('mouse')).toBe(false);
+  });
+
   it('keeps a line drawn by hand as one step', () => {
     const points = Array.from({ length: 30 }, (_, i) => ({ x: i * 5, y: Math.sin(i / 4) * 30 }));
     route.act(stroke(points), desk);

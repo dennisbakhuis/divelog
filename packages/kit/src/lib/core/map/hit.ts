@@ -547,7 +547,15 @@ export function heldAt(scene: Scene, x: number, y: number, options: HoldOptions)
   const { hit } = first;
   const atOnce =
     hit.on === 'node' || hit.on === 'pin' || (hit.on === 'text' && hit.part !== 'length');
-  return atOnce ? hit : null;
+  return atOnce ? hit : pulledLeg(hit, extras);
+}
+
+/** The leg of a route that a mouse bends at once, by about its middle. */
+function pulledLeg(hit: Hit, extras: Map<string, Extra>): Hit | null {
+  if (hit.on !== 'extra' || hit.at === undefined || !extras.get(hit.id)?.pull) return null;
+  const share = hit.at % 1;
+  if (share < 0.25 || share > 0.75) return null;
+  return { on: 'mid', of: 'extra', id: hit.id, index: Math.floor(hit.at) };
 }
 
 /** With one point selected its line or area is as good as selected. */

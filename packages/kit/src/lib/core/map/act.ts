@@ -65,6 +65,8 @@ export type Extra = {
    * when it is closed (a picture being placed); `never` takes taps only (a shape being drawn).
    */
   drag?: 'at-once' | 'selected' | 'never';
+  /** A mouse bends a leg by about its middle, without selecting it first. */
+  pull?: boolean;
 };
 
 /**
