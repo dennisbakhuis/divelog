@@ -641,6 +641,23 @@
 <svelte:window onbeforeunload={beforeUnload} />
 
 <section class="editor-page">
+  {#if restored && draft && openId !== null}
+    <div class="restored" role="status">
+      <p>{restoredWords}</p>
+      <span class="answers">
+        <button
+          type="button"
+          class="dl-btn dl-btn-solid dl-btn-sm"
+          onclick={() => (expanded = true)}
+        >
+          Go on drawing
+        </button>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
+          Discard it
+        </button>
+      </span>
+    </div>
+  {/if}
   <div class="head">
     <h2>Drawn maps</h2>
     <div class="actions">
@@ -676,24 +693,6 @@
       This site has no coordinates yet: set them under Details to start from OpenStreetMap and place
       new maps on the globe.
     </p>
-  {/if}
-
-  {#if restored && draft && openId !== null}
-    <div class="restored" role="status">
-      <p>{restoredWords}</p>
-      <span class="answers">
-        <button
-          type="button"
-          class="dl-btn dl-btn-solid dl-btn-sm"
-          onclick={() => (expanded = true)}
-        >
-          Go on drawing
-        </button>
-        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
-          Discard it
-        </button>
-      </span>
-    </div>
   {/if}
 
   {#if said && !expanded}

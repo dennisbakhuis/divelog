@@ -122,6 +122,14 @@
     <button type="button" class="dl-chip" onclick={onpicture}>Save as picture</button>
   </div>
 
+  <TextField
+    label="Title"
+    of="more-title"
+    value={ed.map.title}
+    placeholder={defaultTitle(ed.map.kind)}
+    oninput={(v) => ed.commit({ ...ed.map, title: v.slice(0, 120) }, 'title')}
+  />
+
   {#if history}
     <section>
       <h3>Earlier versions</h3>
@@ -254,13 +262,6 @@
 
   <section>
     <h3>This map</h3>
-    <TextField
-      label="Title"
-      of="more-title"
-      value={ed.map.title}
-      placeholder={defaultTitle(ed.map.kind)}
-      oninput={(v) => ed.commit({ ...ed.map, title: v.slice(0, 120) }, 'title')}
-    />
     <SelectField
       label="Map of"
       value={ed.map.kind}
