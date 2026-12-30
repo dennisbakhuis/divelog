@@ -259,6 +259,25 @@ describe('Mark', () => {
     expect(desk.wantsText).toBe(1);
   });
 
+  it('takes an object only when its sign was tapped, not beside it or on its name', () => {
+    on(drawn({ shore: [-80, -80], ship: [0, 0] }, [], 'sitemap'));
+    const ship = desk.shownMap!.nodes.find((n) => n.id === 'ship')!;
+    Object.assign(ship, { type: 'object', object_kind: 'boat', label: 'Ship' });
+    desk.use('mark');
+    desk.markKind = 'scooter';
+    const far = 30 * desk.k;
+    const near = 5 * desk.k;
+    mark.act(tap(near, 0, node('ship')), desk);
+    mark.act(tap(far, 0, node('ship')), desk);
+    mark.act(tap(0, far, { on: 'text', part: 'name', of: node('ship') }), desk);
+    expect(desk.overlay.pins.map((p) => [p.x, p.y])).toEqual([
+      [0, 0],
+      [far, 0],
+      [0, far],
+    ]);
+    expect(desk.overlay.pins.map((p) => p.on)).toEqual([['ship'], undefined, undefined]);
+  });
+
   it('alternates a scooter left and picked up, without selecting it', () => {
     desk.use('mark');
     desk.markKind = 'scooter';

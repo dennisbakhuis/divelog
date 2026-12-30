@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { flushSync } from 'svelte';
 import NumberField from './NumberField.svelte';
 import { render } from '../ui/__fixtures__/test-utils.js';
 
@@ -52,6 +53,24 @@ describe('NumberField', () => {
     input.blur();
     input.focus();
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+    destroy();
+  });
+
+  it('replaces the number of the next thing that is tapped while the keyboard is open', () => {
+    const props = $state({ label: 'Depth, m', value: 12, of: 'a', framed: true, oninput() {} });
+    const { target, destroy } = render(NumberField, props);
+    document.body.append(target);
+    const input = target.querySelector('input')!;
+    input.focus();
+    input.setSelectionRange(2, 2);
+    Object.assign(props, { of: 'b', value: 10.7 });
+    flushSync();
+    expect(input.value).toBe('10.7');
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
+    input.setSelectionRange(1, 1);
+    props.value = 1;
+    flushSync();
+    expect(input.selectionEnd! - input.selectionStart!).toBe(0);
     destroy();
   });
 });

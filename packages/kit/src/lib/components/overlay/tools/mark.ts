@@ -8,7 +8,7 @@ import type { Act } from '#lib/core/map/act.js';
 import type { HintState } from '../hints.js';
 import type { OverlayState } from '../state.svelte.js';
 import { markName, removeChosen, select } from './select.js';
-import { hitsOf, reachOf } from './spot.js';
+import { distance, hitsOf, reachOf } from './spot.js';
 import type { Tool } from './types.js';
 
 /** Where a mark goes: on the station or line of a cave, on an object in open water. */
@@ -16,9 +16,11 @@ function anchorFor(state: OverlayState, act: Act): OverlayPoint {
   const map = state.shownMap!;
   const reach = reachOf(state, act.pointer);
   if (state.cave) return spotAt(map, state.snap(act), reach);
-  const hit = hitsOf(act).find((h) => h.on === 'node');
+  // Only on the sign itself: a name, or the wide edge a finger may miss by, means the spot beside it.
+  const hit = [act.hit, ...act.under].find((h) => h.on === 'node');
   const node = hit?.on === 'node' ? map.nodes.find((n) => n.id === hit.id) : undefined;
-  if (node && isObjectNode(node)) return { x: node.x, y: node.y, on: [node.id] };
+  if (node && isObjectNode(node) && distance(node, act) <= reach)
+    return { x: node.x, y: node.y, on: [node.id] };
   return spotAt(map, state.snap(act), reach, true);
 }
 

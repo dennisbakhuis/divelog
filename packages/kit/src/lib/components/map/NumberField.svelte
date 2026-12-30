@@ -61,6 +61,14 @@
     });
   });
 
+  // Another thing was tapped while the keyboard stood open: what is typed next replaces its number.
+  let held = untrack(() => of);
+  $effect(() => {
+    if (of === held) return;
+    held = of;
+    if (framed && element && document.activeElement === element) element.select();
+  });
+
   function read(typed: string): number | null | undefined {
     const next = parseNumber(typed);
     return positive && typeof next === 'number' && next <= 0 ? undefined : next;

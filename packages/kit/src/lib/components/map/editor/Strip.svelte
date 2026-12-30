@@ -382,13 +382,21 @@
   :global(.map-frame:not(.wide)) .cave:has(.grow :global(:focus)) .more {
     display: none;
   }
+  /* Depth, name and kind can be read; the widths are a swipe of the row away. */
   :global(.map-frame:not(.wide)) .cave:not(.drawing) {
-    --dl-field-width: 64px;
-    & :global(.dl-field) {
-      padding-inline: 5px 4px;
-    }
+    display: flex;
+    flex: 1 1 0;
+    gap: inherit;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    --dl-field-width: 96px;
     & .more > :global(.choose) {
-      --dl-field-width: 84px;
+      --dl-field-width: 118px;
+    }
+    & .slot.grow > :global(*) {
+      flex: none;
+      width: 124px;
     }
   }
   .shot {
