@@ -133,56 +133,58 @@
   {#if ed.map.origin || underlays.length || onAdd}
     <section>
       <h3>Trace over</h3>
-      {#if underlays.length}
+      <div class="trace">
+        {#if underlays.length}
+          <div class="row">
+            {#each underlays as u (u.ref)}
+              <button
+                type="button"
+                class="tile"
+                aria-pressed={underlay?.ref === u.ref}
+                onclick={() => choose(u.ref)}
+              >
+                <img src={u.href} alt="" />
+                <span class="caption">{u.label}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
         <div class="row">
-          {#each underlays as u (u.ref)}
+          {#if onAdd}
+            <label class="dl-chip file">
+              {adding ? 'Adding the picture…' : 'Add a picture'}
+              <input
+                type="file"
+                accept={PHOTO_TYPES}
+                disabled={adding}
+                onchange={(e) => onAdd(e.currentTarget.files?.[0])}
+              />
+            </label>
+          {/if}
+          {#if locator.offered}
             <button
               type="button"
-              class="tile"
-              aria-pressed={underlay?.ref === u.ref}
-              onclick={() => choose(u.ref)}
+              class="dl-chip"
+              aria-busy={locator.busy}
+              disabled={locator.busy}
+              onclick={locator.trace}
             >
-              <img src={u.href} alt="" />
-              <span>{u.label}</span>
+              {locator.busy
+                ? 'Drawing the locator map…'
+                : locator.shown
+                  ? 'Re-render the locator map'
+                  : 'Locator map'}
             </button>
-          {/each}
+          {/if}
+          {#if underlay || locator.shown}
+            <button type="button" class="dl-chip" onclick={() => choose('')}>None</button>
+          {/if}
+          {#if underlay}
+            <button type="button" class="dl-chip" onclick={() => startPicture(ed)}>
+              Move the picture
+            </button>
+          {/if}
         </div>
-      {/if}
-      <div class="row">
-        {#if onAdd}
-          <label class="dl-chip file">
-            {adding ? 'Adding the picture…' : 'Add a picture'}
-            <input
-              type="file"
-              accept={PHOTO_TYPES}
-              disabled={adding}
-              onchange={(e) => onAdd(e.currentTarget.files?.[0])}
-            />
-          </label>
-        {/if}
-        {#if locator.offered}
-          <button
-            type="button"
-            class="dl-chip"
-            aria-busy={locator.busy}
-            disabled={locator.busy}
-            onclick={locator.trace}
-          >
-            {locator.busy
-              ? 'Drawing the locator map…'
-              : locator.shown
-                ? 'Re-render the locator map'
-                : 'Locator map'}
-          </button>
-        {/if}
-        {#if underlay || locator.shown}
-          <button type="button" class="dl-chip" onclick={() => choose('')}>None</button>
-        {/if}
-        {#if underlay}
-          <button type="button" class="dl-chip" onclick={() => startPicture(ed)}>
-            Move the picture
-          </button>
-        {/if}
       </div>
       {#if locator.error}<p class="error" role="alert">{locator.error}</p>{/if}
       {#if locator.shown}
@@ -393,6 +395,30 @@
     width: 100%;
     height: 64px;
     object-fit: cover;
+  }
+  .caption {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .trace {
+    display: grid;
+    gap: var(--dl-space-3);
+    min-width: 0;
+  }
+  /* On a phone the pictures and their buttons share a row, so the earlier versions are in view. */
+  @media (pointer: coarse) {
+    .trace {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: var(--dl-space-2);
+    }
+    .trace .row {
+      display: contents;
+    }
   }
   .file {
     position: relative;

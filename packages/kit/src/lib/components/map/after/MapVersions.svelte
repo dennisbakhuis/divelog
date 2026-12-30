@@ -188,6 +188,9 @@
   p {
     margin: 0;
   }
+  .versions {
+    min-width: 0;
+  }
   ul {
     list-style: none;
     margin: 0;
@@ -235,6 +238,33 @@
   .only {
     color: var(--dl-color-text-muted);
     font-size: var(--dl-text-label);
+  }
+  /* On a phone three versions stand side by side; the older ones are a swipe to the left. */
+  @media (pointer: coarse) {
+    ul {
+      flex-direction: row;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+    }
+    li {
+      flex: 0 0 calc((100% - 12px) / 3);
+      min-width: 0;
+    }
+    li button {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+      height: 100%;
+    }
+    li .picture {
+      width: 100%;
+      height: 48px;
+    }
+    .words > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
   :global(dialog.dl-version .dl-dialog-panel) {
     height: 100%;
