@@ -75,4 +75,15 @@ describe('DiveFilters', () => {
     expect(pinned.textContent?.replace(/\s+/g, ' ').trim()).toBe('site: mex-x , remove filter');
     expect(pinned.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
+
+  it('forgets a search when the page is left before it ran', () => {
+    const { target, props } = filters(EMPTY_FILTER, 12);
+    const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'ressel';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    destroy!();
+    destroy = undefined;
+    vi.advanceTimersByTime(1000);
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
 });

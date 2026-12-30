@@ -73,6 +73,7 @@
   // What was typed before the page was ready came without an event.
   onMount(() => {
     if (q !== filter.q) onSearch();
+    return () => clearTimeout(timer);
   });
 
   function regionLabel(id: string): string {

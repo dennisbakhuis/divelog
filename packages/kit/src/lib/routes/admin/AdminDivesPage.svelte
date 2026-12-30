@@ -80,7 +80,10 @@
   }
 
   // What was typed before the page was ready came without an event.
-  onMount(onSearch);
+  onMount(() => {
+    if (q.trim() !== data.query.q) onSearch();
+    return () => clearTimeout(timer);
+  });
 
   function searchNow(e: KeyboardEvent) {
     if (e.key !== 'Enter') return;

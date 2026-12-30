@@ -175,6 +175,17 @@ describe('AdminDivesPage', () => {
     unmount(app);
   });
 
+  it('forgets a search when the page is left before it ran', () => {
+    vi.useFakeTimers();
+    const { target, app } = render();
+    const search = target.querySelector<HTMLInputElement>('#dl-dives-q')!;
+    search.value = 'cabouy';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    void unmount(app);
+    vi.advanceTimersByTime(1000);
+    expect(goto).not.toHaveBeenCalled();
+  });
+
   it('sorts by a column and flips it on a second click', () => {
     const { target, app } = render({ query: { ...DEFAULT_LIST_QUERY, sort: 'depth' } });
     const depth = button(target, 'Depth');
