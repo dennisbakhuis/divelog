@@ -119,6 +119,7 @@
   const drawn = $derived(
     !!value &&
       (!!shown?.pieces.length ||
+        !!value.parts?.length ||
         !!value.route.length ||
         !!value.path.length ||
         !!value.pins.length),

@@ -60,5 +60,7 @@ describe('the hint row', () => {
     e.state.setTool('select');
     e.tapNode('n1');
     expect(e.hint()).toBe('Boat. Drag it to move it. The round handle turns and sizes it.');
+    e.state.setName('Sloop');
+    expect(e.hint()).toBe('Sloop. Drag it, or its name. The round handle turns and sizes it.');
   });
 });

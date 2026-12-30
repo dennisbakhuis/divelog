@@ -5,6 +5,7 @@
   import { beforeNavigate, goto, refreshAll } from '$app/navigation';
   import { resumeNavigation } from '#lib/components/dive/follow.js';
   import { page } from '$app/state';
+  import { LOCATOR_MAP } from '#lib/core/dive/overlay.js';
   import {
     adminApi,
     adminJson,
@@ -1258,12 +1259,24 @@
 
   let refreshing = $state(false);
 
+  async function freshSite(id: string) {
+    const fresh = await adminJson<Site>(adminApi('sites', id));
+    sites = sites.map((s) => (s.id === fresh.id ? fresh : s));
+    return fresh;
+  }
+
+  // The list of sites may be older than the map the dive is drawn on.
+  onMount(() => {
+    const on = form.map_annotation?.map_id;
+    if (site && on && on !== LOCATOR_MAP && !siteMaps.some((m) => m.id === on))
+      void freshSite(site.id).catch(() => {});
+  });
+
   async function refreshMaps() {
     if (!site) return;
     refreshing = true;
     try {
-      const fresh = await adminJson<Site>(adminApi('sites', site.id));
-      sites = sites.map((s) => (s.id === fresh.id ? fresh : s));
+      const fresh = await freshSite(site.id);
       const drawn = fresh.maps.filter((m) => m.collection === 'drawn' && m.drawn).length;
       announce(drawn ? `${drawn} drawn map${drawn === 1 ? '' : 's'}` : 'Still no drawn map');
     } catch (err) {

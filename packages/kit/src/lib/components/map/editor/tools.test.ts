@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TEXT_KIND } from './state.svelte.js';
+import { kindChips, TEXT_KIND } from './state.svelte.js';
 import type { Act } from '#lib/core/map/act.js';
 import { toolOf } from './tools/index.js';
 import { startPicture } from './tools/picture.js';
@@ -12,6 +12,14 @@ const line = [
   { x: 20, y: 0 },
   { x: 20, y: 20 },
 ];
+
+describe('the kinds as chips', () => {
+  it('have short words, the last used first', () => {
+    const words = kindChips('line', 'wall').map((chip) => chip.label);
+    expect(words).toEqual(['Wall', 'Shore', 'Contour', 'Path', 'Pipe', 'Rope / line']);
+    expect(kindChips('area', 'sand').map((chip) => chip.label)[0]).toBe('Sand');
+  });
+});
 
 describe('station and point', () => {
   it('opens the name of the first object with a mouse too, but never its depth', () => {
@@ -321,7 +329,9 @@ describe('select', () => {
     e.tap(3, 0, text);
     expect(e.hint()).toBe('Drag the name to a better place.');
     e.drag(text, { x: 3, y: 0 }, { x: 5, y: 2 });
-    expect(e.node('n1')).toMatchObject({ label_dx: 2, label_dy: 2 });
+    expect(e.node('n1'), 'from where it stood').toMatchObject({ label_dx: 5, label_dy: 2 });
+    e.drag(text, { x: 5, y: 2 }, { x: 5, y: 3 });
+    expect(e.node('n1')).toMatchObject({ label_dx: 5, label_dy: 3 });
     e.action('Put it back');
     expect(e.node('n1')).not.toHaveProperty('label_dx');
   });

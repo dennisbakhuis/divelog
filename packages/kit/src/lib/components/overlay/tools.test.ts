@@ -441,6 +441,19 @@ describe('The turning point', () => {
   });
 });
 
+describe('What is said of a note', () => {
+  it('no longer asks for a text once there is one', () => {
+    on(CAVE);
+    desk.use('mark');
+    mark.act(tapNode(CAVE, 'c'), desk);
+    const hint = () => hintFor(mark.hint(desk), true);
+    expect(hint().text).toBe('Type the note, or tap for the next one.');
+    const [pin] = desk.overlay.pins;
+    desk.commit({ ...desk.overlay, pins: [{ ...pin, note: 'found the jump' }] });
+    expect(hint()).toEqual({ strong: 'found the jump.', text: 'Tap for the next one.' });
+  });
+});
+
 describe('A mark moved with the arrow keys', () => {
   it.each([
     ['a station', { node: 'b' }],

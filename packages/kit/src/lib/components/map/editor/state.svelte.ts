@@ -942,10 +942,20 @@ function lastLineKind(map: SiteMap): LineKind | undefined {
   return map.lines.at(-1)?.kind;
 }
 
+/** Short words, so a phone shows most kinds without a swipe. */
+const SHORT: Partial<Record<LineKind, string>> = {
+  shoreline: 'Shore',
+  depth: 'Contour',
+  path: 'Path',
+  line: 'Rope / line',
+};
+
 /** The kinds as chips, the last used first. */
 export function kindChips(tool: 'line' | 'area', first: string) {
   const all = tool === 'line' ? LINE_KINDS : AREA_KINDS;
+  const short = (kind: string, label: string) =>
+    (tool === 'line' && SHORT[kind as LineKind]) || label.split(' / ')[0];
   return [...all.filter((k) => k.kind === first), ...all.filter((k) => k.kind !== first)].map(
-    (k) => ({ value: k.kind, label: k.label }),
+    ({ kind, label }) => ({ value: kind, label: short(kind, label) }),
   );
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { knownMark, MARK_GROUPS, MARK_KINDS, markLabel, markText } from './marks.js';
+import { knownMark, MARK_GROUPS, MARK_KINDS, markLabel, markOffer, markText } from './marks.js';
 import {
   findChoices,
   guessKind,
@@ -180,5 +180,23 @@ describe('a name without an object', () => {
     expect(legendFor(map)).toEqual([]);
     expect(mapSummary(map)).toBe('0 objects · max 9 m');
     expect(mapThumb(map)?.objects).toBeUndefined();
+  });
+});
+
+describe('a note that is really a mark', () => {
+  it.each([
+    ['Scooters left', 'scooter_left'],
+    ['the scooter picked up again', 'scooter_picked_up'],
+    ['Stage dropped here.', 'cylinder_left'],
+    ['our tanks were picked up', 'cylinder_picked_up'],
+    ['Scooter left of the wreck', null],
+    ['turned left', null],
+    ['found the jump', null],
+  ])('%s', (note, kind) => {
+    expect(markOffer({ note })).toBe(kind);
+  });
+
+  it('is not offered for what is a mark already', () => {
+    expect(markOffer({ kind: 'seen', note: 'scooter left' })).toBeNull();
   });
 });

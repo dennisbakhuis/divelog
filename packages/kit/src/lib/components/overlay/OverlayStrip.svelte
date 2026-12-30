@@ -7,7 +7,7 @@
   import TextField from '#lib/components/map/frame/TextField.svelte';
   import '#lib/components/map/frame/frame.css';
   import { MARK_SIGNS } from '#lib/core/dive/signs.js';
-  import type { MarkKind } from '#lib/core/dive/marks.js';
+  import { markLabel, markOffer, type MarkKind } from '#lib/core/dive/marks.js';
   import { updatePin, type DiveMapPin } from '#lib/core/dive/sitemap.js';
   import { kindAt, legsOnLine } from './handles.js';
   import type { OverlayState } from './state.svelte.js';
@@ -51,6 +51,12 @@
 
   const change = (id: string, patch: Partial<DiveMapPin>, field: string) =>
     desk.commit(updatePin(desk.overlay, id, patch), `${field}:${id}`);
+
+  /** The note says what it is, so it becomes that; the next mark is what comes after it. */
+  function takeOffer(p: DiveMapPin, kind: MarkKind) {
+    desk.markKind = kind.startsWith('scooter') ? 'scooter' : 'cylinder';
+    change(p.id, { kind, note: '' }, 'kind');
+  }
 
   const TILES = [
     ['note', 'Note', 'note'],
@@ -157,17 +163,22 @@
       oninput={(note) => change(p.id, { note: note.slice(0, 200) }, 'note')}
     />
   </div>
-  <NumberField
-    label="Depth"
-    framed
-    of={p.id}
-    value={p.depth ?? null}
-    bind:element={depthField}
-    oninput={(depth) => {
-      if (depth === null || (depth >= 0 && depth <= 400))
-        change(p.id, { depth: depth ?? undefined }, 'depth');
-    }}
-  />
+  {const offer = $derived(markOffer(p))}
+  {#if offer}
+    {@render button(markLabel(offer), () => takeOffer(p, offer))}
+  {:else}
+    <NumberField
+      label="Depth"
+      framed
+      of={p.id}
+      value={p.depth ?? null}
+      bind:element={depthField}
+      oninput={(depth) => {
+        if (depth === null || (depth >= 0 && depth <= 400))
+          change(p.id, { depth: depth ?? undefined }, 'depth');
+      }}
+    />
+  {/if}
 {/snippet}
 
 <div class="overlay-strip">

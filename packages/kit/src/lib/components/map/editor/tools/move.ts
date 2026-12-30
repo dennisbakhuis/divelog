@@ -15,6 +15,7 @@ import {
   dragHandle,
   insertPoint,
   middleOfThings,
+  labelAnchor,
   moveLabel,
   objectHandle,
   turnObject,
@@ -211,10 +212,16 @@ export function dragThing(act: Drag, state: EditorState): boolean {
     state.dragTo((start) => {
       const items = named.kind === 'node' ? start.nodes : start[`${named.kind}s`];
       const item = items.find((i) => i.id === named.id);
-      return moveLabel(start, named, {
-        dx: (item?.label_dx ?? 0) + act.dx,
-        dy: (item?.label_dy ?? 0) + act.dy,
-      });
+      const placed = item?.label_dx != null || item?.label_dy != null;
+      const from = placed ? null : labelAnchor(start, named);
+      // A name not yet moved stands beside its thing, so it goes from there and not from the middle.
+      return moveLabel(
+        start,
+        named,
+        from
+          ? { dx: act.x - from.x, dy: act.y - from.y }
+          : { dx: (item?.label_dx ?? 0) + act.dx, dy: (item?.label_dy ?? 0) + act.dy },
+      );
     }, phase);
     return true;
   }

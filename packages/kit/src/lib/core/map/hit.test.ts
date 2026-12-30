@@ -1,6 +1,7 @@
+import { createPointing } from './pointing.js';
 import { describe, expect, it } from 'vitest';
 import { normalizeSiteMap, type SiteMap } from '../dive/sitemap.js';
-import type { Extra, Hit } from './act.js';
+import type { Act, Extra, Hit } from './act.js';
 import {
   handlesOf,
   heldAt,
@@ -188,6 +189,34 @@ describe('what a drag takes', () => {
     expect(held(-27, 0, { ...touch, selection: [node('a')] })).toEqual(node('a'));
     expect(held(-29, 0, { ...touch, selection: [node('a')] })).toBeNull();
     expect(held(90, 0, { ...touch, selection: [node('a')] })).toBeNull();
+  });
+
+  it('takes the name beside the chosen thing alone with a finger', () => {
+    const name: Hit = { on: 'text', of: node('a'), part: 'name' };
+    expect(held(40, -40, { ...touch, selection: [node('a')] })).toEqual(name);
+    expect(held(0, 0, { ...touch, selection: [node('a')] })).toEqual(node('a'));
+    expect(held(40, -40, touch), 'not chosen: the finger pans').toBeNull();
+    expect(held(40, -40, { ...touch, selection: [node('a'), node('b')] })).not.toEqual(name);
+  });
+
+  it('moves a name from its own middle, wherever on it the pointer went down', () => {
+    const acts: Act[] = [];
+    const { gesture } = createPointing({
+      toMap: ({ x, y }) => ({ x, y }),
+      scene: () => scene(),
+      view: () => ({ k: 1, turn: 0, visible: { minX: -99, minY: -99, maxX: 99, maxY: 99 } }),
+      selection: () => [],
+      empty: () => 'pan',
+      join: () => false,
+      act: (act) => void acts.push(act),
+      change: () => {},
+      busy: () => {},
+    });
+    const down = { id: 1, x: 30, y: -36, kind: 'mouse' as const, button: 0, shift: false };
+    gesture.down(down);
+    gesture.move(1, { x: 10, y: -46 });
+    gesture.up(1, { x: 10, y: -46 });
+    expect(acts.at(-1)).toMatchObject({ type: 'drag', phase: 'end', x: 20, y: -50 });
   });
 
   it('takes stations, objects, marks and names at once with a mouse, lines when selected', () => {

@@ -516,7 +516,7 @@ export function heldAt(scene: Scene, x: number, y: number, options: HoldOptions)
   const p = { x, y };
   const found = find(scene, p, options, touch ? HOLD : 0);
 
-  const free = ({ hit, inside }: Found): boolean => {
+  const free = ({ hit, inside, d }: Found): boolean => {
     if (hit.on === 'nothing') return false;
     const shape = shapeOf(hit);
     const extra = shape?.of === 'extra' ? extras.get(shape.id) : undefined;
@@ -524,6 +524,9 @@ export function heldAt(scene: Scene, x: number, y: number, options: HoldOptions)
     if (extra?.drag === 'at-once') return true;
     if (hit.on === 'point' || hit.on === 'mid') return true;
     if (hit.on === 'text' && hit.part === 'length') return false;
+    // The name beside a chosen thing goes alone, as it does under a mouse.
+    if (touch && d === 0 && hit.on === 'text' && hit.part === 'name' && hasHit(selection, hit.of))
+      return selection.length === 1;
     if (!hasHit(selection, hit)) return selection.length === 1 && holdsShape(selection[0], hit);
     if (!inside || hit.on !== 'area') return true;
     const box = scene.index.areas.get(hit.id)?.box;
@@ -566,6 +569,12 @@ export function placeOf(
     return a && b ? between(a, b, hit.at) : null;
   }
   return hit.on === 'point' || hit.on === 'mid' ? pointOf(scene, hit) : null;
+}
+
+/** The middle of a text as it stands on the map. */
+export function middleOfText(scene: Pick<Scene, 'texts'>, hit: Hit): MapPoint | null {
+  if (hit.on !== 'text') return null;
+  return spotOf(scene.texts.find((t) => t.part === hit.part && sameHit(t.of, hit.of)));
 }
 
 function pointOf(scene: Pick<Scene, 'index' | 'extras'>, hit: Handle['hit']): MapPoint | null {

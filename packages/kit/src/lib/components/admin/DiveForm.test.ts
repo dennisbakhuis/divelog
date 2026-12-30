@@ -968,6 +968,44 @@ describe('DiveForm save flow', () => {
     localStorage.clear();
   });
 
+  it('fetches the site again for a drawing on a map that its list does not have yet', async () => {
+    const map = fakeMap({ id: 'm1', revision: 2, title: 'Practice line' });
+    const old = fakeSite({ id: 'mex-tortuga', maps: [] });
+    const parts = [
+      {
+        id: 'r1',
+        points: [
+          { x: 0, y: 0 },
+          { x: 5, y: 0 },
+        ],
+        stretches: [],
+      },
+    ];
+    const drawn = {
+      map_id: 'm1',
+      revision: 2,
+      route: [],
+      turn: null,
+      pins: [],
+      path: [],
+      turn_at: null,
+      note: '',
+      parts,
+    };
+    const calls = fakeFetch({
+      'GET /api/v1/admin/sites/mex-tortuga': json({ ...old, maps: [drawnRef(map)] }),
+    });
+    const { target, app } = render({
+      dive: fakeDiveAdmin({ site_id: 'mex-tortuga', map_annotation: drawn }),
+      sites: [old],
+    });
+    expect(button(target, 'Remove route')).toBeDefined();
+    await settle();
+    expect(calls.filter((c) => c.url === '/api/v1/admin/sites/mex-tortuga')).toHaveLength(1);
+    expect(target.querySelector('.route-editor .caption')?.textContent).toBe('Practice line');
+    unmount(app);
+  });
+
   it('draws again after the drawing was removed with the form, without a false conflict', async () => {
     const map = fakeMap({ id: 'm1', revision: 2 });
     const site = fakeSite({ id: 'mex-tortuga', maps: [drawnRef(map)] });

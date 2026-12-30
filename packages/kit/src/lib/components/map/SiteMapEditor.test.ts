@@ -396,7 +396,7 @@ describe('SiteMapEditor areas', () => {
     };
     const { tap, drag, hint, last, destroy } = mountEditor({ value: map });
     tap(30, 8);
-    expect(hint()).toContain('Drag a point, or the dot between two for a bend.');
+    expect(hint()).toContain('Drag it, a point, or a dot for a bend.');
     drag([40, 0], [60, 0]);
     expect(last().areas[0].points[1]).toEqual({ x: 60, y: 0 });
     destroy();
@@ -881,6 +881,21 @@ describe('SiteMapEditor the keyboard within the tap', () => {
     view.pick('Object');
     view.press('All objects');
     expect(active()).not.toBe(view.frame.querySelector('.picker input[type="search"]'));
+  });
+});
+
+describe('SiteMapEditor the kinds of a line', () => {
+  it('stay in their place when one is chosen', () => {
+    const view = mountEditor({ value: emptySiteMap('sitemap', ORIGIN) });
+    view.pick('Line');
+    const chips = () => [
+      ...view.frame.querySelectorAll<HTMLButtonElement>('[aria-label="Kind of line"] button'),
+    ];
+    const before = chips().map((chip) => chip.textContent?.trim());
+    chips().at(-1)!.click();
+    flushSync();
+    expect(chips().at(-1)!.getAttribute('aria-checked')).toBe('true');
+    expect(chips().map((chip) => chip.textContent?.trim())).toEqual(before);
   });
 });
 

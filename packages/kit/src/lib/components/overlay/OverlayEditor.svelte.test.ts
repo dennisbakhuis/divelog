@@ -262,6 +262,19 @@ describe('OverlayEditor on a site map', () => {
     ed.destroy();
   });
 
+  it('makes a sign of a note that says a scooter was left, and picks it up at the next tap', () => {
+    const ed = editor([lake]);
+    ed.press('Mark');
+    expect(ed.hint()).toBe('Pick a sign, then click where it was.');
+    ed.at(10, 10);
+    ed.write(ed.field('1. Text'), 'scooters left');
+    ed.press('Scooter left');
+    expect(ed.current()?.pins[0]).toMatchObject({ kind: 'scooter_left', note: '' });
+    ed.at(40, 10);
+    expect(ed.current()?.pins.map((p) => p.kind)).toEqual(['scooter_left', 'scooter_picked_up']);
+    ed.destroy();
+  });
+
   it('cuts a free route off at the point chosen with End here, and gives it back', () => {
     const ed = editor([lake]);
     for (const x of [0, 30, 60]) ed.at(x, 0);
@@ -364,7 +377,7 @@ describe('OverlayEditor on a site map', () => {
     ed.at(5, 5, { on: 'pin', id: ed.current()!.pins[0].id });
     expect(ed.hint()).toBe('1. Note. Drag it.');
     ed.at(90, 90);
-    expect(ed.hint()).toBe('Click the route or a mark to change it. Click a point to end there.');
+    expect(ed.hint()).toBe('Click the route or a mark to change it, or a point and then End here.');
     expect(ed.current()?.pins).toHaveLength(1);
     ed.destroy();
   });

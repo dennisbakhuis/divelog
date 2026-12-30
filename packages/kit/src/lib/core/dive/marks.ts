@@ -97,3 +97,18 @@ export function markText(pin: { kind?: string | null; note: string }): string {
 export function markLabel(kind: string | null | undefined): string {
   return BY_KIND.get(knownMark(kind))!.label;
 }
+
+const GEAR = /^(?:(?:the|our|my) )?(scooters?|dpvs?|cylinders?|tanks?|stages?)\b/;
+const LEFT = /\b(?:left|dropped|parked)(?: here)?$/;
+const PICKED_UP = /\b(?:picked up|collected)(?: again)?(?: here)?$/;
+
+/** The mark a note describes in full: "Scooters left" is a scooter that was left. */
+export function markOffer(pin: { kind?: string | null; note: string }): MarkKind | null {
+  if (knownMark(pin.kind) !== 'note') return null;
+  const words = pin.note.trim().toLowerCase().replace(/[.!]$/, '');
+  const gear = GEAR.exec(words)?.[1];
+  if (!gear || words.split(/\s+/).length > 6) return null;
+  const thing = /^(?:scooter|dpv)/.test(gear) ? 'scooter' : 'cylinder';
+  if (PICKED_UP.test(words)) return `${thing}_picked_up`;
+  return LEFT.test(words) ? `${thing}_left` : null;
+}

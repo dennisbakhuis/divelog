@@ -6,7 +6,7 @@
 import type { MapPoint } from '../dive/sitemap.js';
 import type { Act, EmptyDrag, Hit } from './act.js';
 import { createGesture, type Press, type Step, type ViewChange } from './gesture.js';
-import { heldAt, hitsAt, joinsAt, placeOf, type Scene } from './hit.js';
+import { heldAt, hitsAt, joinsAt, middleOfText, placeOf, type Scene } from './hit.js';
 import type { Point } from './viewport.js';
 
 export const NOTHING: Hit = { on: 'nothing' };
@@ -79,7 +79,7 @@ export function createPointing(host: PointingHost) {
     if (phase === 'start') {
       held = taken(from) ?? NOTHING;
       start = host.toMap(from);
-      place = placeOf(host.scene(), held);
+      place = placeOf(host.scene(), held) ?? middleOfText(host.scene(), held);
     }
     const now = host.toMap(to);
     const [dx, dy] = phase === 'cancel' ? [0, 0] : [now.x - start.x, now.y - start.y];

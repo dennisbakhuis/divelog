@@ -66,7 +66,8 @@ export function selectHint(state: EditorState): Hint {
   if (node && isObjectNode(node)) {
     if (kindOffer(node)) return say(`It is called "${node.label}".`);
     const name = node.label || objectLabel(node.object_kind);
-    return say('Drag it to move it. The round handle turns and sizes it.', `${name}.`);
+    const moved = node.label ? 'Drag it, or its name.' : 'Drag it to move it.';
+    return say(`${moved} The round handle turns and sizes it.`, `${name}.`);
   }
   if (node) return say(`${stationWords(map, node)}. Drag it to move it.`);
   const edge = state.edge;
@@ -82,14 +83,14 @@ export function selectHint(state: EditorState): Hint {
     const shape = state.line ?? state.area!;
     return say(`Point ${point.index + 1} of ${shape.points.length}. Drag it.`);
   }
-  const bend = 'Drag a point, or the dot between two for a bend.';
+  const bend = 'Drag it, a point, or a dot for a bend.';
   const line = state.line;
   if (line) {
     const word = { depth: 'contour', shoreline: 'shoreline', path: 'dive path' }[
       line.kind as string
     ];
-    const kind = word ?? { wall: 'wall', pipe: 'pipe', line: 'guide line' }[line.kind as string];
-    return say(`${article(kind ?? 'line')}, ${Math.round(lineLength(line))} m long. ${bend}`);
+    const kind = word ?? { wall: 'wall', pipe: 'pipe', line: 'line' }[line.kind as string];
+    return say(`${article(kind ?? 'line')}, ${Math.round(lineLength(line))} m. ${bend}`);
   }
   const area = state.area;
   if (area) return say(`An area, ${squareMetres(area)} m². ${bend}`);

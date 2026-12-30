@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import MapGlyph from '#lib/components/dive/MapGlyph.svelte';
   import {
     AREA_KINDS,
@@ -62,6 +63,15 @@
     const extra = NODE_TYPES.find((t) => t.type === node.type);
     return extra ? [...list, extra] : list;
   }
+
+  /** In the order they had when the tool was taken: a chosen kind stays under the finger. */
+  const chips = $derived.by(() => {
+    const tool = ed.tool === 'line' ? 'line' : 'area';
+    return kindChips(
+      tool,
+      untrack(() => (tool === 'line' ? ed.kindOfLine : ed.areaKind)),
+    );
+  });
 
   const options = (list: readonly { kind: string; label: string }[]) =>
     list.map((k) => ({ value: k.kind, label: k.label }));
@@ -213,7 +223,7 @@
   {#if !ed.draft.length && !ed.going}
     <Chips
       label={ed.tool === 'line' ? 'Kind of line' : 'Kind of area'}
-      items={kindChips(ed.tool as 'line' | 'area', chosen)}
+      items={chips}
       value={chosen}
       onpick={pickShape}
     />

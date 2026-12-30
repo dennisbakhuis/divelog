@@ -88,7 +88,7 @@ export function hintFor(state: HintState, touch: boolean): Hint {
     case 'going-on':
       return { text: 'Going on from the end. Undo takes it back.' };
     case 'select-none':
-      return { text: `${Tap} the route or a mark to change it. ${Tap} a point to end there.` };
+      return { text: `${Tap} the route or a mark to change it, or a point and then End here.` };
     case 'stretch':
       if (state.off)
         return {
@@ -111,7 +111,7 @@ export function hintFor(state: HintState, touch: boolean): Hint {
     case 'mark':
       return { strong: `${state.number}. ${state.name}.`, text: 'Drag it.' };
     case 'mark-none':
-      return { text: `${Tap} where it was.` };
+      return { text: `Pick a sign, then ${tap} where it was.` };
     case 'mark-placed':
       return state.typing
         ? state.name === 'Note'
