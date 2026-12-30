@@ -115,6 +115,20 @@
 </script>
 
 <div class="more">
+  <!-- First what is only a tap: on a phone the rest of this list is a swipe away. -->
+  <div class="row">
+    {#if viewHref}<a class="dl-chip" href={viewHref}>View</a>{/if}
+    <button type="button" class="dl-chip" onclick={onprint}>Print</button>
+    <button type="button" class="dl-chip" onclick={onpicture}>Save as picture</button>
+  </div>
+
+  {#if history}
+    <section>
+      <h3>Earlier versions</h3>
+      {@render history()}
+    </section>
+  {/if}
+
   {#if ed.map.origin || underlays.length || onAdd}
     <section>
       <h3>Trace over</h3>
@@ -304,13 +318,6 @@
     />
   </section>
 
-  {#if history}
-    <section>
-      <h3>Earlier versions</h3>
-      {@render history()}
-    </section>
-  {/if}
-
   {#if onNote}
     <section>
       <TextField
@@ -322,12 +329,6 @@
       />
     </section>
   {/if}
-
-  <div class="row">
-    {#if viewHref}<a class="dl-chip" href={viewHref}>View</a>{/if}
-    <button type="button" class="dl-chip" onclick={onprint}>Print</button>
-    <button type="button" class="dl-chip" onclick={onpicture}>Save as picture</button>
-  </div>
 
   <div class="row">
     <button type="button" class="dl-chip" onclick={onkeys}>Keys</button>

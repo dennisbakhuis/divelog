@@ -41,24 +41,6 @@
 </script>
 
 <div class="more">
-  {#if maps.length > 1}
-    <section>
-      <h3>Maps of this site</h3>
-      <div class="tiles">
-        {#each maps as map (map.id)}
-          <button
-            type="button"
-            class="tile"
-            aria-pressed={map.id === current?.id}
-            onclick={() => onmap(map)}
-          >
-            <SiteMapThumb {map} />
-            <span>{map.title || defaultTitle(map.kind)}</span>
-          </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
   {#if oncopy && current}
     <section>
       <h3>Copy from a dive</h3>
@@ -79,6 +61,24 @@
           {/each}
         </div>
       {/if}
+    </section>
+  {/if}
+  {#if maps.length > 1}
+    <section>
+      <h3>Maps of this site</h3>
+      <div class="tiles">
+        {#each maps as map (map.id)}
+          <button
+            type="button"
+            class="tile"
+            aria-pressed={map.id === current?.id}
+            onclick={() => onmap(map)}
+          >
+            <SiteMapThumb {map} />
+            <span>{map.title || defaultTitle(map.kind)}</span>
+          </button>
+        {/each}
+      </div>
     </section>
   {/if}
   {#if note !== null}

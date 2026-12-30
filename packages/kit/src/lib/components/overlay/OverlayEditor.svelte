@@ -63,7 +63,7 @@
   import { OverlayState, type Draw, type ToolName } from './state.svelte.js';
   import { mark } from './tools/mark.js';
   import { going, route } from './tools/route.js';
-  import { extrasFor, select, selectionFor } from './tools/select.js';
+  import { extrasFor, firstStretch, select, selectionFor } from './tools/select.js';
   import type { Tool } from './tools/types.js';
 
   const { urls } = getDivelog();
@@ -116,7 +116,12 @@
     onsaved?: (annotation: DiveMapAnnotation | null) => void;
   } = $props();
 
-  const animals = OBJECT_KINDS.filter((o) => o.group === 'Animals');
+  // What a lake here shows most comes first: a phone has room for three without a swipe.
+  const OFTEN = ['pike', 'fish', 'eel'];
+  const often = (kind: string) => (OFTEN.includes(kind) ? OFTEN.indexOf(kind) : OFTEN.length);
+  const animals = OBJECT_KINDS.filter((o) => o.group === 'Animals').sort(
+    (a, b) => often(a.kind) - often(b.kind),
+  );
   const TOOLS: Record<ToolName, Tool> = { select, route, mark };
   const desk = new OverlayState();
   let view = $state<ReturnType<typeof SiteMapView>>();
@@ -527,6 +532,9 @@
     ghost = (old.parts ?? []).map((p) => p.points);
     desk.commit(placed.overlay);
     desk.use('select');
+    // Taken hold of already: a finger can put a bend right without a tap on the route first.
+    const first = desk.parts.find((p) => p.points.length > 1);
+    if (first) desk.select(firstStretch(desk, first));
     anew = null;
     const missing = placed.missing[0]?.text;
     if (missing) tell(missing);

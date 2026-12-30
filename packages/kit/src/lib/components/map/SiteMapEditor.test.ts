@@ -915,6 +915,9 @@ describe('SiteMapEditor the bar and More', () => {
     const view = mountEditor({ viewHref: '/x' });
     view.press('More');
     expect(view.button('Save as picture')).toBeDefined();
+    expect(view.frame.querySelector('.more')!.firstElementChild!.textContent).toContain(
+      'Save as picture',
+    );
     expect(view.frame.querySelector('a.dl-chip[href="/x"]')?.textContent).toBe('View');
     view.press('Print');
     expect(print).toHaveBeenCalled();

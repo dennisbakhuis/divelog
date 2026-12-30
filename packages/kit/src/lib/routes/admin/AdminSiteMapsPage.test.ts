@@ -389,6 +389,13 @@ describe('AdminSiteMapsPage unsaved work', () => {
     expect(second.target.textContent).toContain('Your unsaved drawing from');
     expect(second.target.textContent).not.toContain('was saved elsewhere');
     expect(second.button('Save map')!.disabled).toBe(false);
+    const notice = second.target.querySelector('.restored')!;
+    const go = [...notice.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Go on drawing',
+    )!;
+    go.click();
+    await settle();
+    expect(second.target.querySelector<HTMLDialogElement>('dialog.map-frame')!.open).toBe(true);
     second.button('Discard it')!.click();
     await settle();
     expect(kept.size).toBe(0);

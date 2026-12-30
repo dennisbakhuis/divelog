@@ -193,6 +193,14 @@
             </a>{/if}
         </div>
       {/if}
+      {#if owner && editHref}
+        <a
+          class="dl-btn dl-btn-ghost dl-btn-sm edit"
+          href="{editHref}?edit={encodeURIComponent(drawn.id)}"
+        >
+          Edit map
+        </a>
+      {/if}
       <SiteMapView
         map={drawn}
         title="{active.title} of {siteName}"
@@ -207,14 +215,6 @@
         turn={selected?.view?.shown.turn ?? null}
         pins={selected?.view?.shown.pins ?? []}
       />
-      {#if owner && editHref}
-        <a
-          class="dl-btn dl-btn-ghost dl-btn-sm edit"
-          href="{editHref}?edit={encodeURIComponent(drawn.id)}"
-        >
-          Edit map
-        </a>
-      {/if}
       {#if selected && !selected.view}
         <p class="muted prose">
           This dive was drawn on an older map. Open the dive to see its route on that one.

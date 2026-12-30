@@ -65,6 +65,11 @@ describe('"Edit map" under the drawn map', () => {
       disconnect() {}
     } as unknown as typeof ResizeObserver;
     const { target, destroy } = page('owner@example.com');
+    const edit = [...target.querySelectorAll('a')].find((a) =>
+      a.textContent?.includes('Edit map'),
+    )!;
+    const map = target.querySelector('svg.sitemap')!;
+    expect(edit.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(links(target).map((a) => a.getAttribute('href'))).toEqual([
       '/admin/sites/nld-example/maps?edit=nld-example-1',
     ]);

@@ -681,9 +681,18 @@
   {#if restored && draft && openId !== null}
     <div class="restored" role="status">
       <p>{restoredWords}</p>
-      <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
-        Discard it
-      </button>
+      <span class="answers">
+        <button
+          type="button"
+          class="dl-btn dl-btn-solid dl-btn-sm"
+          onclick={() => (expanded = true)}
+        >
+          Go on drawing
+        </button>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={close}>
+          Discard it
+        </button>
+      </span>
     </div>
   {/if}
 
@@ -950,6 +959,11 @@
   }
   .restored p {
     margin: 0;
+  }
+  .answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .head {
     display: flex;

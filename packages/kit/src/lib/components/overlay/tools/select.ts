@@ -66,6 +66,15 @@ function stretchAt(state: OverlayState, part: OverlayPart, leg: number) {
   return { from, to };
 }
 
+/** The first stretch of a part, chosen as a tap on it does. */
+export const firstStretch = (state: OverlayState, part: OverlayPart): Chosen => ({
+  type: 'stretch',
+  part: part.id,
+  ...stretchAt(state, part, 0),
+  leg: 0,
+  at: 0.5,
+});
+
 // ── what the drawing gets to take hold of ───────────────────────────────────
 
 /**

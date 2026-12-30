@@ -33,6 +33,7 @@ type Props = Partial<{
   siteId: string;
   saved: DiveMapAnnotation | null;
   help: OverlayHelp | null;
+  oldMap: SiteMapOut | null;
 }>;
 
 function editor(maps: SiteMapOut[], props: Props = {}) {
@@ -52,6 +53,7 @@ function editor(maps: SiteMapOut[], props: Props = {}) {
       },
       saves: props.saves ?? false,
       help: props.help ?? null,
+      oldMap: props.oldMap ?? null,
       number: props.number ?? null,
       get open() {
         return state.open;
@@ -220,6 +222,23 @@ describe('OverlayEditor on a site map', () => {
     expect(strip.firstElementChild!.contains(ed.field('1. Text'))).toBe(true);
     expect(strip.querySelectorAll('.dl-chip').length).toBeGreaterThan(3);
     ed.destroy();
+  });
+
+  it('offers first what is seen most, within reach of a phone', () => {
+    const ed = editor([lake]);
+    ed.press('Mark');
+    ed.press('Seen');
+    ed.at(10, 10);
+    const chips = [...ed.dialog().querySelectorAll('.overlay-strip .dl-chip')];
+    expect(chips.slice(0, 3).map((c) => c.textContent?.trim())).toEqual(['Pike', 'Fish', 'Eel']);
+  });
+
+  it('has the dives to copy from above the other maps under More', () => {
+    const ed = editor([lake, { ...lake, id: 'two', title: 'Two' }]);
+    ed.press('Lake');
+    ed.press('More');
+    const heads = [...ed.dialog().querySelectorAll('.more h3')].map((h) => h.textContent);
+    expect(heads).toEqual(['Copy from a dive', 'Maps of this site']);
   });
 
   it('writes a mark note as it is typed, with the keyboard in the field at once', () => {
@@ -738,6 +757,23 @@ describe('OverlayEditor, nothing lost', () => {
       [150, 0],
       [200, 0],
     ]);
+  });
+
+  it('takes hold of the route it placed on a map drawn anew', () => {
+    const value: DiveMapAnnotation = {
+      ...note(''),
+      map_id: 'one',
+      pins: [],
+      route: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c' },
+      ],
+    };
+    const now = { ...CAVE, revision: 4 };
+    const help = { state: 'look', reason: '', old_map: true, was: CAVE } as unknown as OverlayHelp;
+    const ed = editor([now], { ...saves, value, help, oldMap: CAVE });
+    ed.press('Place it on the new map');
+    expect(ed.dialog().querySelector('.overlay-strip [aria-label="How you went"]')).not.toBeNull();
   });
 
   it('stores an overlay that needs a look and looks right with one press', async () => {
