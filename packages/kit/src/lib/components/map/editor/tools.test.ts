@@ -641,6 +641,7 @@ describe('placing the picture', () => {
     e.tap(0, 0);
     e.tap(100, 0);
     expect(e.env.focus).toHaveBeenCalledWith('metres');
+    expect(e.hint()).toContain('The ring at the corner turns the picture.');
     e.state.picture = { ...e.state.picture!, metres: '50' };
     e.state.finishPicture();
     expect(e.state.map.underlay!.scale).toBeCloseTo(0.1, 6);

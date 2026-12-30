@@ -161,6 +161,8 @@ export function objectHint(state: EditorState): Hint {
 }
 
 export function pictureHint(state: EditorState): Hint {
+  if (state.picture?.spots.length === 2)
+    return say('Type the metres between them. The ring at the corner turns the picture.');
   return say(
     `Drag the picture to its place. ${tapWord(state)} two spots you know the distance between.`,
   );
