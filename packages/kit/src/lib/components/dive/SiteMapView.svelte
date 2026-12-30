@@ -505,6 +505,19 @@
     };
     return fitView(beside, zone, most, 0);
   });
+  /** The north arrow stands top right, or top left when the opening view has the dive there. */
+  const compassX = $derived.by(() => {
+    const right = box.maxX - 24 * unit;
+    const left = box.minX + 24 * unit;
+    if (!zone?.single || (buttons && buttons.y < 90 && buttons.x < 90)) return right;
+    const taken = (x: number) =>
+      zone.points.some((point) => {
+        const px = (home.a * point.x + home.e - x) / unit;
+        const py = (home.d * point.y + home.f - box.minY) / unit - 34;
+        return Math.abs(px) < 26 && Math.abs(py) < 40;
+      });
+    return taken(right) && !taken(left) ? left : right;
+  });
   /** An editor starts small and may need room: it zooms out until some 2 km are in view. */
   const leastZoom = $derived(Math.min(MIN_ZOOM, steady ? width / 2000 : home.a));
   let shownHeight = 0;
@@ -1571,12 +1584,11 @@
   /** The controls, compass and scale bar, in pixels from the SVG's corner, with a margin. */
   function overlays(controlBox: LabelBox | null): LabelBox[] {
     const blocks: LabelBox[] = controlBox ? [controlBox] : [];
-    const right = letterbox.x + width / hk;
     const bottom = letterbox.y + height / hk;
     const turn = ((rotation - map.north) * Math.PI) / 180;
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
-    const centre = { x: right - 24, y: letterbox.y + 36 };
+    const centre = { x: letterbox.x + (compassX - box.minX) / hk, y: letterbox.y + 36 };
     const spin = ([x, y]: [number, number]) => ({
       x: centre.x + x * cos - y * sin,
       y: centre.y + x * sin + y * cos,
@@ -2659,11 +2671,7 @@
         </g>
       {/if}
     </g>
-    <g
-      class="compass"
-      transform="translate({box.maxX - 24 * hk} {box.minY + 36 * hk})"
-      font-size={12 * hk}
-    >
+    <g class="compass" transform="translate({compassX} {box.minY + 36 * hk})" font-size={12 * hk}>
       <g transform="rotate({-map.north + rotation})">
         <line x1="0" y1={12 * hk} x2="0" y2={-12 * hk} />
         <path d="M0 {-16 * hk} L{5 * hk} {-4 * hk} L{-5 * hk} {-4 * hk} Z" />

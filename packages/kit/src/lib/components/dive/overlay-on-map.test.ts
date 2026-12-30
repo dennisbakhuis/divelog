@@ -430,6 +430,20 @@ describe('What a dive has beyond its map', () => {
     return { left, top, width, height, scale, e, f };
   }
 
+  it('has the north arrow top right, or top left when the dive is there', () => {
+    const compassAt = (to: { x: number; y: number }) => {
+      const lake = draw({ a: [0, 0], b: [90, 0], c: [90, 80], d: [0, 80] }, ['a-b', 'c-d']);
+      const pieces = [{ points: [{ x: 5, y: 78 }, to], phase: 'in' as const, kind: null }];
+      const { target, destroy } = render(SiteMapView, { map: lake, title: 'Map', pieces });
+      const { left, width } = opening(target);
+      const shift = target.querySelector('.compass')!.getAttribute('transform')!;
+      destroy();
+      return (Number(shift.match(/-?[\d.]+/)![0]) - left) / width;
+    };
+    expect(compassAt({ x: 90, y: 0 })).toBeGreaterThan(0.9);
+    expect(compassAt({ x: 130, y: 0 })).toBeLessThan(0.1);
+  });
+
   it('has arrows where they can be told apart, or else one line with them', () => {
     const lines = ['a-b', 'b-c', 'c-d'];
     const legs = [
