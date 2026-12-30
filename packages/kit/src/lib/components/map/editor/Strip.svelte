@@ -394,6 +394,7 @@
     }
     & :global(.unit) {
       font-size: 0;
+      line-height: 0;
     }
     & .more > :global(.choose) {
       --dl-field-width: 108px;
