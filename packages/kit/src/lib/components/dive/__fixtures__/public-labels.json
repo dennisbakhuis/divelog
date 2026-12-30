@@ -7,7 +7,7 @@
     "Way in | 0 -16.9 middle",
     "Arch | 0 -16.9 middle",
     "Big room | 0 -16.9 middle",
-    "Far end | 0 25.3 middle",
+    "Far end | 0 -16.9 middle",
     "↓9 m | 12 3.9 start",
     "↓11 m | 12 3.9 start"
   ],
@@ -15,6 +15,7 @@
     "20 m | 75.2 0 middle",
     "12 m | 195.5 0 middle",
     "13 m | 289.4 0 middle",
+    "18 m | 406 0 middle",
     "8 m | 248.1 30.1 middle",
     "9 m | 263.1 94 middle",
     "Arch | 0 -16.9 middle",
@@ -74,7 +75,6 @@
   ],
   "level with a dive, phone x1": [
     "20 m | 47 0 middle",
-    "13 m | 180.9 0 middle",
     "Way in | -12 4.2 end",
     "Arch | 0 -16.9 middle",
     "Big room | 0 25.3 middle",
@@ -174,7 +174,7 @@
     "The underwater house | 19 4.2 start",
     "Platform | -19 4.2 end",
     "↓7 m | -19 21.5 end",
-    "Bus | 19 4.2 start",
+    "Bus | 0 -23.9 middle",
     "Sloop | 0 -23.9 middle",
     "↓9 m | 0 -6.7 middle",
     "Christmas tree | -19 4.2 end"

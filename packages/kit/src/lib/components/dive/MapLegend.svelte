@@ -184,7 +184,8 @@
     stroke-dasharray: 4 2;
   }
   .area.other {
-    fill: color-mix(in srgb, var(--dl-color-text) 18%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-text) 65%, transparent);
+    fill: color-mix(in srgb, var(--dl-tag-night) 26%, transparent);
+    stroke: var(--dl-tag-night);
+    stroke-dasharray: 6 2 1 2;
   }
 </style>

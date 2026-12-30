@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { arrowPath } from '#lib/core/dive/signs.js';
+  import { arrowPath, arrowShift } from '#lib/core/dive/signs.js';
   import type { MapPoint } from '#lib/core/dive/sitemap.js';
   import type { RoutePiece } from '#lib/core/dive/overlay-view.js';
 
@@ -8,6 +8,7 @@
     turnAt = null,
     endAt = null,
     k,
+    lengths = false,
   }: {
     /** The stretches of a dive that are not a whole line of the map. */
     pieces: RoutePiece[];
@@ -17,6 +18,8 @@
     endAt?: MapPoint | null;
     /** One CSS pixel in map units. */
     k: number;
+    /** Lengths are written in the middle of the lines: the arrows stand before them. */
+    lengths?: boolean;
   } = $props();
 
   type Arrow = { x: number; y: number; angle: number };
@@ -25,11 +28,13 @@
   function arrows(points: MapPoint[], share: number): Arrow[] {
     const legs = points.slice(1).map((b, i) => {
       const a = points[i];
+      const long = Math.hypot(b.x - a.x, b.y - a.y);
+      const at = lengths && long ? 0.5 - (arrowShift(long / k) * k) / long : share;
       return {
-        x: a.x + (b.x - a.x) * share,
-        y: a.y + (b.y - a.y) * share,
+        x: a.x + (b.x - a.x) * at,
+        y: a.y + (b.y - a.y) * at,
         angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
-        long: Math.hypot(b.x - a.x, b.y - a.y),
+        long,
       };
     });
     const roomy = legs.filter((leg) => leg.long > 24 * k);

@@ -687,3 +687,9 @@ export function objectSign(kind: ObjectKind): { family: SignFamily; parts: Sign 
 /** An arrow on a route, pointing right, for `k` map units in a pixel. */
 export const arrowPath = (k: number): string =>
   `M${-5 * k} ${-4.5 * k}L${5 * k} 0L${-5 * k} ${4.5 * k}Z`;
+
+/** How far before the middle of a leg its arrow stands when a length is written there, in pixels. */
+export const arrowShift = (leg: number): number => Math.max(0, Math.min(32, leg / 2 - 12));
+
+/** The pixels a leg needs to carry its arrows and its length. */
+export const LEG_WITH_LENGTH = 88;

@@ -62,9 +62,27 @@
   );
   const map = $derived('nodes' in source ? source : EMPTY);
 
-  const extent = $derived(mapBounds(map, 0));
+  /** The drawing with the dive on it, which may go past the drawing. */
+  const extent = $derived.by(() => {
+    const drawn = mapBounds(map, 0);
+    const dive = [
+      ...(annotation?.path ?? []),
+      ...pieces.flatMap((piece) => piece.points),
+      ...(turnAt ? [turnAt] : []),
+    ];
+    return {
+      minX: Math.min(drawn.minX, ...dive.map((p) => p.x)),
+      minY: Math.min(drawn.minY, ...dive.map((p) => p.y)),
+      maxX: Math.max(drawn.maxX, ...dive.map((p) => p.x)),
+      maxY: Math.max(drawn.maxY, ...dive.map((p) => p.y)),
+    };
+  });
   const size = $derived(Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY, 1));
-  const box = $derived(mapBounds(map, Math.max(4, size * 0.08)));
+  const box = $derived.by(() => {
+    const edge = Math.max(4, size * 0.08);
+    const { minX, minY, maxX, maxY } = extent;
+    return { minX: minX - edge, minY: minY - edge, maxX: maxX + edge, maxY: maxY + edge };
+  });
   const viewBox = $derived(
     outline
       ? `0 0 ${outline.w} ${outline.h}`

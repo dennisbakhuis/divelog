@@ -3,7 +3,7 @@
   import MapGlyph from './MapGlyph.svelte';
   import MarkFlag from './MarkFlag.svelte';
   import { markText } from '#lib/core/dive/marks.js';
-  import { arrowPath, flagPlate } from '#lib/core/dive/signs.js';
+  import { arrowPath, arrowShift, flagPlate, LEG_WITH_LENGTH } from '#lib/core/dive/signs.js';
   import { objectLabel } from '#lib/core/dive/objects.js';
   import EditLayer from '#lib/components/map/frame/EditLayer.svelte';
   import Loupe from '#lib/components/map/frame/Loupe.svelte';
@@ -487,7 +487,9 @@
     };
     const { dive } = zone;
     const whole = !dive || (seen(dive.minX, dive.minY) && seen(dive.maxX, dive.maxY));
-    const best = whole ? near : fitView(frame, zone, most, 0);
+    const fitted = whole ? near : fitView(frame, zone, most, 0);
+    // With nothing to come closer to, a map without a dive is shown whole, in the middle.
+    const best = !dive && fitted.a <= 1 ? IDENTITY : fitted;
     if (buttons?.width !== clientWidth) return best;
     // A route or a place under the zoom buttons: the view is made beside them.
     const { x, y, w, h } = buttons;
@@ -507,15 +509,22 @@
     const left = beside.maxX - beside.minX > width / 3 && beside.maxY - beside.minY > height / 3;
     return left ? fitView(beside, zone, most, 0) : best;
   });
+  /** The corners of the whole frame, so with the empty bands beside the drawing. */
+  const corners = $derived.by(() => {
+    const laid = clientWidth > 0 && clientHeight > 0;
+    const x = laid ? letterbox.x * unit : 0;
+    const y = laid ? letterbox.y * unit : 0;
+    return { minX: box.minX - x, minY: box.minY - y, maxX: box.maxX + x, maxY: box.maxY + y };
+  });
   /** The north arrow stands top right, or top left when the opening view has the dive there. */
   const compassX = $derived.by(() => {
-    const right = box.maxX - 24 * unit;
-    const left = box.minX + 24 * unit;
+    const right = corners.maxX - 24 * unit;
+    const left = corners.minX + 24 * unit;
     if (!zone?.single || (buttons && buttons.y < 90 && buttons.x < 90)) return right;
     const taken = (x: number) =>
       zone.points.some((point) => {
         const px = (home.a * point.x + home.e - x) / unit;
-        const py = (home.d * point.y + home.f - box.minY) / unit - 34;
+        const py = (home.d * point.y + home.f - corners.minY) / unit - 34;
         return Math.abs(px) < 26 && Math.abs(py) < 40;
       });
     return taken(right) && !taken(left) ? left : right;
@@ -551,14 +560,7 @@
   /** The grid runs on through the empty bands beside a drawing of another shape than its frame. */
   const gridBox = $derived.by(() => {
     if (!(clientWidth > 0 && clientHeight > 0)) return visible;
-    const x = letterbox.x * unit;
-    const y = letterbox.y * unit;
-    return visibleBox(view, {
-      minX: box.minX - x,
-      minY: box.minY - y,
-      maxX: box.maxX + x,
-      maxY: box.maxY + y,
-    });
+    return visibleBox(view, corners);
   });
   const MAX_GRID_LINES = 1000;
   const gridStep = $derived(
@@ -1572,14 +1574,13 @@
     null,
   );
   let controls = $state<HTMLDivElement>();
-  // How far the scale bar sits from the drawing's left edge, in pixels: clear of the control column.
+  // How far the scale bar sits from the frame's left edge, in pixels: clear of the control column.
   const scaleInset = $derived.by(() => {
     const group = chrome?.controls;
     if (!group) return 14;
-    const bottom = clientHeight - letterbox.y;
     const covered =
-      group.x < letterbox.x + 104 && group.y + group.h > bottom - 40 && group.y < bottom;
-    return covered ? Math.round(group.x + group.w - letterbox.x + 10) : 14;
+      group.x < 104 && group.y + group.h > clientHeight - 40 && group.y < clientHeight;
+    return covered ? Math.round(group.x + group.w + 10) : 14;
   });
 
   /** Where the pan-free label pixels sit on the SVG: the pan plus any letterboxing. */
@@ -1605,11 +1606,11 @@
   /** The controls, compass and scale bar, in pixels from the SVG's corner, with a margin. */
   function overlays(controlBox: LabelBox | null): LabelBox[] {
     const blocks: LabelBox[] = controlBox ? [controlBox] : [];
-    const bottom = letterbox.y + height / hk;
+    const bottom = clientHeight;
     const turn = ((rotation - map.north) * Math.PI) / 180;
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
-    const centre = { x: letterbox.x + (compassX - box.minX) / hk, y: letterbox.y + 36 };
+    const centre = { x: letterbox.x + (compassX - box.minX) / hk, y: 36 };
     const spin = ([x, y]: [number, number]) => ({
       x: centre.x + x * cos - y * sin,
       y: centre.y + x * sin + y * cos,
@@ -1629,7 +1630,7 @@
         { x: north.x + 5, y: north.y + 7 },
       ]),
     );
-    const left = letterbox.x + scaleInset;
+    const left = scaleInset;
     const base = bottom - 14;
     if (map.to_scale) {
       const bar = scaleBar / k;
@@ -1882,6 +1883,9 @@
         if (!(showDistances || (focused && onRoute(edge))) || !showDistance(edge)) continue;
         const mid = midpoint(edge);
         if (!mid) continue;
+        // On a short leg of the dive the arrows say more than the length, unless it is asked for.
+        const room = distanceChoice || acts || !routed || !onRoute(edge);
+        if (!room && edgeLength(map, edge) < LEG_WITH_LENGTH * k) continue;
         const text = distanceText(edge);
         const angle = upright(mid.angle) + turn;
         const box = rotatedBounds(screen(mid), textWidth(text, SOUNDING), lineH(SOUNDING), angle);
@@ -2085,6 +2089,9 @@
   /** Pieces of a route that keep their own shape lie over the lines, their arrows over the lengths. */
   const covered = $derived(!acts && pieces.length > 0);
 
+  /** Whether lengths are written along the lines. */
+  const lengths = $derived([...layout.keys()].some((id) => id.startsWith('e:')));
+
   /** A selected station whose own texts found no room still says what it is. */
   const untold = $derived.by(() => {
     const [hit] = picked;
@@ -2160,7 +2167,7 @@
     </g>
   {/if}
 
-  <RoutePieces {pieces} {turnAt} {endAt} {k} />
+  <RoutePieces {pieces} {turnAt} {endAt} {k} lengths={covered && lengths} />
 {/snippet}
 
 {#snippet icon(d: string)}
@@ -2437,13 +2444,18 @@
               {#if way.in && way.out}
                 <line class="way-dash" x1={ends.a.x} y1={ends.a.y} x2={ends.b.x} y2={ends.b.y} />
               {/if}
+              {const shift = $derived(
+                layout.has(`e:${edge.from}|${edge.to}`)
+                  ? -arrowShift(Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y) / k) * k
+                  : 0,
+              )}
               {#each arrowed.has(edgeKey(edge.from, edge.to)) ? way.arrows : [] as arrow (arrow.key)}
                 <path
                   class="route-arrow {arrow.phase}"
                   d={arrowPath(k)}
                   transform="translate({(ends.a.x + ends.b.x) / 2} {(ends.a.y + ends.b.y) /
                     2}) rotate({heading(ends.a, ends.b) +
-                    (arrow.back ? 180 : 0)}) translate(0 {-arrow.off * k})"
+                    (arrow.back ? 180 : 0)}) translate({shift} {-arrow.off * k})"
                 />
               {/each}
               {#if !acts && !covered}{@render measured(edge)}{/if}
@@ -2687,7 +2699,11 @@
         </g>
       {/if}
     </g>
-    <g class="compass" transform="translate({compassX} {box.minY + 36 * hk})" font-size={12 * hk}>
+    <g
+      class="compass"
+      transform="translate({compassX} {corners.minY + 36 * hk})"
+      font-size={12 * hk}
+    >
       <g transform="rotate({-map.north + rotation})">
         <line x1="0" y1={12 * hk} x2="0" y2={-12 * hk} />
         <path d="M0 {-16 * hk} L{5 * hk} {-4 * hk} L{-5 * hk} {-4 * hk} Z" />
@@ -2704,7 +2720,7 @@
     {#if map.to_scale}
       <g
         class="scale"
-        transform="translate({box.minX + scaleInset * hk} {box.maxY - 14 * hk})"
+        transform="translate({corners.minX + scaleInset * hk} {corners.maxY - 14 * hk})"
         font-size={12 * hk}
       >
         <line x1="0" y1="0" x2={scaleBar * zoom} y2="0" />
@@ -2715,8 +2731,8 @@
     {:else}
       <text
         class="not-to-scale"
-        x={box.minX + scaleInset * hk}
-        y={box.maxY - 14 * hk}
+        x={corners.minX + scaleInset * hk}
+        y={corners.maxY - 14 * hk}
         font-size={12 * hk}
       >
         not to scale
@@ -3042,8 +3058,9 @@
     stroke-dasharray: 6 3;
   }
   .area.other polygon {
-    fill: color-mix(in srgb, var(--map-ink) 18%, transparent);
-    stroke: color-mix(in srgb, var(--map-ink) 65%, transparent);
+    fill: color-mix(in srgb, var(--dl-tag-night) 26%, transparent);
+    stroke: var(--dl-tag-night);
+    stroke-dasharray: 10 3 2 3;
   }
   .editable .area {
     cursor: pointer;

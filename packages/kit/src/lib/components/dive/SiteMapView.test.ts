@@ -623,6 +623,45 @@ describe('SiteMapView labels and opening view', () => {
     expect(bottom - top).toBeGreaterThanOrEqual(Number(across) * 0.99);
   });
 
+  it('has the north arrow and the scale in the corners of the frame, also of a flat drawing', () => {
+    const flat = { ...lake, nodes: [named('p', 0, 0, 'In'), named('q', 100, 0, 'Out')] };
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const { target, destroy } = render(SiteMapView, {
+      map: { ...flat, lines: [], areas: [], to_scale: true },
+      fill: true,
+    });
+    const [, , across] = target.querySelector('svg.sitemap')!.getAttribute('viewBox')!.split(' ');
+    const [north, scale] = ['.compass', '.scale'].map((of) =>
+      Number(/ (-?[\d.]+)\)/.exec(target.querySelector(of)!.getAttribute('transform')!)![1]),
+    );
+    destroy();
+    wide.mockRestore();
+    high.mockRestore();
+    expect((scale - north) / (Number(across) / 400)).toBeCloseTo(350, 0);
+  });
+
+  it('opens a map with nothing to come closer to in the middle', () => {
+    const at = (x: number, y: number) => [
+      { x, y },
+      { x: x + 3, y },
+      { x, y: y + 3 },
+    ];
+    const areas = ['sand', 'other'].map((kind, i) => ({
+      id: kind,
+      kind,
+      label: '',
+      depth: null,
+      points: at(i * 8, i * 8),
+    })) as unknown as SiteMap['areas'];
+    const { target, destroy } = render(SiteMapView, {
+      map: { ...lake, nodes: [], edges: [], lines: [], areas },
+    });
+    const moved = target.querySelector('g.view')!.getAttribute('transform');
+    destroy();
+    expect(moved).toBe('matrix(1 0 0 1 0 0)');
+  });
+
   it('writes names and depths large enough to read', () => {
     const { target, destroy } = render(SiteMapView, {
       map: {

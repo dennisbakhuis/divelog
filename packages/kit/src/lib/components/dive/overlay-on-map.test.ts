@@ -548,4 +548,41 @@ describe('What a dive has beyond its map', () => {
     expect(scale).toBeGreaterThan(0.5);
     expect(target.innerHTML).not.toContain('Infinity');
   });
+
+  it('has the whole route in its small picture, also past the drawing', () => {
+    const past = [
+      { x: 0, y: 0 },
+      { x: 40, y: -300 },
+    ];
+    const pieces = [{ phase: 'in' as const, points: past }];
+    const { target, destroy } = render(SiteMapThumb, { map: CAVE, pieces } as never);
+    const [, top] = target.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number);
+    destroy();
+    expect(top).toBeLessThan(-300);
+  });
+
+  it('never writes a length over the arrow of a leg', () => {
+    const cave = draw({ a: [0, 0], b: [12, 0], c: [100, 0] }, ['a-b', 'b-c']);
+    const legs = [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+    ];
+    const route = routeKeys({ ...OLD, route: legs });
+    const { target, destroy } = render(SiteMapView, { map: cave, title: 'Map', legs, route });
+    const pixel = opening(target).width / 800 / opening(target).scale;
+    const lengths = [...target.querySelectorAll('.distance')].map((text) =>
+      Number(text.getAttribute('x')),
+    );
+    const arrows = [...target.querySelectorAll('.route-arrow')].map((arrow) => {
+      const [x, , , along] = arrow
+        .getAttribute('transform')!
+        .match(/-?[\d.]+(?:e-?\d+)?/g)!
+        .map(Number);
+      return x + along;
+    });
+    destroy();
+    expect(lengths).toContain(56);
+    for (const at of lengths)
+      for (const arrow of arrows) expect(Math.abs(at - arrow) / pixel).toBeGreaterThan(28);
+  });
 });
