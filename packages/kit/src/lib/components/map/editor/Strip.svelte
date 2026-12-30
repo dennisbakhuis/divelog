@@ -382,21 +382,24 @@
   :global(.map-frame:not(.wide)) .cave:has(.grow :global(:focus)) .more {
     display: none;
   }
-  /* Depth, name and kind can be read; the widths are a swipe of the row away. */
+  /* All five in one row: the units go, so that every word and number can be read. */
   :global(.map-frame:not(.wide)) .cave:not(.drawing) {
-    display: flex;
-    flex: 1 1 0;
-    gap: inherit;
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    --dl-field-width: 96px;
-    & .more > :global(.choose) {
-      --dl-field-width: 118px;
+    --dl-field-width: 56px;
+    & :global(.dl-field) {
+      padding-inline: 6px 4px;
     }
-    & .slot.grow > :global(*) {
-      flex: none;
-      width: 124px;
+    & :global(.dl-field:focus-within) {
+      padding-inline: 5px 3px;
+    }
+    & :global(.unit) {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    & .more > :global(.choose) {
+      --dl-field-width: 108px;
+    }
+    & .widths {
+      --dl-field-width: 50px;
     }
   }
   .shot {

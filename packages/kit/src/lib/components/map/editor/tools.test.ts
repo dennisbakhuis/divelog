@@ -141,7 +141,7 @@ describe('station and point', () => {
       ['n3', 'n2'],
     ]);
     expect(e.node('n3').depth).toBeNull();
-    expect(e.state.depthGuess).toBe('about 15');
+    expect(e.state.depthGuess).toBe('~15');
     expect(e.hint()).toBe('A station is in the line now. Tap where the new line goes.');
     e.tap(50, 40);
     expect(e.state.map.edges.at(-1)).toMatchObject({ from: 'n3', to: 'n4' });

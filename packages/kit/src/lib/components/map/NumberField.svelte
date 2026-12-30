@@ -50,6 +50,8 @@
     returns?: boolean;
   } = $props();
 
+  const [word, unit] = $derived(label.split(', '));
+
   let text = $state('');
   let shown = '';
   $effect.pre(() => {
@@ -87,7 +89,9 @@
 </script>
 
 <label class={{ number: !plain && !framed, 'dl-field framed': framed }}>
-  <span>{label}</span>
+  <span>
+    {word}{#if unit}<span class="unit">, {unit}</span>{/if}
+  </span>
   <input
     bind:this={element}
     {...digitsWithReturn(returns)}

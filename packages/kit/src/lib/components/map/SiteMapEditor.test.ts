@@ -797,7 +797,7 @@ describe('SiteMapEditor a station on a line', () => {
       ['n3', 'n2'],
     ]);
     expect(last().nodes[2].depth).toBeNull();
-    expect(field('Depth, m').placeholder).toBe('about 15');
+    expect(field('Depth, m').placeholder).toBe('~15');
     tap(100, 90);
     expect(last().edges.at(-1)).toMatchObject({ from: 'n3', to: 'n4' });
     destroy();

@@ -130,13 +130,6 @@
     oninput={(v) => ed.commit({ ...ed.map, title: v.slice(0, 120) }, 'title')}
   />
 
-  {#if history}
-    <section>
-      <h3>Earlier versions</h3>
-      {@render history()}
-    </section>
-  {/if}
-
   {#if ed.map.origin || underlays.length || onAdd}
     <section>
       <h3>Trace over</h3>
@@ -257,6 +250,13 @@
           {/if}
         </details>
       {/if}
+    </section>
+  {/if}
+
+  {#if history}
+    <section>
+      <h3>Earlier versions</h3>
+      {@render history()}
     </section>
   {/if}
 

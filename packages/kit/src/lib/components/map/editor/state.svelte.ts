@@ -306,7 +306,7 @@ export class EditorState {
   get depthGuess(): string {
     const node = this.node;
     const guess = node && node.depth === null ? guessDepth(this.map, node.id) : null;
-    return guess === null ? '' : `about ${guess}`;
+    return guess === null ? '' : `~${guess}`;
   }
 
   get canUndo() {
