@@ -233,12 +233,22 @@ describe('OverlayEditor on a site map', () => {
     expect(chips.slice(0, 3).map((c) => c.textContent?.trim())).toEqual(['Pike', 'Fish', 'Eel']);
   });
 
-  it('has the dives to copy from above the other maps under More', () => {
+  it('has first under More what it was opened for: the maps, or the dives to copy', async () => {
     const ed = editor([lake, { ...lake, id: 'two', title: 'Two' }]);
     ed.press('Lake');
+    const heads = () => [...ed.dialog().querySelectorAll('.more h3')].map((h) => h.textContent);
     ed.press('More');
-    const heads = [...ed.dialog().querySelectorAll('.more h3')].map((h) => h.textContent);
-    expect(heads).toEqual(['Copy from a dive', 'Maps of this site']);
+    expect(heads()).toEqual(['Maps of this site', 'Copy from a dive']);
+    ed.press('Close more');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('[]', { status: 200 })),
+    );
+    ed.press('Select');
+    ed.press('Copy from a dive');
+    await vi.waitFor(() => expect(ed.dialog().textContent).toContain('No other dive is drawn'));
+    flushSync();
+    expect(heads()).toEqual(['Copy from a dive', 'Maps of this site']);
   });
 
   it('writes a mark note as it is typed, with the keyboard in the field at once', () => {

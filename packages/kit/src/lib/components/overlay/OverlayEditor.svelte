@@ -568,9 +568,13 @@
     frameMap(desk.map!);
   }
 
-  function openCopy() {
+  /** "More" was opened to copy a dive: those stand first then, and else the maps. */
+  let copying = $state(false);
+
+  function openMore(toCopy = false) {
+    copying = toCopy;
     panelOf = 'more';
-    void loadDives();
+    if (toCopy) void loadDives();
   }
 
   const canAdd = $derived(saves && !!siteId && desk.map?.id !== LOCATOR_MAP);
@@ -894,6 +898,7 @@
     onmap={chooseMap}
     {dives}
     loading={looking}
+    {copying}
     oncopylist={() => void loadDives()}
     oncopy={desk.draw && desk.map?.id !== LOCATOR_MAP ? copy : undefined}
     note={desk.draw ? desk.overlay.note : null}
@@ -935,7 +940,7 @@
   <button
     type="button"
     class="dl-chip other"
-    onclick={() => (others.length === 1 ? chooseMap(others[0]) : (panelOf = 'more'))}
+    onclick={() => (others.length === 1 ? chooseMap(others[0]) : openMore())}
   >
     Other map
   </button>
@@ -950,7 +955,7 @@
       {photos}
       canCopy={desk.map?.id !== LOCATOR_MAP}
       {canAdd}
-      oncopy={openCopy}
+      oncopy={() => openMore(true)}
       onadd={addToMap}
       onallmarks={() => (panelOf = 'marks')}
       bind:textField
@@ -979,7 +984,7 @@
       panelOf = null;
     }}
     more={!!desk.draw}
-    onmore={() => (panelOf = 'more')}
+    onmore={() => openMore()}
     canUndo={desk.canUndo}
     canRedo={desk.canRedo}
     onundo={() => step('undo')}

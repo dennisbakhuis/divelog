@@ -12,6 +12,7 @@
     onmap,
     dives = null,
     loading = false,
+    copying = false,
     oncopylist,
     oncopy,
     note = null,
@@ -25,6 +26,8 @@
     /** The other dives drawn on this map, once asked for. */
     dives?: Copyable[] | null;
     loading?: boolean;
+    /** Opened to copy a dive: those go first. */
+    copying?: boolean;
     oncopylist?: () => void;
     oncopy?: (dive: Copyable) => void;
     /** What happened; left out when there is no drawing. */
@@ -40,7 +43,7 @@
   };
 </script>
 
-<div class="more">
+{#snippet copies()}
   {#if oncopy && current}
     <section>
       <h3>Copy from a dive</h3>
@@ -63,6 +66,10 @@
       {/if}
     </section>
   {/if}
+{/snippet}
+
+<div class="more">
+  {#if copying}{@render copies()}{/if}
   {#if maps.length > 1}
     <section>
       <h3>Maps of this site</h3>
@@ -81,6 +88,7 @@
       </div>
     </section>
   {/if}
+  {#if !copying}{@render copies()}{/if}
   {#if note !== null}
     <label class="dl-field">
       <span>What happened</span>
