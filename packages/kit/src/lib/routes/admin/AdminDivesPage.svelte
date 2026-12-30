@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -78,6 +78,9 @@
       if (q.trim() !== data.query.q) navigate({ ...data.query, q: q.trim() });
     }, 300);
   }
+
+  // What was typed before the page was ready came without an event.
+  onMount(onSearch);
 
   function searchNow(e: KeyboardEvent) {
     if (e.key !== 'Enter') return;
