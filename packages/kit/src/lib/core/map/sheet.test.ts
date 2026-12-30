@@ -245,9 +245,49 @@ describe('the kinds of legs and marks on paper', () => {
       expect.arrayContaining(['By scooter', 'At the surface', 'Scooter left', 'A pike', '2']),
     );
     expect(svg).toContain('stroke-dasharray="1 8"');
-    // Its flag on the map and in the key; the plain note keeps its number.
+    // Its flag on the map and in the key; the plain note keeps its pin.
     expect(svg.split(MARK_SIGNS.scooter_left[0][1])).toHaveLength(3);
     expect(svg.split('M0 0L-7 -12A')).toHaveLength(2);
+  });
+
+  it('have the number of their note', () => {
+    const { svg } = sheet({ overlay: [pin('A pike', 'seen'), pin('An eel', 'seen')] });
+    for (const number of ['1', '2'])
+      expect(words(svg).filter((word) => word === number)).toHaveLength(2);
+  });
+
+  it('leave a line in sight that was swum in and gone out by scooter', () => {
+    const map = lake();
+    const [a, b] = map.nodes;
+    const piece = (phase: 'in' | 'out', kind: string | null) => ({
+      phase,
+      kind,
+      points: phase === 'in' ? [a, b] : [b, a],
+    });
+    const drawn = (...pieces: ReturnType<typeof piece>[]) => {
+      const shown = { route: [], path: [], pins: [], turn: null } as unknown as DiveMapAnnotation;
+      const overlay = overlayShapes(map, { shown, pieces });
+      const lines = [...parsed(sheet({ overlay }).svg).querySelectorAll('svg svg > polyline')];
+      return lines.map((l) =>
+        ['stroke', 'stroke-width', 'stroke-dasharray'].map((at) => l.getAttribute(at)),
+      );
+    };
+    // The scooter over the solid line, with gaps in its core too.
+    const [swum, wide, core] = drawn(piece('in', null), piece('out', 'scooter'));
+    expect([swum[1], wide[1], core[0]]).toEqual(['5', '7', '#fff']);
+    expect(core[2]).toBe(wide[2]);
+    expect(core[2]).not.toBeNull();
+    // Swum back: a thin line within the core.
+    expect(drawn(piece('in', 'scooter'), piece('out', null)).map((l) => l[1])).toEqual([
+      '7',
+      '2.5',
+      '2.6',
+    ]);
+    for (const [first, second] of [
+      ['surface', null],
+      [null, 'surface'],
+    ])
+      expect(drawn(piece('in', first), piece('out', second)).at(-1)![2]).toBe('1 8');
   });
 
   it('are not in the key of a dive without them', () => {

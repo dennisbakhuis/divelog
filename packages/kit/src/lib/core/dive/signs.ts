@@ -44,6 +44,13 @@ export const flagPath = (k = 1) =>
   `M0 0L${-6 * k} ${-7 * k}H${-13 * k}V${-31 * k}H${13 * k}V${-7 * k}H${6 * k}Z`;
 /** The middle of the sign on that flag, in pixels. */
 export const FLAG_SIGN_Y = -19;
+/** The plate with the number of a mark, in pixels: on the corner of the flag, clear of its sign. */
+export const flagPlate = (number: number) => ({
+  x: 10.5,
+  y: -43.5,
+  w: 8 + 7 * String(number).length,
+  h: 15,
+});
 
 export const MARK_SIGNS: Record<MarkKind, Sign> = {
   note: [

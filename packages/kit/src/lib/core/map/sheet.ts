@@ -28,7 +28,13 @@ import {
 } from '#lib/core/dive/sitemap.js';
 import { knownMark, markText } from '#lib/core/dive/marks.js';
 import type { OverlayView } from '#lib/core/dive/overlay-view.js';
-import { flagPath, FLAG_SIGN_Y, MARK_SIGNS, type SignStyle } from '#lib/core/dive/signs.js';
+import {
+  flagPath,
+  flagPlate,
+  FLAG_SIGN_Y,
+  MARK_SIGNS,
+  type SignStyle,
+} from '#lib/core/dive/signs.js';
 import {
   PRIORITY,
   around,
@@ -205,9 +211,9 @@ export function overlayShapes(map: SiteMap, overlay: SheetOverlay): SheetShape[]
     if (whole.length > 1)
       lines.push({ way: phase, points: whole, end: '', ...(kind ? { kind } : {}) });
   }
-  // The way out goes on top, so a line swum both ways shows both; the wide line of a scooter lies
-  // under all, the dots of the surface over all.
-  const height = ({ kind }: { kind?: string }) => (!kind ? 1 : kind === 'surface' ? 2 : 0);
+  // The way out goes on top, so a line gone both ways shows both: it is thinner or has gaps. The
+  // dots of the surface go over all.
+  const height = ({ kind }: { kind?: string }) => Number(kind === 'surface');
   const shapes: SheetShape[] = lines
     .sort((a, b) => height(a) - height(b) || Number(a.way === 'out') - Number(b.way === 'out'))
     .map(({ way, points, kind }) => ({ type: 'line', way, points, ...(kind ? { kind } : {}) }));
@@ -290,8 +296,10 @@ function wayLine(list: MapPoint[], way: 'in' | 'out', kind?: string): string {
   const colour = way === 'in' ? IN : OUT;
   if (kind === 'surface') return path(list, false, colour, 4, dashed('1 8'));
   if (kind) {
-    const wide = path(list, false, colour, 7, way === 'in' ? '' : dashed('5 14'));
-    return kind === 'scooter' ? wide + path(list, false, '#fff', 2.5) : wide;
+    // The core has the same gaps, through which a way in under it shows.
+    const gaps = way === 'in' ? '' : dashed('8 14');
+    const wide = path(list, false, colour, 7, gaps);
+    return kind === 'scooter' ? wide + path(list, false, '#fff', 2.5, gaps) : wide;
   }
   return way === 'in'
     ? path(list, false, colour, 5)
@@ -309,12 +317,16 @@ const ON_FLAG: Record<SignStyle, string> = {
 };
 
 /** The flag of a mark with its sign, as the map view draws it, its tip at `at`. */
-function markFlag(kind: string, at: MapPoint, scale = 1): string {
+function markFlag(kind: string, at: MapPoint, { scale = 1, number = 0 } = {}): string {
   const parts = MARK_SIGNS[knownMark(kind)].map(
     ([style, d, turn]) =>
       `<path d="${d}" ${ON_FLAG[style]}${turn ? ` transform="rotate(${turn})"` : ''}/>`,
   );
-  return `<g transform="translate(${n(at.x)} ${n(at.y)}) scale(${n(scale)})"><path d="${flagPath()}" fill="${IN}" stroke="#fff"/><g transform="translate(0 ${FLAG_SIGN_Y})">${parts.join('')}</g></g>`;
+  const { x, y, w, h } = flagPlate(number);
+  const plate = number
+    ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="#fff" stroke="${IN}" stroke-width="1.5"/>${text(x + w / 2, y + h / 2 + 3.7, `${number}`, 10.5, { anchor: 'middle' })}`
+    : '';
+  return `<g transform="translate(${n(at.x)} ${n(at.y)}) scale(${n(scale)})"><path d="${flagPath()}" fill="${IN}" stroke="#fff"/><g transform="translate(0 ${FLAG_SIGN_Y})">${parts.join('')}</g>${plate}</g>`;
 }
 
 const AREA_STYLE: Record<MapArea['kind'], { fill: string; stroke: string; dash?: string }> = {
@@ -387,7 +399,7 @@ function sample(entry: LegendEntry, sign: SheetSign): string {
         entry.leg,
       );
     case 'mark':
-      return markFlag(entry.mark, { x: 0, y: 10 }, 0.6);
+      return markFlag(entry.mark, { x: 0, y: 10 }, { scale: 0.6 });
     case 'edge':
     case 'line': {
       const style = entry.kind === 'edge' ? EDGE_STYLE[entry.style] : LINE_STYLE[entry.line];
@@ -551,7 +563,8 @@ export function mapSheet(input: SheetInput): Sheet {
     w: inner,
     h: Math.max(200, height - 2 * MARGIN - HEADER - 16 - footHeight),
   };
-  const pad = 26;
+  // A flag with its number stands higher than a pin.
+  const pad = overlay.some((s) => s.type === 'pin' && s.kind) ? 46 : 26;
   const scale = Math.min((area.w - 2 * pad) / spanX, (area.h - 2 * pad) / spanY);
   const offX = area.x + (area.w - spanX * scale) / 2 - found.minX * scale;
   const offY = area.y + (area.h - spanY * scale) / 2 - found.minY * scale;
@@ -802,7 +815,9 @@ export function mapSheet(input: SheetInput): Sheet {
     .forEach((pin, i) => {
       const p = at(pin.at);
       if (pin.kind) {
-        pins.push(markFlag(pin.kind, p));
+        const plate = flagPlate(i + 1);
+        pins.push(markFlag(pin.kind, p, { number: i + 1 }));
+        obstacles.push({ ...plate, x: p.x + plate.x, y: p.y + plate.y });
         obstacles.push({ x: p.x - 13, y: p.y - 31, w: 26, h: 31 });
         return;
       }

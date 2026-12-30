@@ -3,6 +3,7 @@
   import MapGlyph from './MapGlyph.svelte';
   import MarkFlag from './MarkFlag.svelte';
   import { markText } from '#lib/core/dive/marks.js';
+  import { flagPlate } from '#lib/core/dive/signs.js';
   import { objectLabel } from '#lib/core/dive/objects.js';
   import EditLayer from '#lib/components/map/frame/EditLayer.svelte';
   import Loupe from '#lib/components/map/frame/Loupe.svelte';
@@ -1673,13 +1674,19 @@
       // A mark has a flag with its sign, wider and higher than the drop of a note.
       const [half, high] = pin.kind ? [13, 31] : [9, 24];
       obstacles.push({ x: at.x - half, y: at.y - high, w: 2 * half, h: high, owner: id });
+      // Outside the editors a flag has its number on a corner; a note above it keeps clear of that.
+      const plate = pin.kind && !acts ? flagPlate(i + 1) : null;
+      if (plate) obstacles.push({ ...plate, x: at.x + plate.x, y: at.y + plate.y, owner: id });
       if (!pin.note) return;
       const head = { x: at.x, y: at.y - (pin.kind ? 19 : 15) };
       const w = textWidth(pin.note, NOTE);
       candidates.push({
         id,
         priority: PRIORITY.feature - 0.5 + i * 1e-3,
-        options: around(head, w, lineH(NOTE), pin.kind ? 16 : 12),
+        options: around(head, w, lineH(NOTE), pin.kind ? 16 : 12).map(({ slot, box }) => ({
+          slot,
+          box: plate && slot === 'above' ? { ...box, y: at.y + plate.y - box.h - 2 } : box,
+        })),
       });
     });
 
@@ -2443,7 +2450,7 @@
                 <circle class="hit" cy={-12 * k} r={(coarse ? REACH : 12) * k} />
               {/if}
               {#if pin.kind && !acts}
-                <MarkFlag kind={pin.kind} {k} />
+                <MarkFlag kind={pin.kind} {k} number={i + 1} />
               {:else}
                 <path
                   class="pin-shape"

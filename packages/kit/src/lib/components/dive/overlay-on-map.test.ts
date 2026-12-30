@@ -272,10 +272,13 @@ describe('an overlay with parts', () => {
     expect(view.querySelectorAll('.core')).toHaveLength(1);
     const pins = [...view.querySelectorAll('.pin')];
     expect(pins.map((pin) => !!pin.querySelector('.mark'))).toEqual([false, true]);
-    expect(pins.map((pin) => pin.querySelector('.pin-number')?.textContent)).toEqual([
-      '1 ',
-      undefined,
-    ]);
+    expect(pins.map((pin) => pin.querySelector('.pin-number')?.textContent)).toEqual(['1 ', '2 ']);
+    // The number is on the corner of the flag, clear of the sign, which is 24 wide and 22 high.
+    const plate = pins[1].querySelector('.plate')!;
+    const unit = Number(pins[1].querySelector('.pin-number')!.getAttribute('font-size')) / 11;
+    const [left, top, high] = ['x', 'y', 'height'].map((a) => Number(plate.getAttribute(a)) / unit);
+    const [x, y, r] = [left + high / 2, top + high / 2, high / 2];
+    expect(Math.hypot(x - 12, y + 30)).toBeGreaterThan(r);
     expect(pins[1].getAttribute('aria-label')).toBe('2 Scooter left: on the rope');
     const key = target.querySelector('.legend')!.textContent!;
     expect(key).toContain('By scooter');
