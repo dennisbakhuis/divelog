@@ -80,6 +80,7 @@
     saves = false,
     help = null,
     oldMap = null,
+    placeNew = false,
     viewHref,
     photos = [],
     tanks = [],
@@ -106,6 +107,8 @@
     help?: OverlayHelp | null;
     /** The map the overlay was drawn on, when the site's was drawn anew since. */
     oldMap?: SiteMapOut | null;
+    /** Asked for on the way here: a dive on a map that was drawn anew is put on the new one at once. */
+    placeNew?: boolean;
     viewHref?: string;
     photos?: { id: string; url: string; label: string }[];
     tanks?: string[];
@@ -317,6 +320,7 @@
     if (help.old_map) {
       if (oldMap && value.revision < desk.map.revision)
         anew = { map: oldMap, overlay: openOverlay(oldMap, value) };
+      if (anew && placeNew) placeAnew();
       return;
     }
     if (help.state !== 'look') return;
@@ -891,7 +895,7 @@
         text: 'This map was drawn anew. The route shows as you drew it.',
         actions: [
           { label: 'Place it on the new map', onclick: placeAnew },
-          ...(saves ? [{ label: 'Looks right', onclick: looksRight }] : []),
+          ...(saves ? [{ label: 'Keep it as drawn', onclick: looksRight }] : []),
         ],
       };
     if (restored && !saving)

@@ -166,6 +166,18 @@ describe('the look after a map changed', () => {
     destroy();
   });
 
+  it('puts a dive on a map that was drawn anew, or keeps it as drawn', async () => {
+    const anew = { ...dive(612), map: old };
+    anew.overlay = { ...anew.overlay, old_map: true };
+    const { target, destroy } = await open('phone', { ...LOOK, '/admin/dives/612': anew });
+    expect(named(target, 'Place it on the new map')?.getAttribute('href')).toBe(
+      '/admin/dives/612/map?place=new',
+    );
+    expect(named(target, 'Keep it as drawn')).toBeDefined();
+    expect(named(target, 'Looks right')).toBeUndefined();
+    destroy();
+  });
+
   it('still shows the dive when the old map is gone', async () => {
     const noVersion = Object.fromEntries(
       Object.entries(LOOK).filter(([path]) => !path.includes('/versions/')),

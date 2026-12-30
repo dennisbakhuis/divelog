@@ -34,6 +34,7 @@ type Props = Partial<{
   saved: DiveMapAnnotation | null;
   help: OverlayHelp | null;
   oldMap: SiteMapOut | null;
+  placeNew: boolean;
 }>;
 
 function editor(maps: SiteMapOut[], props: Props = {}) {
@@ -54,6 +55,7 @@ function editor(maps: SiteMapOut[], props: Props = {}) {
       saves: props.saves ?? false,
       help: props.help ?? null,
       oldMap: props.oldMap ?? null,
+      placeNew: props.placeNew ?? false,
       number: props.number ?? null,
       get open() {
         return state.open;
@@ -1090,6 +1092,11 @@ describe('OverlayEditor, nothing lost', () => {
     const ed = editor([now], { ...saves, value, help, oldMap: CAVE });
     ed.press('Place it on the new map');
     expect(ed.dialog().querySelector('.overlay-strip [aria-label="How you went"]')).not.toBeNull();
+    // Asked for in the review of the dives, it is done without another press.
+    const at = editor([now], { ...saves, value, help, oldMap: CAVE, placeNew: true });
+    expect(at.button('Place it on the new map')).toBeUndefined();
+    expect(at.button('Save').disabled).toBe(false);
+    expect(places(at.current())).toEqual(places(ed.current()));
   });
 
   it('stores an overlay that needs a look and looks right with one press', async () => {

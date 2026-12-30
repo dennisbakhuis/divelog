@@ -45,6 +45,8 @@
     after: Drawn | null;
     sentence: string;
     look: boolean;
+    /** The map was drawn anew: the dive is still on the old one. */
+    anew: boolean;
   };
   type Side = 'before' | 'after';
 
@@ -114,7 +116,7 @@
           )
         : dive.overlay?.reason || 'The map of this dive is not there any more.';
       const look = !!after && (anew || after.view.placed.state === 'look');
-      loaded = { dive, before, after, sentence, look };
+      loaded = { dive, before, after, sentence, look, anew: anew && !!after };
     } catch (err) {
       if (wanted !== number) return;
       failed = err instanceof AdminApiError ? err.message : 'No connection.';
@@ -278,7 +280,13 @@
         />
       </div>
     {/if}
-    <a class="dl-btn dl-btn-solid" {href}>Open the dive</a>
+    {#if loaded?.anew}
+      <a class="dl-btn dl-btn-solid" href="{urls.admin.diveMap(number)}?place=new">
+        Place it on the new map
+      </a>
+    {:else}
+      <a class="dl-btn dl-btn-solid" {href}>Open the dive</a>
+    {/if}
     {#if loaded?.look}
       <button
         type="button"
@@ -286,7 +294,7 @@
         disabled={saving}
         onclick={() => void accept()}
       >
-        {saving ? 'Saving…' : 'Looks right'}
+        {saving ? 'Saving…' : loaded.anew ? 'Keep it as drawn' : 'Looks right'}
       </button>
     {/if}
     {#if index < dives.length - 1}
