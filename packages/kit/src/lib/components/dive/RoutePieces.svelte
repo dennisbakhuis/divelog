@@ -17,13 +17,13 @@
 
   type Arrow = { x: number; y: number; angle: number };
 
-  /** An arrow on every leg with room for one, and at least one per piece. */
-  function arrows(points: MapPoint[]): Arrow[] {
+  /** An arrow on every leg with room for one, and at least one per piece; `share` along the leg. */
+  function arrows(points: MapPoint[], share: number): Arrow[] {
     const legs = points.slice(1).map((b, i) => {
       const a = points[i];
       return {
-        x: (a.x + b.x) / 2,
-        y: (a.y + b.y) / 2,
+        x: a.x + (b.x - a.x) * share,
+        y: a.y + (b.y - a.y) * share,
         angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
         long: Math.hypot(b.x - a.x, b.y - a.y),
       };
@@ -39,10 +39,13 @@
   <g class="pieces" role="img" aria-label="Track of the dive">
     {#each pieces as piece, n (n)}
       <polyline
-        class={['piece', piece.phase, piece.kind && 'other', piece.kind === 'surface' && 'surface']}
+        class={['piece', piece.phase, piece.kind && 'other', piece.kind]}
         points={line(piece.points)}
       />
-      {#each arrows(piece.points) as arrow, i (i)}
+      {#if piece.both}<polyline class="piece both" points={line(piece.points)} />{/if}
+      {#if piece.kind === 'scooter'}<polyline class="core" points={line(piece.points)} />{/if}
+      <!-- Gone both ways, the second arrow keeps clear of the first. -->
+      {#each arrows(piece.points, piece.both ? 0.66 : 0.5) as arrow, i (i)}
         <path
           class={['arrow', piece.phase]}
           d="M{-4 * k} {-3.5 * k} L{3.5 * k} 0 L{-4 * k} {3.5 * k} Z"
@@ -59,7 +62,9 @@
   .turn-ring {
     pointer-events: none;
   }
-  .piece {
+  /* The same strokes as in `RouteLayer`, which draws them in the editor. */
+  .piece,
+  .core {
     fill: none;
     stroke: var(--way-in);
     stroke-width: 4px;
@@ -71,10 +76,18 @@
     stroke: var(--way-out);
   }
   .piece.other {
-    stroke-dasharray: 12 7;
+    stroke-width: 7px;
   }
   .piece.surface {
+    stroke-width: 4px;
     stroke-dasharray: 1 8;
+  }
+  .piece.both {
+    stroke-dasharray: 9 9;
+  }
+  .core {
+    stroke: var(--map-bg);
+    stroke-width: 2.5px;
   }
   .arrow {
     fill: var(--way-in);

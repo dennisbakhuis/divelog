@@ -39,6 +39,12 @@ const TAKEN_UP: Sign = [
   ['line', 'M-8 11H-3.5M3.5 11H8'],
 ];
 
+/** The flag a mark stands on, its tip at (0,0); `k` is map units per pixel. */
+export const flagPath = (k = 1) =>
+  `M0 0L${-6 * k} ${-7 * k}H${-13 * k}V${-31 * k}H${13 * k}V${-7 * k}H${6 * k}Z`;
+/** The middle of the sign on that flag, in pixels. */
+export const FLAG_SIGN_Y = -19;
+
 export const MARK_SIGNS: Record<MarkKind, Sign> = {
   note: [
     ['fill', 'M-8 -9H8V5H1L-4 10V5H-8Z'],

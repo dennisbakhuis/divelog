@@ -3,12 +3,13 @@
 import {
   drawnLength,
   isObjectNode,
-  type DiveMapPin,
   type MapNode,
+  type MapPoint,
   type SiteMap,
 } from '../dive/sitemap.js';
 import { markLabel } from '../dive/marks.js';
-import type { PlacedOverlay } from '../dive/overlay.js';
+import { legMetres } from '../dive/overlay-text.js';
+import type { PlacedOverlay, PlacedPart } from '../dive/overlay.js';
 import { describeHit } from './say.js';
 
 export type MapReading = {
@@ -56,12 +57,32 @@ const metresOf = (value: number) => {
   return `${whole} ${whole === 1 ? 'metre' : 'metres'}`;
 };
 
-function nearestStation(stations: readonly MapNode[], pin: DiveMapPin): MapNode | null {
+function nearestStation(stations: readonly MapNode[], pin: MapPoint): MapNode | null {
   const gap = (node: MapNode) => Math.hypot(node.x - pin.x, node.y - pin.y);
   return stations.reduce<MapNode | null>(
     (near, node) => (!near || gap(node) < gap(near) ? node : near),
     null,
   );
+}
+
+const KIND_WORDS: Record<string, string> = { scooter: 'By scooter', surface: 'At the surface' };
+
+type Stretch = { words: string; metres: number; from: number; to: number };
+
+/** The stretches of a part that were not swum, by the places of their first and last point. */
+function stretchesOf(map: SiteMap, part: PlacedPart): Stretch[] {
+  const metres = legMetres(map, part);
+  const out: Stretch[] = [];
+  part.legs.forEach(({ kind }, i) => {
+    const words = KIND_WORDS[kind ?? ''];
+    if (!words) return;
+    const last = out.at(-1);
+    if (last?.words === words && last.to === i) {
+      last.metres += metres[i];
+      last.to = i + 1;
+    } else out.push({ words, metres: metres[i], from: i, to: i + 1 });
+  });
+  return out;
 }
 
 /**
@@ -93,6 +114,7 @@ export function readMap(map: SiteMap, dive: PlacedOverlay | null = null): MapRea
     return on === 'further' ? say(node.id) : `${say(node.id)}, ${on}`;
   });
 
+  const known = walked.map(({ node }) => node);
   const way: string[] = [];
   const parts = dive?.parts.filter((part) => part.points.length) ?? [];
   parts.forEach((part, index) => {
@@ -106,10 +128,23 @@ export function readMap(map: SiteMap, dive: PlacedOverlay | null = null): MapRea
         ? `${name}: ${nodes.map(called).join(', ')}`
         : `${name}: a free line of ${part.points.length} points`,
     );
+    const where = (i: number) => {
+      const point = part.points[i];
+      const node = map.nodes.find((n) => n.id === point.node);
+      const near = node ?? nearestStation(known, point);
+      return near ? `${node ? '' : 'near '}${called(near)}` : '';
+    };
+    for (const { words, metres, from, to } of stretchesOf(map, part)) {
+      const [start, end] = [where(from), where(to)];
+      way.push(
+        [`${words}, ${metresOf(metres)}`, start && `from ${start} to ${end}`]
+          .filter(Boolean)
+          .join(', '),
+      );
+    }
   });
   const turned = dive?.turn?.node && map.nodes.find((n) => n.id === dive.turn!.node);
   if (turned) way.push(`Turned at ${called(turned)}`);
-  const known = walked.map(({ node }) => node);
   dive?.pins.forEach((pin, i) => {
     const near = nearestStation(known, pin);
     const words = [`Mark ${i + 1}`, pin.kind ? markLabel(pin.kind) : '', pin.note];

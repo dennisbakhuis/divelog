@@ -83,6 +83,23 @@ export function around(
   ];
 }
 
+/**
+ * Four more spots over and under a symbol of radius `gap`, along its left or right side: room for
+ * a long name beside the edge of the view or another symbol.
+ */
+export function alongside(
+  at: Point,
+  w: number,
+  h: number,
+  gap: number,
+): { slot: Slot; box: LabelBox }[] {
+  return around(at, w, h, gap)
+    .slice(2)
+    .flatMap(({ slot, box }) =>
+      [at.x - gap, at.x + gap - w].map((x) => ({ slot, box: { ...box, x } })),
+    );
+}
+
 /** One spot centred on the anchor, as for a label along a line or inside an area. */
 export function centred(at: Point, w: number, h: number): { slot: Slot; box: LabelBox }[] {
   return [{ slot: 'centre', box: { x: at.x - w / 2, y: at.y - h / 2, w, h } }];

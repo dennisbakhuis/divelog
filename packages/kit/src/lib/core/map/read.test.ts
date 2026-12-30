@@ -57,6 +57,35 @@ it('reads the way of a dive by names and numbers, with the turn and the marks', 
   ]);
 });
 
+it('names the legs and marks that have a kind', () => {
+  const dive = {
+    parts: [
+      {
+        id: 'p',
+        points: [
+          { x: 0, y: 0, node: 'in' },
+          { x: 30, y: 0, node: 't' },
+          { x: 60, y: 0, node: 'far' },
+          { x: 60, y: 10 },
+        ],
+        legs: [
+          { how: 'follows', kind: 'scooter' },
+          { how: 'follows', kind: 'scooter' },
+          { how: 'follows', kind: 'surface' },
+        ],
+      },
+    ],
+    turn: null,
+    pins: [{ id: 'm', x: 31, y: 19, note: '', kind: 'scooter_left' }],
+  } as unknown as PlacedOverlay;
+  expect(readMap(map, dive).dive).toEqual([
+    'The route: Pool, number 2, number 3',
+    'By scooter, 60 metres, from Pool to number 3',
+    'At the surface, 10 metres, from number 3 to near number 3',
+    'Mark 1, Scooter left, near Side room',
+  ]);
+});
+
 it('ends on a map with loops', () => {
   const loop = { ...map, edges: [...map.edges, { ...map.edges[0], from: 'far', to: 'side' }] };
   expect(readMap(loop).stations).toHaveLength(5);

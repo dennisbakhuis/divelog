@@ -9,6 +9,7 @@ import {
   sheetFileName,
   type SheetInput,
 } from './sheet.js';
+import { MARK_SIGNS } from '#lib/core/dive/signs.js';
 import { normalizeSiteMap, type DiveMapAnnotation } from '#lib/core/dive/sitemap.js';
 
 const sign = () => '<circle class="dot" r="4"/>';
@@ -216,6 +217,42 @@ describe('what a dive draws', () => {
       expect.objectContaining({ way: 'out' }),
       { type: 'turn', at: { x: 45, y: 0 } },
     ]);
+  });
+});
+
+describe('the kinds of legs and marks on paper', () => {
+  const line = (kind?: string) => ({
+    type: 'line' as const,
+    way: 'in' as const,
+    points: [
+      { x: 0, y: 0 },
+      { x: 80, y: 20 },
+    ],
+    kind,
+  });
+  const pin = (note: string, kind?: string) => ({
+    type: 'pin' as const,
+    at: { x: 5, y: 5 },
+    note,
+    kind,
+  });
+
+  it('are drawn with their sign and named in the key', () => {
+    const { svg } = sheet({
+      overlay: [line('scooter'), line('surface'), pin('', 'scooter_left'), pin('A pike')],
+    });
+    expect(words(svg)).toEqual(
+      expect.arrayContaining(['By scooter', 'At the surface', 'Scooter left', 'A pike', '2']),
+    );
+    expect(svg).toContain('stroke-dasharray="1 8"');
+    // Its flag on the map and in the key; the plain note keeps its number.
+    expect(svg.split(MARK_SIGNS.scooter_left[0][1])).toHaveLength(3);
+    expect(svg.split('M0 0L-7 -12A')).toHaveLength(2);
+  });
+
+  it('are not in the key of a dive without them', () => {
+    const { svg } = sheet({ overlay: [line(), pin('A pike')] });
+    expect(words(svg).join()).not.toMatch(/scooter|surface|Note/i);
   });
 });
 

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import MapGlyph from './MapGlyph.svelte';
+  import MarkFlag from './MarkFlag.svelte';
+  import { markText } from '#lib/core/dive/marks.js';
   import { objectLabel } from '#lib/core/dive/objects.js';
   import EditLayer from '#lib/components/map/frame/EditLayer.svelte';
   import Loupe from '#lib/components/map/frame/Loupe.svelte';
@@ -54,6 +56,7 @@
   import { screenAngle, underlayCentre, underlayPoint } from '#lib/core/map/trace.js';
   import {
     PRIORITY,
+    alongside,
     around,
     centred,
     placeLabels,
@@ -241,8 +244,10 @@
     return shape === 'line' ? { line: hit.id } : shape === 'area' ? { area: hit.id } : null;
   }
 
+  /** Lines of the map that the dive went along by scooter or at the surface: drawn as pieces. */
+  const ridden = $derived(new Set(pieces.flatMap((piece) => piece.lines ?? [])));
   // An empty set (a free-drawn track, or a dive without legs) dims nothing.
-  const routed = $derived(!!route && route.size > 0);
+  const routed = $derived(!!route && (route.size > 0 || ridden.size > 0));
   // Fingers get larger hit areas than a mouse.
   let coarse = $state(false);
   $effect(() => {
@@ -1328,7 +1333,8 @@
   }
 
   function onRoute(edge: MapEdge): boolean {
-    return !!route && route.has(edgeKey(edge.from, edge.to));
+    const key = edgeKey(edge.from, edge.to);
+    return !!route && (route.has(key) || ridden.has(key));
   }
 
   /** What an object is, for a screen reader; null for a station or an object without a kind. */
@@ -1340,7 +1346,7 @@
 
   function nodeOnRoute(id: string): boolean {
     if (!route || !routed) return true;
-    for (const key of route) if (key.split('|').includes(id)) return true;
+    for (const key of [...route, ...ridden]) if (key.split('|').includes(id)) return true;
     return false;
   }
 
@@ -1380,14 +1386,19 @@
   const PAST_RING = 21;
   const PAST_HANDLE = 40;
 
-  /** Where the name of a selected thing may go; `below` px of its depth hang under a name above. */
-  function pastRing(at: Point, w: number, h: number, below: number) {
-    return [PAST_RING, PAST_HANDLE].flatMap((gap) =>
-      around(at, w, h, gap).map(({ slot, box }) => ({
-        slot,
-        box: slot === 'above' ? { ...box, y: box.y - below } : box,
-      })),
-    );
+  /**
+   * Where an editor may put the name of a thing of radius `r`, which has to stay in sight to be
+   * tapped: `below` px of its depth hang under a name above it.
+   */
+  function clearOf(at: Point, w: number, h: number, r: number, below: number, held: boolean) {
+    const near = r + 3;
+    const spots = held
+      ? [PAST_RING, PAST_HANDLE].flatMap((gap) => around(at, w, h, Math.max(gap, near)))
+      : [...around(at, w, h, near), ...alongside(at, w, h, near)];
+    return spots.map(({ slot, box }) => ({
+      slot,
+      box: slot === 'above' ? { ...box, y: box.y - below } : box,
+    }));
   }
   // What crossing the dive's own route costs a label, against 1 for any other line.
   const ROUTE_WEIGHT = 8;
@@ -1598,7 +1609,14 @@
         obstacles.push({ ...spot.options[0].box, owner: id });
         return;
       }
-      obstacles.push({ x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r, owner: id });
+      // In an editor it is tapped, so not even its own texts may lie on it.
+      obstacles.push({
+        x: at.x - r,
+        y: at.y - r,
+        w: 2 * r,
+        h: 2 * r,
+        owner: acts ? undefined : id,
+      });
       // What is being edited is always readable, however crowded the map is.
       const held = picked.length === 1 && picked[0].on === 'node' && picked[0].id === node.id;
       const chosen = held || (stops && selection?.node === node.id);
@@ -1615,8 +1633,8 @@
         candidates.push({
           id,
           priority,
-          options: held
-            ? pastRing(at, w, lineH(NAME), depth ? lineH(SOUNDING) : 0)
+          options: acts
+            ? clearOf(at, w, lineH(NAME), r, depth ? lineH(SOUNDING) : 0, held)
             : around(at, w, lineH(NAME), r + 3),
           ...put(node, node, w, lineH(NAME)),
         });
@@ -1629,7 +1647,10 @@
             options: [],
             follow: (box) => {
               const slot = layoutSlot(box, at);
-              return [{ slot, box: under(box, slot, dw, lineH(SOUNDING)) }];
+              const below = under(box, slot, dw, lineH(SOUNDING));
+              const above = { ...below, y: box.y - below.h };
+              // Over a name that was dragged to just above its own station.
+              return (acts ? [below, above] : [below]).map((spot) => ({ slot, box: spot }));
             },
           });
         }
@@ -1638,7 +1659,9 @@
         candidates.push({
           id,
           priority: PRIORITY.measure + off,
-          options: around(at, w, lineH(SOUNDING), r + 3),
+          options: acts
+            ? clearOf(at, w, lineH(SOUNDING), r, 0, false)
+            : around(at, w, lineH(SOUNDING), r + 3),
           ...put(node, node, w, lineH(SOUNDING)),
         });
       }
@@ -1710,7 +1733,8 @@
         const box = rotatedBounds(screen(mid), textWidth(text, SOUNDING), lineH(SOUNDING), angle);
         candidates.push({
           id: `e:${edge.from}|${edge.to}`,
-          priority: PRIORITY.measure + (onRoute(edge) ? -0.5 : 0.25),
+          // In an editor the lengths are the first to go: names and depths tell stations apart.
+          priority: acts ? PRIORITY.sublabel + 1 : PRIORITY.measure + (onRoute(edge) ? -0.5 : 0.25),
           options: [{ slot: 'centre', box }],
         });
       }
@@ -2214,7 +2238,10 @@
             <g
               class={[
                 `edge ${edge.style ?? ''}`,
-                { selected: isSelectedEdge(edge), 'on-route': onRoute(edge) },
+                {
+                  selected: isSelectedEdge(edge),
+                  'on-route': route?.has(edgeKey(edge.from, edge.to)),
+                },
               ]}
               data-hit="edge"
               data-id="{edge.from}|{edge.to}"
@@ -2391,7 +2418,11 @@
             transform="translate({pin.x} {pin.y})"
             role={stops ? 'button' : 'img'}
             tabindex={stops ? 0 : undefined}
-            aria-label={pin.note ? `${i + 1} ${pin.note}` : `Note ${i + 1}`}
+            aria-label={pin.kind
+              ? `${i + 1} ${markText(pin)}`.trim()
+              : pin.note
+                ? `${i + 1} ${pin.note}`
+                : `Note ${i + 1}`}
             data-id={pin.id}
             onpointerdown={(e) => pinDown(e, pin)}
             onclick={(e) => {
@@ -2411,20 +2442,24 @@
               {#if editable}
                 <circle class="hit" cy={-12 * k} r={(coarse ? REACH : 12) * k} />
               {/if}
-              <path
-                class="pin-shape"
-                d="M0 0 L{-7.5 * k} {-14 * k} A{9 * k} {9 * k} 0 1 1 {7.5 * k} {-14 * k} Z"
-              />
-              <text
-                class="pin-number"
-                y={-15.5 * k}
-                font-size={11 * k}
-                dominant-baseline="central"
-                text-anchor="middle"
-              >
-                <!-- The space keeps number and note apart where they are read as one name. -->
-                {`${i + 1} `}
-              </text>
+              {#if pin.kind && !acts}
+                <MarkFlag kind={pin.kind} {k} />
+              {:else}
+                <path
+                  class="pin-shape"
+                  d="M0 0 L{-7.5 * k} {-14 * k} A{9 * k} {9 * k} 0 1 1 {7.5 * k} {-14 * k} Z"
+                />
+                <text
+                  class="pin-number"
+                  y={-15.5 * k}
+                  font-size={11 * k}
+                  dominant-baseline="central"
+                  text-anchor="middle"
+                >
+                  <!-- The space keeps number and note apart where they are read as one name. -->
+                  {`${i + 1} `}
+                </text>
+              {/if}
               {#if pin.note}
                 {const note = $derived(nodeText(`p:${pin.id}`, pin, NOTE))}
                 {#if note}

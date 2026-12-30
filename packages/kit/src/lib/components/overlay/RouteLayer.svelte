@@ -1,9 +1,7 @@
 <script lang="ts">
   import { SvelteMap } from 'svelte/reactivity';
-  import MapSign from '#lib/components/dive/MapSign.svelte';
-  import { knownMark } from '#lib/core/dive/marks.js';
+  import MarkFlag from '#lib/components/dive/MarkFlag.svelte';
   import type { OverlayPart, OverlayTurn } from '#lib/core/dive/overlay.js';
-  import { MARK_SIGNS } from '#lib/core/dive/signs.js';
   import { edgeKey, type DiveMapPin, type MapPoint } from '#lib/core/dive/sitemap.js';
   import type { Layer } from '#lib/core/map/act.js';
   import { kindAt, ringOf } from './handles.js';
@@ -143,17 +141,8 @@
     {#if turn}<circle class="turn" cx={turn.x} cy={turn.y} r={13 * k} />{/if}
     {#each pins as pin (pin.id)}
       {#if pin.kind}
-        <g
-          class={['mark', { chosen: pin.id === chosenPin }]}
-          transform="translate({pin.x} {pin.y}) rotate({-layer.turn})"
-        >
-          <path
-            class="box"
-            d="M0 0L{-6 * k} {-7 * k}H{-13 * k}V{-31 * k}H{13 * k}V{-7 * k}H{6 * k}Z"
-          />
-          <g transform="translate(0 {-19 * k})">
-            <MapSign parts={MARK_SIGNS[knownMark(pin.kind)]} {k} />
-          </g>
+        <g transform="translate({pin.x} {pin.y}) rotate({-layer.turn})">
+          <MarkFlag kind={pin.kind} {k} chosen={pin.id === chosenPin} />
         </g>
       {/if}
     {/each}
@@ -166,8 +155,7 @@
   }
   polyline,
   circle,
-  .arrow,
-  .box {
+  .arrow {
     fill: none;
     vector-effect: non-scaling-stroke;
     stroke-linecap: round;
@@ -231,18 +219,5 @@
     stroke: var(--dl-color-accent2);
     stroke-width: 2px;
     stroke-dasharray: 4 3;
-  }
-  .mark {
-    color: var(--dl-color-bg-elevated);
-    --map-bg: var(--dl-color-accent2);
-  }
-  .mark .box {
-    fill: var(--dl-color-accent2);
-    stroke: var(--dl-color-bg-elevated);
-    stroke-width: 1.5px;
-  }
-  .mark.chosen .box {
-    stroke: var(--dl-color-text);
-    stroke-width: 3px;
   }
 </style>

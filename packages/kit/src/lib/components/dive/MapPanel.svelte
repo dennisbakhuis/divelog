@@ -222,7 +222,7 @@
       {/if}
       {#if selected?.annotation.note}<p class="muted prose">{selected.annotation.note}</p>{/if}
       <div class="foot">
-        <MapLegend map={drawn} />
+        <MapLegend map={drawn} dive={selected?.view ?? null} />
         <span class="muted dl-num">{defaultTitle(drawn.kind)} · {mapSummary(drawn)}</span>
       </div>
       <MapSheet source={sheet} />

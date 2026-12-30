@@ -7,6 +7,7 @@
 import {
   defaultTitle,
   depthLabel,
+  diveLegend,
   edgeEndpoints,
   edgeKey,
   edgeLength,
@@ -25,7 +26,9 @@ import {
   type NodeType,
   type SiteMap,
 } from '#lib/core/dive/sitemap.js';
+import { knownMark, markText } from '#lib/core/dive/marks.js';
 import type { OverlayView } from '#lib/core/dive/overlay-view.js';
+import { flagPath, FLAG_SIGN_Y, MARK_SIGNS, type SignStyle } from '#lib/core/dive/signs.js';
 import {
   PRIORITY,
   around,
@@ -40,9 +43,9 @@ import {
 
 /** One thing a dive drew over the map, in map metres. */
 export type SheetShape =
-  | { type: 'line'; way: 'in' | 'out'; points: MapPoint[] }
+  | { type: 'line'; way: 'in' | 'out'; points: MapPoint[]; kind?: string }
   | { type: 'turn'; at: MapPoint }
-  | { type: 'pin'; at: MapPoint; note: string };
+  | { type: 'pin'; at: MapPoint; note: string; kind?: string };
 
 /**
  * The markup of one sign around (0,0), one unit per pixel; trusted, made by this package. A
@@ -167,7 +170,7 @@ export type SheetOverlay = {
 export function overlayShapes(map: SiteMap, overlay: SheetOverlay): SheetShape[] {
   const annotation = overlay.shown;
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const lines: { way: 'in' | 'out'; points: MapPoint[]; end: string }[] = [];
+  const lines: { way: 'in' | 'out'; points: MapPoint[]; end: string; kind?: string }[] = [];
   const phases = overlay.phases ?? legPhases(annotation.route, annotation.turn);
   annotation.route.forEach((leg, i) => {
     const a = nodes.get(leg.from);
@@ -197,14 +200,17 @@ export function overlayShapes(map: SiteMap, overlay: SheetOverlay): SheetShape[]
   ] as const) {
     if (points.length > 1) lines.push({ way, points, end: '' });
   }
-  for (const { phase, points } of overlay.pieces ?? []) {
+  for (const { phase, points, kind } of overlay.pieces ?? []) {
     const whole = points.filter(finite);
-    if (whole.length > 1) lines.push({ way: phase, points: whole, end: '' });
+    if (whole.length > 1)
+      lines.push({ way: phase, points: whole, end: '', ...(kind ? { kind } : {}) });
   }
-  // The way out goes on top, so a line swum both ways shows both.
+  // The way out goes on top, so a line swum both ways shows both; the wide line of a scooter lies
+  // under all, the dots of the surface over all.
+  const height = ({ kind }: { kind?: string }) => (!kind ? 1 : kind === 'surface' ? 2 : 0);
   const shapes: SheetShape[] = lines
-    .sort((a, b) => Number(a.way === 'out') - Number(b.way === 'out'))
-    .map(({ way, points }) => ({ type: 'line', way, points }));
+    .sort((a, b) => height(a) - height(b) || Number(a.way === 'out') - Number(b.way === 'out'))
+    .map(({ way, points, kind }) => ({ type: 'line', way, points, ...(kind ? { kind } : {}) }));
   const turn = annotation.turn
     ? nodes.get(annotation.turn)
     : turnAt !== null
@@ -212,7 +218,12 @@ export function overlayShapes(map: SiteMap, overlay: SheetOverlay): SheetShape[]
       : overlay.turnAt;
   if (turn) shapes.push({ type: 'turn', at: { x: turn.x, y: turn.y } });
   for (const pin of annotation.pins.filter(finite))
-    shapes.push({ type: 'pin', at: { x: pin.x, y: pin.y }, note: pin.note });
+    shapes.push({
+      type: 'pin',
+      at: { x: pin.x, y: pin.y },
+      note: pin.note,
+      ...(pin.kind ? { kind: pin.kind } : {}),
+    });
   return shapes;
 }
 
@@ -272,6 +283,38 @@ function path(
 ): string {
   const tag = closed ? 'polygon' : 'polyline';
   return `<${tag} points="${points(list)}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${extra}/>`;
+}
+
+/** The way of a dive: solid on the way in, dashed on the way out; by scooter wide with a core. */
+function wayLine(list: MapPoint[], way: 'in' | 'out', kind?: string): string {
+  const colour = way === 'in' ? IN : OUT;
+  if (kind === 'surface') return path(list, false, colour, 4, dashed('1 8'));
+  if (kind) {
+    const wide = path(list, false, colour, 7, way === 'in' ? '' : dashed('5 14'));
+    return kind === 'scooter' ? wide + path(list, false, '#fff', 2.5) : wide;
+  }
+  return way === 'in'
+    ? path(list, false, colour, 5)
+    : path(list, false, colour, 2.6, dashed('7 4'));
+}
+
+/** How the parts of a sign look on the flag of a mark, where the ground is the flag. */
+const ON_FLAG: Record<SignStyle, string> = {
+  fill: 'fill="#fff"',
+  cut: `fill="${IN}"`,
+  ring: `fill="${IN}" stroke="#fff" stroke-width="2"`,
+  line: 'fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"',
+  thin: 'fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"',
+  cutline: `fill="none" stroke="${IN}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"`,
+};
+
+/** The flag of a mark with its sign, as the map view draws it, its tip at `at`. */
+function markFlag(kind: string, at: MapPoint, scale = 1): string {
+  const parts = MARK_SIGNS[knownMark(kind)].map(
+    ([style, d, turn]) =>
+      `<path d="${d}" ${ON_FLAG[style]}${turn ? ` transform="rotate(${turn})"` : ''}/>`,
+  );
+  return `<g transform="translate(${n(at.x)} ${n(at.y)}) scale(${n(scale)})"><path d="${flagPath()}" fill="${IN}" stroke="#fff"/><g transform="translate(0 ${FLAG_SIGN_Y})">${parts.join('')}</g></g>`;
 }
 
 const AREA_STYLE: Record<MapArea['kind'], { fill: string; stroke: string; dash?: string }> = {
@@ -334,6 +377,17 @@ function sample(entry: LegendEntry, sign: SheetSign): string {
         anchor: 'middle',
         fill: entry.text.startsWith('↓') ? BLUE : MUTED,
       });
+    case 'leg':
+      return wayLine(
+        [
+          { x: -10, y: 0 },
+          { x: 10, y: 0 },
+        ],
+        'in',
+        entry.leg,
+      );
+    case 'mark':
+      return markFlag(entry.mark, { x: 0, y: 10 }, 0.6);
     case 'edge':
     case 'line': {
       const style = entry.kind === 'edge' ? EDGE_STYLE[entry.style] : LINE_STYLE[entry.line];
@@ -353,7 +407,8 @@ function keys(map: SiteMap, overlay: SheetShape[], sign: SheetSign, measured: bo
   const way = (stroke: string, width: number, dash?: string) =>
     `<line x1="-11" y1="0" x2="11" y2="0" stroke="${stroke}" stroke-width="${width}"${dashed(dash)}/>`;
   const dive: Key[] = [];
-  const has = (w: 'in' | 'out') => overlay.some((s) => s.type === 'line' && s.way === w);
+  const lines = overlay.filter((s) => s.type === 'line');
+  const has = (w: 'in' | 'out') => lines.some((s) => s.way === w);
   if (has('in')) dive.push({ sample: way(IN, 5), label: 'Way in' });
   if (has('out')) dive.push({ sample: way(OUT, 2.6, '7 4'), label: 'Way out' });
   if (overlay.some((s) => s.type === 'turn'))
@@ -361,9 +416,13 @@ function keys(map: SiteMap, overlay: SheetShape[], sign: SheetSign, measured: bo
       sample: `<circle r="6" fill="none" stroke="${IN}" stroke-width="2"/>`,
       label: 'Turn',
     });
+  const kinds = diveLegend(
+    lines,
+    overlay.filter((s) => s.type === 'pin'),
+  );
   return [
     ...dive,
-    ...legendFor(map)
+    ...[...kinds, ...legendFor(map)]
       .filter((entry) => measured || entry.label !== 'Along the line')
       .map((entry) => ({ sample: sample(entry, sign), label: entry.label })),
   ];
@@ -441,7 +500,7 @@ export function mapSheet(input: SheetInput): Sheet {
 
   const foot: string[] = [];
   let footHeight = 0;
-  const notes = overlay.flatMap((s) => (s.type === 'pin' ? [s.note] : []));
+  const notes = overlay.flatMap((s) => (s.type === 'pin' ? [markText(s) || s.note] : []));
   const barRoom = 190;
   {
     let x = barRoom;
@@ -645,11 +704,7 @@ export function mapSheet(input: SheetInput): Sheet {
   );
   ways.forEach((way, i) => {
     const colour = way.way === 'in' ? IN : OUT;
-    draw.push(
-      way.way === 'in'
-        ? path(way.list, false, colour, 5)
-        : path(way.list, false, colour, 2.6, dashed('7 4')),
-    );
+    draw.push(wayLine(way.list, way.way, way.kind));
     trace(`w:${i}`, way.list, 4);
     let along = 40;
     for (let j = 1; j < way.list.length; j++) {
@@ -746,6 +801,11 @@ export function mapSheet(input: SheetInput): Sheet {
     .filter((s) => s.type === 'pin')
     .forEach((pin, i) => {
       const p = at(pin.at);
+      if (pin.kind) {
+        pins.push(markFlag(pin.kind, p));
+        obstacles.push({ x: p.x - 13, y: p.y - 31, w: 26, h: 31 });
+        return;
+      }
       pins.push(
         `<path d="M0 0L-7 -12A8.5 8.5 0 1 1 7 -12Z" fill="${IN}" stroke="#fff" transform="translate(${n(p.x)} ${n(p.y)})"/>`,
         text(p.x, p.y - 13.5, `${i + 1}`, 10, { anchor: 'middle', fill: '#fff' }),

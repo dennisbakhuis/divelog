@@ -244,6 +244,66 @@ describe('an overlay with parts', () => {
     expect(target.querySelectorAll('.turn-ring')).toHaveLength(1);
   });
 
+  const ridden: DiveMapAnnotation = {
+    ...parts,
+    pins: [
+      { id: 'p1', x: 10, y: 4, note: 'Eel' },
+      { id: 'p2', x: 60, y: 4, note: 'on the rope', kind: 'scooter_left' },
+    ],
+    parts: [
+      {
+        id: '1',
+        points: [
+          { x: 0, y: 0, node: 'a' },
+          { x: 30, y: 8, node: 'b' },
+          { x: 60, y: 0, node: 'c' },
+          { x: 30, y: 8, node: 'b' },
+        ],
+        legs: [{ at: 1, kind: 'scooter' }],
+      },
+    ],
+    turned: { part: '1', point: 2 },
+  };
+
+  it('shows legs and marks with a kind as the editor does, and explains just those', () => {
+    const target = page({ map: CAVE as Dive['map'], map_annotation: ridden as never });
+    const view = target.querySelector('svg.sitemap')!;
+    expect(view.querySelectorAll('.piece.scooter')).toHaveLength(1);
+    expect(view.querySelectorAll('.core')).toHaveLength(1);
+    const pins = [...view.querySelectorAll('.pin')];
+    expect(pins.map((pin) => !!pin.querySelector('.mark'))).toEqual([false, true]);
+    expect(pins.map((pin) => pin.querySelector('.pin-number')?.textContent)).toEqual([
+      '1 ',
+      undefined,
+    ]);
+    expect(pins[1].getAttribute('aria-label')).toBe('2 Scooter left: on the rope');
+    const key = target.querySelector('.legend')!.textContent!;
+    expect(key).toContain('By scooter');
+    expect(key).toContain('Scooter left');
+    expect(key).not.toMatch(/surface|picked up|Note/);
+    expect(target.querySelector('.map-summary')!.textContent).toMatch(
+      /^62 m swum, 31 m by scooter\. /,
+    );
+  });
+
+  it('keeps both ways in sight on a line gone by scooter and swum back', () => {
+    const view = overlayView(CAVE, ridden);
+    expect(view.shown.route).toEqual([{ from: 'a', to: 'b' }]);
+    expect(view.pieces.map((p) => [p.phase, p.kind, !!p.both, p.lines])).toEqual([
+      ['in', 'scooter', false, ['b|c']],
+      ['out', null, true, ['b|c']],
+    ]);
+    const target = page({ map: CAVE as Dive['map'], map_annotation: ridden as never });
+    const dimmed = [...target.querySelectorAll('.node.off-route')];
+    expect(dimmed.map((node) => node.getAttribute('data-id'))).toEqual(['d']);
+  });
+
+  it('has no kinds in the key without any', () => {
+    const target = page({ map: CAVE as Dive['map'], map_annotation: OLD as never });
+    expect(target.querySelector('.legend')!.textContent).not.toMatch(/scooter|surface|Note/i);
+    expect(target.querySelector('.mark')).toBeNull();
+  });
+
   it('is drawn on an empty sheet when the site has no drawn map', () => {
     const free = parts.parts![0].points.map(({ x, y }) => ({ x, y }));
     const target = page({

@@ -6,6 +6,7 @@ import {
   type LegKind,
   type OldMap,
   type PlacedOverlay,
+  type PlacedPart,
   type PlaceMap,
 } from './overlay.js';
 import {
@@ -22,7 +23,15 @@ import {
 } from './sitemap.js';
 
 /** A stretch that is not a whole line of the map; one phase and one kind all along. */
-export type RoutePiece = { points: MapPoint[]; phase: LegPhase; kind: LegKind | null };
+export type RoutePiece = {
+  points: MapPoint[];
+  phase: LegPhase;
+  kind: LegKind | null;
+  /** It was gone the other way before, and one of the two by scooter or at the surface. */
+  both?: boolean;
+  /** The lines of the map it goes along, as `edgeKey`s, where one was gone in another way. */
+  lines?: string[];
+};
 
 export type OverlayView = {
   /** `route`, `turn`, `path`, `turn_at` and `pins` as the view takes them. */
@@ -65,29 +74,46 @@ export function overlayView(
   const route: MapEdgeRef[] = [];
   const phases: LegPhase[] = [];
   const pieces: RoutePiece[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, LegPhase>();
+  const keyOf = (part: PlacedPart, i: number) => {
+    const ends = [part.points[i], part.points[i + 1]].map(
+      (p) => p.node ?? `${p.x.toFixed(2)},${p.y.toFixed(2)}`,
+    );
+    return edgeKey(ends[0], ends[1]);
+  };
+  // A line gone by scooter one way and swum the other is drawn as pieces both times: the one over
+  // the other, in the order they were gone.
+  const kinded = new Set(
+    placed.parts.flatMap((part) =>
+      part.legs.flatMap((leg, i) => (leg.kind ? [keyOf(part, i)] : [])),
+    ),
+  );
   placed.parts.forEach((part, n) => {
     let piece: RoutePiece | null = null;
     part.legs.forEach((leg, i) => {
       const [a, b] = [part.points[i], part.points[i + 1]];
-      const ends = [a, b].map((p) => p.node ?? `${p.x.toFixed(2)},${p.y.toFixed(2)}`);
-      const key = edgeKey(ends[0], ends[1]);
-      let phase: LegPhase = seen.has(key) ? 'out' : 'in';
-      seen.add(key);
+      const key = keyOf(part, i);
+      const before = seen.get(key);
+      let phase: LegPhase = before ? 'out' : 'in';
       if (turn && turn.part !== null && turn.point !== null)
         phase = n < turn.part || (n === turn.part && i < turn.point) ? 'in' : 'out';
+      seen.set(key, phase);
       const kind = leg.kind ?? null;
-      if (leg.how === 'follows' && !kind && a.node && b.node && lines.has(key)) {
-        route.push({ from: a.node, to: b.node });
+      const along = leg.how === 'follows' && !!a.node && !!b.node && lines.has(key);
+      if (along && !kinded.has(key)) {
+        route.push({ from: a.node!, to: b.node! });
         phases.push(phase);
         piece = null;
         return;
       }
-      if (!piece || piece.phase !== phase || piece.kind !== kind) {
+      const both = kinded.has(key) && !!before && before !== phase;
+      if (!piece || piece.phase !== phase || piece.kind !== kind || !!piece.both !== both) {
         piece = { points: [{ x: a.x, y: a.y }], phase, kind };
+        if (both) piece.both = true;
         pieces.push(piece);
       }
       piece.points.push({ x: b.x, y: b.y });
+      if (along) (piece.lines ??= []).push(key);
     });
   });
   const station = turn?.node && stations.has(turn.node) ? turn.node : null;

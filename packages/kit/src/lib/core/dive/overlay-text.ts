@@ -9,7 +9,7 @@ const gap = (p: MapPoint, q: MapPoint) => Math.hypot(p.x - q.x, p.y - q.y);
 export type OverlayMetres = { total: number; scooter: number; surface: number };
 
 /** Metres of each leg of a placed part: the surveyed length of a whole line, else as drawn. */
-function legMetres(map: SiteMap, part: PlacedPart): number[] {
+export function legMetres(map: SiteMap, part: PlacedPart): number[] {
   const lines = new Map(map.edges.map((e) => [edgeKey(e.from, e.to), e]));
   return part.legs.map((leg, i) => {
     const [a, b] = [part.points[i], part.points[i + 1]];
@@ -99,15 +99,19 @@ export function overlaySentences(map: SiteMap, placed: PlacedOverlay): string[] 
   const out: string[] = [];
   const parts = placed.parts.filter((part) => part.legs.length);
   const metres = overlayMetres(map, parts);
-  const total = Math.round(metres.total);
-  if (total) {
-    const ways = [
-      Math.round(metres.scooter) ? `${Math.round(metres.scooter)} m of it by scooter` : '',
-      Math.round(metres.surface) ? `${Math.round(metres.surface)} m at the surface` : '',
-    ].filter(Boolean);
+  const [total, scooter, surface] = [metres.total, metres.scooter, metres.surface].map(Math.round);
+  // What is left of the whole, so that the rounded numbers add up to it.
+  const swum = Math.round(metres.total - metres.scooter - metres.surface)
+    ? total - scooter - surface
+    : 0;
+  const ways = [
+    swum > 0 ? `${swum} m swum` : '',
+    scooter ? `${scooter} m by scooter` : '',
+    surface ? `${surface} m at the surface` : '',
+  ].filter(Boolean);
+  if (ways.length) {
     const pieces = new Set(parts.map((p) => p.id)).size;
-    const apart = pieces > 1 ? `, in ${pieces} parts` : '';
-    out.push(`${total} m swum${apart}${ways.length ? `, ${list(ways)}` : ''}.`);
+    out.push(`${ways.join(', ')}${pieces > 1 ? `, in ${pieces} parts` : ''}.`);
   }
 
   const { turn } = placed;

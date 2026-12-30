@@ -526,7 +526,7 @@
       />
       <!-- Right under the drawing: what follows pushes it off the screen of a phone. -->
       {#if canSign}<a class="to-sign" href="#dl-sign-box-title">Back to signing the dive</a>{/if}
-      <MapLegend map={diveMap} />
+      <MapLegend map={diveMap} dive={overlay} />
       {#if !canSign}<MapSheet source={sheet} />{/if}
       {#if dive.site && mapFromCommons({ ref: diveMap.id, collection: 'drawn' }, dive.site.origin)}
         <SiteAttribution

@@ -463,6 +463,19 @@ describe('the text under the map', () => {
     ]);
   });
 
+  it('has numbers that add up, and no swimming where there was none', () => {
+    const line = draw({ a: [0, 0], b: [10.4, 0], c: [20.8, 0], d: [31.2, 0] }, []);
+    const ride = drawTo(line, drawTo(line, EMPTY, on('a', line)), on('b', line), {
+      kind: 'scooter',
+    });
+    expect(say(ride, line)).toEqual(['10 m by scooter.']);
+    const up = drawTo(line, ride, on('c', line), { kind: 'surface' });
+    // 10.4 of each is 31 together.
+    expect(say(drawTo(line, up, on('d', line)), line)[0]).toBe(
+      '11 m swum, 10 m by scooter, 10 m at the surface.',
+    );
+  });
+
   it('tells scooter and surface apart, and counts notes and marks', () => {
     let dive = drawTo(CAVE, via('a', 'b'), on('d'), { kind: 'scooter' });
     dive = drawTo(CAVE, newPart(dive, on('e')).overlay, on('c'), { kind: 'surface' });
@@ -474,7 +487,7 @@ describe('the text under the map', () => {
       ],
     };
     const lines = say(dive);
-    expect(lines[0]).toBe('90 m swum, in 2 parts, 40 m of it by scooter and 30 m at the surface.');
+    expect(lines[0]).toBe('20 m swum, 40 m by scooter, 30 m at the surface, in 2 parts.');
     expect(lines.at(-1)).toBe('1 note and 1 mark are on the map.');
     expect(say(EMPTY)).toEqual([]);
   });

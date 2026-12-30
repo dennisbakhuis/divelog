@@ -21,6 +21,7 @@ import {
   type ObjectKind,
   type UnknownKind,
 } from './objects.js';
+import { knownMark, MARK_KINDS, type MarkKind } from './marks.js';
 import type { OverlayAnchor, OverlayPart, OverlayTurn } from './overlay.js';
 
 export { OBJECT_KINDS, type ObjectKind } from './objects.js';
@@ -959,7 +960,9 @@ export type LegendEntry =
   | { kind: 'edge'; style: EdgeStyle; label: string }
   | { kind: 'line'; line: LineKind; label: string }
   | { kind: 'area'; area: AreaKind; label: string }
-  | { kind: 'text'; text: string; label: string };
+  | { kind: 'text'; text: string; label: string }
+  | { kind: 'leg'; leg: 'scooter' | 'surface'; label: string }
+  | { kind: 'mark'; mark: MarkKind; label: string };
 
 export function legendKey(entry: LegendEntry): string {
   switch (entry.kind) {
@@ -973,6 +976,10 @@ export function legendKey(entry: LegendEntry): string {
       return `line:${entry.line}`;
     case 'text':
       return `text:${entry.text}`;
+    case 'leg':
+      return `leg:${entry.leg}`;
+    case 'mark':
+      return `mark:${entry.mark}`;
     default:
       return `area:${entry.area}`;
   }
@@ -1018,6 +1025,26 @@ export function legendFor(map: SiteMap): LegendEntry[] {
     ...(map.edges.length
       ? [{ kind: 'text', text: '12 m', label: 'Along the line' } as LegendEntry]
       : []),
+  ];
+}
+
+type Kinded = { kind?: string | null };
+
+/** The kinds of legs and marks one dive has on the map, in a stable order; a plain note has none. */
+export function diveLegend(legs: readonly Kinded[], marks: readonly Kinded[]): LegendEntry[] {
+  const gone = new Set(legs.map((leg) => leg.kind));
+  const marked = new Set(marks.flatMap(({ kind }) => (kind ? [knownMark(kind)] : [])));
+  const ways: LegendEntry[] = [
+    { kind: 'leg', leg: 'scooter', label: 'By scooter' },
+    { kind: 'leg', leg: 'surface', label: 'At the surface' },
+  ];
+  return [
+    ...ways.filter((way) => way.kind === 'leg' && gone.has(way.leg)),
+    ...MARK_KINDS.filter(({ kind }) => marked.has(kind)).map(({ kind, label }): LegendEntry => ({
+      kind: 'mark',
+      mark: kind,
+      label,
+    })),
   ];
 }
 
