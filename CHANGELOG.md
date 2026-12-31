@@ -24,6 +24,11 @@ unless a section says otherwise.
 - Kit: the line that says where a record came from ("from dive computer (record #653); never
   logged on paper") is shown to the signed-in owner only. A body that is only "paper entry left
   incomplete; filled from dive computer (…)" counts as such a line too. No file changes.
+- Kit: leaving the dive form without saving leaves no backup behind, so it does not offer unsaved
+  changes that were thrown away.
+- Kit: a value the server refuses is explained in plain words at its field ("Enter a whole number",
+  "Enter 100 or less") and no longer in the words of the validator. The dive form checks that the
+  O₂ and He percentages are whole numbers of 0 to 100 before it saves.
 
 ## 0.9.0 — new map and overlay editors (31 December 2026)
 

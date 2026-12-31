@@ -2,6 +2,7 @@ import type { BuddyNoteInput, DiveAdmin, Tank, TankGas } from '#lib/core/dive/ty
 import type { DiveMapAnnotation } from '#lib/core/dive/sitemap.js';
 import type { CylinderPreset, DivelogConfig, GasPreset } from '#lib/core/dive/config.js';
 import { todayLocal } from '#lib/core/dive/format.js';
+import { limitMessage, wholeNumberMessage } from './client.js';
 
 /** Canonical tags a dive can carry; the paper log's own words stay in `types_raw`. */
 export const DIVE_TAGS = [
@@ -726,7 +727,8 @@ function asNumber(value: unknown): number | null {
 /**
  * What the form checks before it saves: the fields the API requires, so a dive with a
  * missing depth or duration is never sent (and never goes live half-filled), a time out
- * before the time in, and a filled tank row without its cylinder.
+ * before the time in, a filled tank row without its cylinder, and an O₂ or He percentage
+ * that is no whole number of 0 to 100.
  */
 export function validateEssentials(form: DiveInput): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -744,6 +746,14 @@ export function validateEssentials(form: DiveInput): Record<string, string> {
   form.tanks.forEach((tank, i) => {
     if (!isBlankTank(tank) && isEmptyValue(tank.cylinder))
       errors[`tanks.${i}.cylinder`] = 'Cylinder required';
+    for (const field of ['o2_pct', 'he_pct'] as const) {
+      const path = `tanks.${i}.${field}`;
+      const pct = asNumber(tank[field]);
+      if (pct === null) continue;
+      if (!Number.isInteger(pct)) errors[path] = wholeNumberMessage(path);
+      else if (pct < 0) errors[path] = limitMessage('ge', 0);
+      else if (pct > 100) errors[path] = limitMessage('le', 100);
+    }
   });
   return errors;
 }

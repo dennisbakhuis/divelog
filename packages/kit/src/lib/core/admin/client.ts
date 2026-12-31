@@ -16,6 +16,75 @@ export function configureAdminClient(base: string): void {
 interface ValidationDetail {
   loc?: (string | number)[];
   msg?: string;
+  type?: string;
+  ctx?: Record<string, unknown>;
+}
+
+/** What to do about a number with a fraction, or text, in a field that takes whole numbers. */
+export function wholeNumberMessage(path: string): string {
+  return /(^|\.)o2_pct$/.test(path)
+    ? 'Enter a whole number; a measured value goes in Measured O₂ %'
+    : 'Enter a whole number';
+}
+
+/** What to do about a number outside its limits. */
+export function limitMessage(limit: 'ge' | 'le' | 'gt' | 'lt', value: unknown): string {
+  const words = {
+    ge: `${value} or more`,
+    le: `${value} or less`,
+    gt: `more than ${value}`,
+    lt: `less than ${value}`,
+  };
+  return `Enter ${words[limit]}`;
+}
+
+const DATE_MESSAGE = 'Enter a date as year-month-day, such as 2026-05-31';
+
+/**
+ * A validation error in words the owner can act on. The server's own sentences stay as they
+ * are, and so does any type not listed here.
+ */
+function plainMessage({ type = '', ctx = {}, msg = '' }: ValidationDetail, path: string): string {
+  switch (type) {
+    case 'int_from_float':
+    case 'int_parsing':
+      return wholeNumberMessage(path);
+    case 'int_type':
+    case 'float_type':
+    case 'float_parsing':
+    case 'finite_number':
+      return 'Enter a number';
+    case 'greater_than_equal':
+      return limitMessage('ge', ctx.ge);
+    case 'less_than_equal':
+      return limitMessage('le', ctx.le);
+    case 'greater_than':
+      return limitMessage('gt', ctx.gt);
+    case 'less_than':
+      return limitMessage('lt', ctx.lt);
+    case 'date_type':
+    case 'date_parsing':
+    case 'date_from_datetime_parsing':
+    case 'date_from_datetime_inexact':
+      return DATE_MESSAGE;
+    case 'string_pattern_mismatch':
+      return /(^|\.)time_(in|out)$/.test(path)
+        ? 'Enter a time as hours and minutes, such as 09:30'
+        : 'This is not written the way this field expects';
+    case 'missing':
+    case 'string_too_short':
+      return 'Fill in this field';
+    case 'string_too_long':
+      return `Shorten this to at most ${ctx.max_length} characters`;
+    case 'too_long':
+      return `Keep at most ${ctx.max_length} entries`;
+    case 'value_error': {
+      const own = msg.replace(/^Value error, /, '');
+      return own.charAt(0).toUpperCase() + own.slice(1);
+    }
+    default:
+      return msg;
+  }
 }
 
 const LOC_ROOTS = new Set(['body', 'query', 'path', 'header', 'cookie']);
@@ -29,13 +98,13 @@ export function fieldPath(loc: readonly (string | number)[]): string {
   return parts.map(String).join('.');
 }
 
-/** Field errors keyed by `fieldPath`; the first message per field wins. */
+/** Field errors keyed by `fieldPath`, in plain words; the first message per field wins. */
 export function parseFieldErrors(detail: unknown): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!Array.isArray(detail)) return errors;
   for (const d of detail as ValidationDetail[]) {
     const path = fieldPath(d?.loc ?? []);
-    if (path && d?.msg && !(path in errors)) errors[path] = d.msg;
+    if (path && d?.msg && !(path in errors)) errors[path] = plainMessage(d, path);
   }
   return errors;
 }
@@ -66,7 +135,10 @@ async function handle<T>(response: Response): Promise<T> {
       if (typeof body.detail === 'string') detail = body.detail;
       else if (Array.isArray(body.detail)) {
         detail = (body.detail as ValidationDetail[])
-          .map((d) => `${(d.loc ?? []).slice(1).join('.')}: ${d.msg}`)
+          .map((d) => {
+            const path = (d.loc ?? []).slice(1).join('.');
+            return `${path}: ${plainMessage(d, path)}`;
+          })
           .join('; ');
         fieldErrors = parseFieldErrors(body.detail);
       }

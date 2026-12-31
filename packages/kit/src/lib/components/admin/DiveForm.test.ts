@@ -321,6 +321,41 @@ describe('DiveForm save', () => {
     unmount(app);
   });
 
+  it('says at the O₂ field that it takes a whole number, before and after sending', async () => {
+    const calls = fakeFetch({
+      'PUT /api/v1/admin/dives/7': json(
+        {
+          detail: [
+            {
+              loc: ['body', 'rating'],
+              type: 'int_from_float',
+              msg: 'Input should be a valid integer, got a number with a fractional part',
+            },
+          ],
+        },
+        422,
+      ),
+    });
+    const tank = { ...emptyTank(), cylinder: 'D12', gas: 'nitrox' as const, o2_pct: 32 };
+    const { target, app } = render({ dive: fakeDiveAdmin({ tanks: [tank] }) });
+    const o2 = target.querySelector<HTMLInputElement>('#dl-dive-tanks-0-o2_pct')!;
+    const said = () =>
+      document.getElementById(o2.getAttribute('aria-describedby')!.split(' ')[0]!)?.textContent;
+    type(o2, '21.5');
+    saveButton(target).click();
+    await settle();
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+    expect(said()).toContain('Enter a whole number; a measured value goes in Measured O₂ %');
+    type(o2, '21');
+    saveButton(target).click();
+    await settle();
+    const rating = target.querySelector('#dl-dive-rating')!;
+    const id = rating.getAttribute('aria-describedby')!.split(' ')[0]!;
+    expect(document.getElementById(id)?.textContent).toContain('Enter a whole number');
+    expect(target.textContent).not.toContain('valid integer');
+    unmount(app);
+  });
+
   it('saves and opens a new dive on the same day with Save & new', async () => {
     const calls = fakeFetch({ 'POST /api/v1/admin/dives': json(fakeDiveAdmin({ number: 8 })) });
     const { target, app } = render({ dive: null, prefill: { date: '2026-02-08' } });
