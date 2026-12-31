@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 
 vi.mock('$app/navigation', () => ({
@@ -318,6 +318,41 @@ describe('DiveForm save', () => {
     expect(document.activeElement).toBe(o2);
     expect(target.querySelector('#dl-dive-rating')?.getAttribute('aria-invalid')).toBe('true');
     expect(target.querySelector('.save-bar .error')?.textContent).toContain('did not accept');
+    unmount(app);
+  });
+
+  it('says at the O₂ field that it takes a whole number, before and after sending', async () => {
+    const calls = fakeFetch({
+      'PUT /api/v1/admin/dives/7': json(
+        {
+          detail: [
+            {
+              loc: ['body', 'rating'],
+              type: 'int_from_float',
+              msg: 'Input should be a valid integer, got a number with a fractional part',
+            },
+          ],
+        },
+        422,
+      ),
+    });
+    const tank = { ...emptyTank(), cylinder: 'D12', gas: 'nitrox' as const, o2_pct: 32 };
+    const { target, app } = render({ dive: fakeDiveAdmin({ tanks: [tank] }) });
+    const o2 = target.querySelector<HTMLInputElement>('#dl-dive-tanks-0-o2_pct')!;
+    const said = () =>
+      document.getElementById(o2.getAttribute('aria-describedby')!.split(' ')[0]!)?.textContent;
+    type(o2, '21.5');
+    saveButton(target).click();
+    await settle();
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+    expect(said()).toContain('Enter a whole number; a measured value goes in Measured O₂ %');
+    type(o2, '21');
+    saveButton(target).click();
+    await settle();
+    const rating = target.querySelector('#dl-dive-rating')!;
+    const id = rating.getAttribute('aria-describedby')!.split(' ')[0]!;
+    expect(document.getElementById(id)?.textContent).toContain('Enter a whole number');
+    expect(target.textContent).not.toContain('valid integer');
     unmount(app);
   });
 
@@ -1086,6 +1121,26 @@ describe('DiveForm save flow', () => {
     expect(back).toHaveBeenCalledWith(-1);
     expect(goto).not.toHaveBeenCalled();
     back.mockRestore();
+    unmount(app);
+  });
+
+  it('writes no backup after the owner chose Leave', async () => {
+    fakeFetch();
+    vi.mocked(beforeNavigate).mockClear();
+    vi.stubGlobal('confirm', () => true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { target, app } = render({ dive: fakeDiveAdmin() });
+    type(control(target, 'Title')!, 'Thrown away');
+    vi.mocked(beforeNavigate).mock.calls[0][0]({
+      type: 'link',
+      willUnload: false,
+      to: { url: new URL('http://localhost/admin/sites') },
+      cancel: vi.fn(),
+    } as never);
+    await vi.waitFor(() => expect(goto).toHaveBeenCalled());
+    vi.advanceTimersByTime(1000);
+    expect(localStorage.getItem(backupKey(7))).toBeNull();
     unmount(app);
   });
 

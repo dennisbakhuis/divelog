@@ -472,8 +472,12 @@ class Store(LogRepo):
         return self.trips_owner if owner else self.trips_public
 
     def in_log(self, site_id: str) -> bool:
-        """Whether a site belongs to the log: dived in it, or not a plain commons record."""
-        return self.site_origin.get(site_id) != "commons" or bool(self.dives_by_site.get(site_id))
+        """Whether a site belongs to the log: dived in it, or the log has a file for it."""
+        return (
+            self.site_origin.get(site_id) != "commons"
+            or site_id in self.log_sites.overlays
+            or bool(self.dives_by_site.get(site_id))
+        )
 
     def is_listed(self, site_id: str) -> bool:
         """Whether a site shows in public lists: it belongs to the log, or the atlas lists it.

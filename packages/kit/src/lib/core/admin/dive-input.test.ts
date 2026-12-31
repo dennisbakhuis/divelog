@@ -480,6 +480,24 @@ describe('sections and errors', () => {
     ).toMatchObject({ duration_min: expect.any(String), max_depth_m: expect.any(String) });
   });
 
+  it('wants whole O₂ and He percentages of 0 to 100 before it saves', () => {
+    const ok = { ...emptyDiveInput(3), duration_min: 40, max_depth_m: 30 };
+    const tank = (o2_pct: unknown, he_pct: unknown) =>
+      ({ cylinder: '12 L', gas: 'trimix', role: 'back', o2_pct, he_pct }) as never;
+    const check = (o2: unknown, he: unknown) =>
+      validateEssentials({ ...ok, tanks: [tank(o2, he)] } as DiveInput);
+    expect(check(21.5, '35.5')).toEqual({
+      'tanks.0.o2_pct': 'Enter a whole number; a measured value goes in Measured O₂ %',
+      'tanks.0.he_pct': 'Enter a whole number',
+    });
+    expect(check(101, -1)).toEqual({
+      'tanks.0.o2_pct': 'Enter 100 or less',
+      'tanks.0.he_pct': 'Enter 0 or more',
+    });
+    expect(check(21, null)).toEqual({});
+    expect(check(100, 0)).toEqual({});
+  });
+
   it('counts the filled fields of a section', () => {
     const form = { ...emptyDiveInput(3), water_temp_c: 24, tags: ['cave'], conditions: '' };
     expect(filledCount(form, 'conditions')).toBe(2);

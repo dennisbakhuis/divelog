@@ -69,7 +69,7 @@ directories, so a checkout owned by another user on the host still works.
 ```yaml
 services:
   divelog-server:
-    image: ghcr.io/<owner>/divelog-server:0.10.0
+    image: ghcr.io/<owner>/divelog-server:0.10.1
     restart: unless-stopped
     environment:
       SITE_NAME: Jane's dive log
@@ -99,7 +99,7 @@ services:
       - deploy_key
 
   web:
-    image: ghcr.io/<owner>/divelog-reference:0.10.0
+    image: ghcr.io/<owner>/divelog-reference:0.10.1
     restart: unless-stopped
     depends_on: [divelog-server]
     environment:
@@ -239,7 +239,8 @@ With the switch on, those sites appear in the lists with a dive count of 0, and 
 them "not dived" (a badge in the lists, a hollow marker on the region maps) and offers "Only my
 dives" on the sites page. It is off by default because a commons can carry thousands of sites
 that would bury your own; limit it to the regions you want to present as an atlas. The log
-overview's map and stats stay about your dives either way.
+overview's map and stats stay about your dives either way. To show just a few, give each an overlay
+in the log (`site_id`, `extends: commons`, `base_revision`): such a site is listed without the switch.
 
 ## Pulling the commons
 

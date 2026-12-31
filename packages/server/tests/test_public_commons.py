@@ -51,6 +51,18 @@ def test_off_keeps_undived_commons_sites_out(commons_store: Store) -> None:
     assert REGION not in commons_store.listed_regions()
 
 
+async def test_off_lists_an_undived_site_with_an_overlay(
+    commons_store: Store, commons_client: AsyncClient
+) -> None:
+    overlay = commons_store.root / "sites" / f"{SITE}.md"
+    overlay.write_text(f"---\nsite_id: {SITE}\nextends: commons\nbase_revision: 1\n---\n")
+    commons_store.load()
+    assert commons_store.in_log(SITE) and commons_store.is_listed(SITE)
+    assert REGION in commons_store.listed_regions()
+    listed = {s["slug"]: s["dives"] for s in (await commons_client.get(f"{PUBLIC}/sites")).json()}
+    assert listed[SITE] == 0
+
+
 async def test_off_region_page_has_no_undived_markers(commons_client: AsyncClient) -> None:
     region = (await commons_client.get(f"{PUBLIC}/regions/lot-karst")).json()
     assert region["sites"] and all(s["dives"] > 0 for s in region["sites"])

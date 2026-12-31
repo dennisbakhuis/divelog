@@ -100,6 +100,61 @@ describe('admin client', () => {
     expect(new AdminApiError(500, 'boom').fieldErrors).toEqual({});
   });
 
+  it('says in plain words what is wrong with a value and what to do', () => {
+    const say = (type: string, field: string, ctx?: Record<string, unknown>) =>
+      parseFieldErrors([{ loc: ['body', field], msg: 'Input should be a raw one', type, ctx }])[
+        field
+      ];
+    const whole = 'Enter a whole number';
+    expect(say('int_from_float', 'o2_pct')).toBe(
+      `${whole}; a measured value goes in Measured O₂ %`,
+    );
+    expect(say('int_parsing', 'he_pct')).toBe(whole);
+    expect(say('int_from_float', 'sort')).toBe(whole);
+    for (const type of ['int_type', 'float_type', 'float_parsing', 'finite_number'])
+      expect(say(type, 'max_depth_m')).toBe('Enter a number');
+    expect(say('greater_than_equal', 'rating', { ge: 1 })).toBe('Enter 1 or more');
+    expect(say('less_than_equal', 'o2_pct', { le: 100 })).toBe('Enter 100 or less');
+    expect(say('greater_than', 'volume_l', { gt: 0 })).toBe('Enter more than 0');
+    expect(say('less_than', 'x', { lt: 9 })).toBe('Enter less than 9');
+    const date = 'Enter a date as year-month-day, such as 2026-05-31';
+    for (const type of [
+      'date_type',
+      'date_parsing',
+      'date_from_datetime_parsing',
+      'date_from_datetime_inexact',
+    ])
+      expect(say(type, 'start_date')).toBe(date);
+    expect(say('string_pattern_mismatch', 'time_in')).toBe(
+      'Enter a time as hours and minutes, such as 09:30',
+    );
+    expect(say('string_pattern_mismatch', 'slug')).toBe(
+      'This is not written the way this field expects',
+    );
+    expect(say('missing', 'name')).toBe('Fill in this field');
+    expect(say('string_too_short', 'name')).toBe('Fill in this field');
+    expect(say('string_too_long', 'title', { max_length: 200 })).toBe(
+      'Shorten this to at most 200 characters',
+    );
+    expect(say('too_long', 'tanks', { max_length: 8 })).toBe('Keep at most 8 entries');
+    expect(say('literal_error', 'visibility')).toBe('Input should be a raw one');
+  });
+
+  it('drops the prefix of a sentence the server wrote itself', () => {
+    const detail = [{ loc: ['body'], type: 'value_error', msg: 'Value error, two maps' }];
+    expect(parseFieldErrors(detail)).toEqual({ body: 'Two maps' });
+  });
+
+  it('puts the plain words in the message of the whole answer too', async () => {
+    const detail = [
+      { loc: ['body', 'tanks', 0, 'he_pct'], type: 'int_parsing', msg: 'Input should be raw' },
+    ];
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(422, { detail })));
+    await expect(adminJson('/x')).rejects.toMatchObject({
+      message: 'tanks.0.he_pct: Enter a whole number',
+    });
+  });
+
   it('parses field paths and ignores malformed details', () => {
     expect(fieldPath(['body', 'site', 'lat'])).toBe('site.lat');
     expect(fieldPath(['name'])).toBe('name');

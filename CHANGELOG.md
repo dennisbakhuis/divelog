@@ -3,6 +3,17 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.10.1 — clearer messages in the dive form (31 December 2026)
+
+- Kit: leaving the dive form without saving leaves no backup behind, so it does not offer unsaved
+  changes that were thrown away.
+- Kit: a value the server refuses is explained in plain words at its field ("Enter a whole number",
+  "Enter 100 or less") and no longer in the words of the validator. The dive form checks that the
+  O₂ and He percentages are whole numbers of 0 to 100 before it saves.
+- Kit: a site without dives shows no deepest dive, and the caption of a scanned logbook page is below
+  the picture.
+- Server: a shared site that has a file in the log (an overlay) is listed, dived or not.
+
 ## 0.10.0 — plain texts and a picture spot (31 December 2026)
 
 - Kit: `DivelogProvider` takes an optional `logIntro` snippet for the header of the log page. From
