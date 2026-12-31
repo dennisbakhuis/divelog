@@ -79,7 +79,7 @@
     {/snippet}
     <dl class="stats">
       {@render stat('Dives', String(summary.total_dives))}
-      {@render stat('Hours underwater', String(summary.total_hours))}
+      {@render stat('Hours', String(summary.total_hours))}
       {@render stat('Deepest', `${summary.max_depth_m} m`)}
       {@render stat('Countries', String(summary.countries))}
       {@render stat('Cave dives', String(summary.cave_dives))}

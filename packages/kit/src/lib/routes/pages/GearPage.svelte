@@ -81,15 +81,8 @@
             <div class="item-body">
               <h4>{item.name}</h4>
               <p class="muted">{item.brand} {item.model}</p>
-              {#if item.acquired || item.dive_count}
-                <p class="facts num">
-                  {[
-                    item.acquired ? `since ${formatDate(item.acquired)}` : '',
-                    item.dive_count ? pluralize(item.dive_count, 'dive') : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
+              {#if item.acquired}
+                <p class="facts num">since {formatDate(item.acquired)}</p>
               {/if}
               {#if item.notes_html}
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
@@ -111,9 +104,7 @@
             <strong>{item.name}</strong>
             <span class="muted">
               {item.brand}
-              {item.model} · {formatDate(item.acquired)} – {formatDate(
-                item.retired,
-              )}{item.dive_count ? ` · ${pluralize(item.dive_count, 'dive')}` : ''}
+              {item.model} · {formatDate(item.acquired)} – {formatDate(item.retired)}
             </span>
           </li>
         {/each}
