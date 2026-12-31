@@ -199,10 +199,12 @@ def reset_storage() -> None:
 
 
 def guess_content_type(key: str) -> str:
-    return mimetypes.guess_type(key)[0] or DOWNLOAD_TYPE
+    """The type by extension from Python's own list, so every computer answers the same."""
+    return FILE_TYPES.guess_type(key)[0] or DOWNLOAD_TYPE
 
 
 DOWNLOAD_TYPE = "application/octet-stream"
+FILE_TYPES = mimetypes.MimeTypes()
 TILES_PREFIX = "tiles/"
 INERT_CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "

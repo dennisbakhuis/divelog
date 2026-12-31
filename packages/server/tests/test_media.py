@@ -4,6 +4,7 @@ import asyncio
 import errno
 import io
 import json
+import mimetypes
 import os
 import re
 import subprocess
@@ -174,6 +175,13 @@ async def test_a_pdf_and_a_video_open_in_their_viewer(
     assert "content-disposition" not in first.headers
     assert "sandbox" not in first.headers["content-security-policy"]
     assert first.headers["x-content-type-options"] == "nosniff"
+
+
+def test_file_types_do_not_depend_on_the_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Some systems list a type for map tiles, which made them a download."""
+    monkeypatch.setitem(mimetypes.types_map, ".pmtiles", "application/vnd.pmtiles")
+    assert mimetypes.guess_type("nl.pmtiles")[0] == "application/vnd.pmtiles"
+    assert "Content-Disposition" not in storage.file_headers("tiles/nl.pmtiles", "no-store")
 
 
 @pytest.mark.parametrize("name", ["nl.pmtiles", "assets/fonts/0-255.pbf", "assets/sprite.json"])
