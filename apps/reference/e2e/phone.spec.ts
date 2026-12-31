@@ -137,9 +137,9 @@ test.describe('signed in', () => {
     await page.goto(`/admin/sites/${SITE_SLUG}/maps`);
     await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: 'Blank site map' }).click();
-    await expect(page.getByRole('group', { name: 'Drawing canvas' })).toBeVisible();
-    expect(await overflow(page)).toBeLessThanOrEqual(0);
     const editor = page.getByRole('dialog', { name: 'Map editor' });
+    await expect(editor.getByRole('application')).toBeVisible();
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
     const tools = editor.getByRole('toolbar', { name: 'Tools' });
     await expect(tools).toBeVisible();
     const buttons = await tools.getByRole('button').all();

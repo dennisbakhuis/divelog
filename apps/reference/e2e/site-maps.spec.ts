@@ -21,10 +21,14 @@ test.describe('site maps', () => {
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('tab', { name: 'Maps', selected: true })).toBeVisible();
     await page.getByRole('button', { name: 'Start from OpenStreetMap' }).click();
-    await expect(page.getByText('new · not saved yet')).toBeVisible();
-    await expect(page.locator('.editor .line.shoreline')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Save map', exact: true }).click();
-    await expect(page.getByText('Map saved').first()).toBeVisible();
+    const editor = page.getByRole('dialog', { name: 'Map editor' });
+    await expect(editor.getByRole('status')).toHaveText('New, not saved');
+    await expect(editor.locator('.line.shoreline')).toHaveCount(1);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor.getByRole('status')).toHaveText('Saved');
+    await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await editor.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     await expect(page.locator('.map-row').first()).toContainText(SITE_NAME);
     await expect(page.locator('.map-row').first()).toContainText('revision 1');
     await expect(page.getByText('new · not saved yet')).toHaveCount(0);
@@ -32,21 +36,31 @@ test.describe('site maps', () => {
     expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
   });
 
-  test('single-key shortcuts act only on the focused canvas', async ({ page }) => {
+  test('single-key shortcuts leave the fields alone and can be switched off', async ({ page }) => {
     await page.goto(`/admin/sites/${SITE_SLUG}/maps`);
     await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: 'Blank stick map' }).click();
-    const tool = page.getByRole('radiogroup', { name: 'Drawing tool' });
-    await expect(tool.getByRole('radio', { name: /Station/ })).toBeChecked();
-    await page.keyboard.press('c');
-    await expect(tool.getByRole('radio', { name: /Station/ })).toBeChecked();
-    await page.getByRole('group', { name: 'Drawing canvas' }).focus();
-    await page.keyboard.press('c');
-    await expect(tool.getByRole('radio', { name: /Connect/ })).toBeChecked();
-    await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
-    await page.getByRole('switch', { name: 'Enable single-key shortcuts' }).uncheck();
-    await page.getByRole('group', { name: 'Drawing canvas' }).focus();
-    await page.keyboard.press('m');
-    await expect(tool.getByRole('radio', { name: /Connect/ })).toBeChecked();
+    const editor = page.getByRole('dialog', { name: 'Map editor' });
+    const drawing = editor.getByRole('application');
+    const tool = (name: string) =>
+      editor.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name });
+    await expect(tool('Station')).toHaveAttribute('aria-pressed', 'true');
+
+    const find = editor.getByRole('combobox', { name: 'Find' });
+    await find.focus();
+    await page.keyboard.press('l');
+    await expect(find).toHaveValue('l');
+    await expect(tool('Station')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+
+    await drawing.focus();
+    await page.keyboard.press('l');
+    await expect(tool('Line')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.keyboard.press('?');
+    await editor.getByRole('checkbox', { name: 'Letters without Cmd' }).uncheck();
+    await drawing.focus();
+    await page.keyboard.press('a');
+    await expect(tool('Line')).toHaveAttribute('aria-pressed', 'true');
   });
 });

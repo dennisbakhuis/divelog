@@ -27,7 +27,7 @@ test.describe('site creation and the site workspace', () => {
     await context.addCookies([{ name: OWNER_COOKIE, value: '1', url: baseURL! }]);
   });
 
-  test('a site with a map in five actions: name, tap, create, OpenStreetMap, save', async ({
+  test('a site with a map in six actions: name, tap, create, close the empty map, OpenStreetMap, save', async ({
     page,
   }) => {
     const errors = watchConsole(page);
@@ -67,14 +67,18 @@ test.describe('site creation and the site workspace', () => {
     await expect(page.getByRole('tab', { name: /^Maps/ })).toHaveAttribute('aria-selected', 'true');
     expect(actions).toBe(3);
 
+    // The empty map is open; closing it leads to the start from OpenStreetMap.
+    const editor = page.getByRole('dialog', { name: 'Map editor' });
+    await editor.getByRole('button', { name: 'Close', exact: true }).click();
+    actions += 1;
     await page.getByRole('button', { name: 'Start from OpenStreetMap' }).click();
     actions += 1;
-    await expect(page.getByText('new · not saved yet')).toBeVisible();
-    await page.getByRole('button', { name: 'Save map', exact: true }).click();
+    await expect(editor.getByRole('status')).toHaveText('New, not saved');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     actions += 1;
-    await expect(page.getByText('Map saved').first()).toBeVisible();
+    await expect(editor.getByRole('status')).toHaveText('Saved');
     await expect(page.locator('.map-row').first()).toContainText('revision 1');
-    expect(actions).toBeLessThanOrEqual(5);
+    expect(actions).toBeLessThanOrEqual(6);
     expect(errors.filter((e) => !/404|Failed to load resource/.test(e))).toEqual([]);
   });
 
