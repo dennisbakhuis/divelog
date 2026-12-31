@@ -1137,10 +1137,9 @@
     const snapshot = formSnapshot(form, computerText);
     const key = storageKey;
     if (snapshot === saved) return;
-    const timer = setTimeout(
-      () => writeBackup(key, form, computerText, undefined, startedFrom),
-      400,
-    );
+    const timer = setTimeout(() => {
+      if (!leaving) writeBackup(key, form, computerText, undefined, startedFrom);
+    }, 400);
     return () => clearTimeout(timer);
   });
 

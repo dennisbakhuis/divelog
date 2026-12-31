@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 
 vi.mock('$app/navigation', () => ({
@@ -1086,6 +1086,26 @@ describe('DiveForm save flow', () => {
     expect(back).toHaveBeenCalledWith(-1);
     expect(goto).not.toHaveBeenCalled();
     back.mockRestore();
+    unmount(app);
+  });
+
+  it('writes no backup after the owner chose Leave', async () => {
+    fakeFetch();
+    vi.mocked(beforeNavigate).mockClear();
+    vi.stubGlobal('confirm', () => true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { target, app } = render({ dive: fakeDiveAdmin() });
+    type(control(target, 'Title')!, 'Thrown away');
+    vi.mocked(beforeNavigate).mock.calls[0][0]({
+      type: 'link',
+      willUnload: false,
+      to: { url: new URL('http://localhost/admin/sites') },
+      cancel: vi.fn(),
+    } as never);
+    await vi.waitFor(() => expect(goto).toHaveBeenCalled());
+    vi.advanceTimersByTime(1000);
+    expect(localStorage.getItem(backupKey(7))).toBeNull();
     unmount(app);
   });
 
