@@ -39,6 +39,26 @@ describe('the sources of a site', () => {
   });
 });
 
+describe('the numbers of a site', () => {
+  it('gives no depth for a site without a dive', () => {
+    const data = {
+      page: 'site' as const,
+      owner: null,
+      site: fakeSite({}),
+      dives: [],
+      people: [],
+      nearby: [],
+      routes: [],
+      map: { landPath: '', spherePath: '', width: 960, height: 480, point: null },
+      editHref: '/admin',
+    };
+    const { target, destroy } = render(SitePage, { data: data as never });
+    expect(target.textContent).toContain('Dives here');
+    expect(target.textContent).not.toContain('Deepest');
+    destroy();
+  });
+});
+
 describe('"Edit map" under the drawn map', () => {
   const site = fakeSite({ maps: [drawnRef(fakeMap({ id: 'nld-example-1' }))] });
   const page = (owner: string | null) => {
