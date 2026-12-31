@@ -3,8 +3,12 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
-## Unreleased
+## 0.9.0 — new map and overlay editors (31 December 2026)
 
+- Kit: a drawn map keeps to its frame. In Chrome a tall, thin cave could make it more than 3,000
+  pixels high. The N of the north arrow stays in view, and the compass makes way for what is under it.
+- Kit: entries, cave entrances and wrecks keep their names on a small map, arrows are spread evenly
+  along a route, and a map opens whole unless coming closer shows much more.
 - Kit: the map editor is new, the same on a phone and on a Mac: it fills the screen, has six
   tools (Select, Station or Point, Line, Area, Object, More), and shows only the fields that fit
   what is selected. Stations are joined as they are placed, a line or station is tapped to join or

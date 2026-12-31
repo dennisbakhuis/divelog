@@ -4,14 +4,14 @@ A dive log you can add to your own website: a FastAPI server over a git reposito
 and JSON files, a SvelteKit kit with the public pages, the admin and the map tooling, and a
 reference app that doubles as the standalone deployment.
 
-**Status:** 0.8.0 (`divelog-server` and `@divelog/kit`; commons search, near me and the
+**Status:** 0.9.0 (`divelog-server` and `@divelog/kit`; commons search, near me and the
 optional atlas, see [CHANGELOG.md](CHANGELOG.md)), not yet published to PyPI, npm or a
 public registry; consumers build the server image from `packages/server` and install the kit and
 the CLI from this repository at a release tag. API major 1, data format 1:
 
 ```sh
-pnpm add "github:dennisbakhuis/divelog#v0.8.0&path:packages/kit"
-uvx --from "git+https://github.com/dennisbakhuis/divelog@v0.8.0#subdirectory=packages/server" divelog --help
+pnpm add "github:dennisbakhuis/divelog#v0.9.0&path:packages/kit"
+uvx --from "git+https://github.com/dennisbakhuis/divelog@v0.9.0#subdirectory=packages/server" divelog --help
 ```
 
 pnpm builds the kit on install and has to be allowed to: add it to `onlyBuiltDependencies`, as

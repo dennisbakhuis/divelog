@@ -5,7 +5,7 @@ inside an existing SvelteKit 3 / Svelte 5 site (Svelte 5.57.1 or newer). `apps/r
 of everything below.
 
 ```sh
-pnpm add "github:dennisbakhuis/divelog#v0.8.0&path:packages/kit" maplibre-gl @resvg/resvg-js
+pnpm add "github:dennisbakhuis/divelog#v0.9.0&path:packages/kit" maplibre-gl @resvg/resvg-js
 ```
 
 The kit is not on the npm registry: install it from this repository at a release tag, never by
