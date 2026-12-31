@@ -60,6 +60,18 @@ export const divelog = createDivelog({
 });
 ```
 
+`copy` holds the texts a site may write itself. The kit's own are short and neutral:
+
+| Key           | Where                          | Default                                                                           |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------------- |
+| `logTitle`    | heading of the log page        | Dive log                                                                          |
+| `logLede`     | under it                       | All dives with their site, depth, time and buddies.                               |
+| `sitesLede`   | under the heading of the sites | Dive sites by country and region.                                                 |
+| `peopleTitle` | heading of the buddies page    | Dive buddies                                                                      |
+| `peopleLede`  | under it                       | Everyone dived with at least once.                                                |
+| `gearTitle`   | heading of the gear page       | Dive gear                                                                         |
+| `gearLede`    | under it                       | Setups and the items they are made of, with the number of dives logged with each. |
+
 `#lib` is the app's own subpath import (`"imports": { "#lib/*": "./src/lib/*" }` in its
 `package.json`), and the variable is declared in `src/env.ts`:
 
@@ -224,6 +236,7 @@ afterNavigate(({ shallow, type }) => {
 `diveSitemapEntries(divelog, fetch)` returns `{ path, priority }` for every public trip and
 dive (empty when the server is down). For a home page, `loadDiveSummary(divelog, fetch)` in a
 `+page.server.ts` and `<DiveTile summary timeline title blurb />` inside a `DivelogProvider`.
+`title` and `blurb` are the tile's heading and the line under it; an empty `blurb` shows none.
 
 ## Sharing features
 

@@ -235,7 +235,7 @@
 {/snippet}
 
 {#if dives.length === 0}
-  <p class="empty">No dives match — loosen a filter or two.</p>
+  <p class="empty">No dives match these filters.</p>
 {:else}
   {#each groups as group (`${group.key}-${group.dives[0]?.number}`)}
     <section class="group">

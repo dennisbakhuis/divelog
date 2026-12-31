@@ -22,10 +22,14 @@ export type DivelogPresets = {
 
 /** Page copy a site may replace with its own voice; plain text. */
 export type DivelogCopy = {
+  /** The log page's heading. */
+  logTitle?: string;
   /** Under the log page's heading. */
   logLede?: string;
   /** Under the sites index heading, before the link to the trips. */
   sitesLede?: string;
+  /** The buddies index heading. */
+  peopleTitle?: string;
   /** Under the buddies index heading. */
   peopleLede?: string;
   /** The gear page's heading. */
@@ -35,15 +39,13 @@ export type DivelogCopy = {
 };
 
 export const DEFAULT_COPY: Required<DivelogCopy> = {
-  logLede:
-    'Every logged dive with its site, depth, time and buddies: searchable, filterable and on the map.',
-  sitesLede:
-    'Every site in the log, grouped by country and region. Each has its own page with the story of the place, a locator map, the dives logged there and, where one has been drawn, a map of the site.',
-  peopleLede:
-    'Nobody dives alone. Everyone here has been on the other end of a buddy check at least once.',
-  gearTitle: 'The gear behind the log',
-  gearLede:
-    'Setups are the combinations that get dived; items are the pieces. Each shows how many logged dives it has been on.',
+  logTitle: 'Dive log',
+  peopleTitle: 'Dive buddies',
+  logLede: 'All dives with their site, depth, time and buddies.',
+  sitesLede: 'Dive sites by country and region.',
+  peopleLede: 'Everyone dived with at least once.',
+  gearTitle: 'Dive gear',
+  gearLede: 'Setups and the items they are made of, with the number of dives logged with each.',
 };
 
 export type DivelogConfig = {

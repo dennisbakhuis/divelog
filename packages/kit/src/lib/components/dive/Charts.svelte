@@ -27,8 +27,8 @@
   } from '#lib/core/dive/charts-view.js';
   import { flagEmoji, formatHours } from '#lib/core/dive/format.js';
   import { today } from '#lib/core/dive/timeline.js';
-  import { counter } from '#lib/components/anim/counter.js';
   import { inView } from '#lib/components/anim/inview.js';
+  import Disclosure from '#lib/components/ui/Disclosure.svelte';
 
   const { urls } = getDivelog();
   let {
@@ -81,7 +81,7 @@
   let plotHeight = $state(150);
   const W = $derived(Math.max(plotWidth, 200));
   const H = $derived(Math.max(plotHeight, 150));
-  const PAD = { l: 36, r: 40, t: 14, b: 20 };
+  const PAD = { l: 44, r: 40, t: 14, b: 20 };
   const cumulative = $derived(cumulativeHours(years));
   const cumMax = $derived(Math.max(cumulative[cumulative.length - 1]?.hours ?? 0, 1));
   function cx(i: number): number {
@@ -116,18 +116,10 @@
   };
   const readout = $derived(cumulative[hovered ?? cumulative.length - 1] ?? null);
   const endPoint = $derived(cumulative[cumulative.length - 1] ?? null);
-
-  function numeric(value: string): { n: number; suffix: string; decimals: number } | null {
-    const m = /^([\d.]+)(.*)$/.exec(value);
-    if (!m) return null;
-    const n = Number(m[1]);
-    if (!Number.isFinite(n)) return null;
-    return { n, suffix: m[2], decimals: m[1].includes('.') ? 1 : 0 };
-  }
 </script>
 
 <div class="charts">
-  <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
+  <div class="chart" {@attach fromAction(inView, () => undefined)}>
     <h3>Dives per year</h3>
     <div class="bars" style="--n: {years.length}">
       {#each years as year, i (year.year)}
@@ -169,103 +161,8 @@
     </div>
   </div>
 
-  <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
-    <h3>Hours underwater, cumulative</h3>
-    {#if cumulative.length > 1}
-      <div class="plot" bind:clientWidth={plotWidth} bind:clientHeight={plotHeight}>
-        <svg
-          viewBox="0 0 {W} {H}"
-          class="area-chart"
-          role="img"
-          aria-label="Cumulative bottom time, {Math.round(cumMax)} hours by {endPoint?.year}"
-          onpointermove={probe}
-          onpointerdown={probe}
-          onpointerleave={() => (hovered = null)}
-        >
-          {#each grid as hours (hours)}
-            <line x1={PAD.l} x2={W - PAD.r} y1={cy(hours)} y2={cy(hours)} class="grid" />
-            <text x={PAD.l - 6} y={cy(hours) + 3} text-anchor="end" class="axis dl-num">
-              {hours} h
-            </text>
-          {/each}
-          <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} class="grid base" />
-          {#if narrowed}
-            <path d={ghostPath.area} class="cum-area ghost" />
-            <path d={ghostPath.line} class="cum-line ghost" />
-          {/if}
-          <path d={solidPath.area} class="cum-area" />
-          <path d={solidPath.line} class="cum-line" pathLength="1" />
-          {#each axis as year (year)}
-            <text
-              x={cx(year - cumulative[0].year)}
-              y={H - 6}
-              text-anchor="middle"
-              class="axis dl-num"
-            >
-              {year}
-            </text>
-          {/each}
-          {#if readout}
-            {const i = $derived(cumulative.indexOf(readout))}
-            <line x1={cx(i)} x2={cx(i)} y1={PAD.t} y2={H - PAD.b} class="cursor" />
-            <circle cx={cx(i)} cy={cy(readout.selectedHours)} r="3.5" class="dot" />
-          {/if}
-          {#if endPoint}
-            <text x={W - PAD.r + 6} y={cy(endPoint.selectedHours) + 3} class="end dl-num">
-              {Math.round(endPoint.selectedHours)} h
-            </text>
-          {/if}
-        </svg>
-      </div>
-      {#if readout}
-        <p class="readout dl-num">
-          <span class="year">{readout.year}</span>
-          <span>{Math.round(readout.selectedHours)} h by year end</span>
-          <span class="faint">
-            +{formatHours(Math.round(years[cumulative.indexOf(readout)]?.selectedMinutes ?? 0))}
-            · {readout.selectedDives} dives
-          </span>
-        </p>
-      {/if}
-    {/if}
-  </div>
-
-  {#if rhythm.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
-      <h3>Rhythm</h3>
-      <dl class="tiles">
-        {#each rhythm as tile (tile.label)}
-          {const parsed = $derived(numeric(tile.value))}
-          <div class="tile">
-            <dt>{tile.label}</dt>
-            <dd>
-              {#if parsed}
-                <span
-                  class="dl-num"
-                  aria-hidden="true"
-                  {@attach fromAction(counter, () => ({
-                    value: parsed.n,
-                    suffix: parsed.suffix,
-                    decimals: parsed.decimals,
-                    group: tile.group,
-                    duration: 1200,
-                  }))}
-                >
-                  {tile.value}
-                </span><span class="dl-visually-hidden">{tile.value}</span>
-              {:else}
-                <span class="dl-num">{tile.value}</span>
-              {/if}
-              {#if tile.note}<small>{tile.note}</small>{/if}
-            </dd>
-          </div>
-        {/each}
-      </dl>
-    </div>
-  {/if}
-
   {#if depths.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
+    <div class="chart" {@attach fromAction(inView, () => undefined)}>
       <h3>Max depth</h3>
       <div class="bars" style="--n: {depths.length}">
         {#each depths as band, i (band.label)}
@@ -304,90 +201,8 @@
     </div>
   {/if}
 
-  {#if durations.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
-      <h3>Bottom time</h3>
-      <div class="bars" style="--n: {durations.length}">
-        {#each durations as band, i (band.label)}
-          <button
-            type="button"
-            class={[
-              'bar-col',
-              {
-                active: bandActive({ min: filter.minDuration, max: filter.maxDuration }, band),
-                empty: narrowed && !band.selected,
-              },
-            ]}
-            style="--i: {i}"
-            aria-pressed={bandActive({ min: filter.minDuration, max: filter.maxDuration }, band)}
-            onclick={() => onChange(toggleDurationBand(filter, band))}
-          >
-            <span class="dl-visually-hidden">
-              Bottom time {band.label} min: {band.total} dives{narrowed
-                ? `, ${band.selected} selected`
-                : ''}
-            </span>
-            <span class="bar-stack" aria-hidden="true">
-              <span class="bar-value dl-num" style="bottom: {pct(band.selected, durationMax)}%">
-                {narrowed && !band.selected ? '' : band.selected}
-              </span>
-              {#if narrowed}<span
-                  class="bar time ghost"
-                  style="height: {pct(band.total, durationMax)}%"
-                ></span>{/if}
-              <span class="bar time" style="height: {pct(band.selected, durationMax)}%"></span>
-            </span>
-            <span class="bar-label dl-num" aria-hidden="true">{band.label}</span>
-          </button>
-        {/each}
-      </div>
-    </div>
-  {/if}
-
-  {#if water.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
-      <h3>Water by country</h3>
-      <ul class="hbars">
-        {#each water as row, i (row.code)}
-          <li>
-            <button
-              type="button"
-              class={[
-                'hbar-row temp',
-                { active: filter.country === row.code, empty: narrowed && !row.selected },
-              ]}
-              style="--i: {i}"
-              aria-pressed={filter.country === row.code}
-              onclick={() => onChange(toggleOne(filter, 'country', row.code))}
-            >
-              <span class="dl-visually-hidden">
-                {row.name}: {row.min} to {row.max} °C, median {Math.round(row.median)} °C, over {row.dives}
-                dives
-              </span>
-              <span class="name" aria-hidden="true">
-                <span class="flag">{flagEmoji(row.code)}</span>
-                {row.name}
-              </span>
-              <span class="range-track" aria-hidden="true">
-                <span
-                  class="range"
-                  style="left: {tempX(row.min)}%; width: {Math.max(
-                    tempX(row.max) - tempX(row.min),
-                    1.5,
-                  )}%"
-                ></span>
-                <span class="median" style="left: {tempX(row.median)}%"></span>
-              </span>
-              <span class="hbar-value dl-num" aria-hidden="true">{Math.round(row.median)} °C</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
-
   {#if tags.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
+    <div class="chart" {@attach fromAction(inView, () => undefined)}>
       <h3>Dive types</h3>
       <ul class="hbars">
         {#each tags as tag, i (tag.tag)}
@@ -421,90 +236,256 @@
       {/if}
     </div>
   {/if}
-
-  {#if sites.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
-      <h3>Most dived sites</h3>
-      <ul class="hbars">
-        {#each sites as site, i (site.slug)}
-          <li>
-            <button
-              type="button"
-              class={[
-                'hbar-row wide neutral',
-                { active: filter.site === site.slug, empty: narrowed && !site.selected },
-              ]}
-              style="--i: {i}"
-              aria-pressed={filter.site === site.slug}
-              onclick={() => onChange(toggleOne(filter, 'site', site.slug))}
-            >
-              <span class="dl-visually-hidden">
-                {site.name}: {site.total} dives{narrowed ? `, ${site.selected} selected` : ''}
-              </span>
-              <span class="name" aria-hidden="true">{site.name}</span>
-              <span class="hbar-track" aria-hidden="true">
-                {#if narrowed}<span class="hbar ghost" style="width: {pct(site.total, siteMax)}%"
-                  ></span>{/if}
-                <span class="hbar" style="width: {pct(site.selected, siteMax)}%"></span>
-              </span>
-              <span class="hbar-value dl-num" aria-hidden="true">{site.selected}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
-
-  {#if people.length}
-    <div class="chart dl-card" {@attach fromAction(inView, () => undefined)}>
-      <h3>Dived most with</h3>
-      <ul class="hbars">
-        {#each people as person, i (person.slug)}
-          <li>
-            <button
-              type="button"
-              class={[
-                'hbar-row wide neutral',
-                { active: filter.person === person.slug, empty: narrowed && !person.selected },
-              ]}
-              style="--i: {i}"
-              aria-pressed={filter.person === person.slug}
-              onclick={() => onChange(toggleOne(filter, 'person', person.slug))}
-            >
-              <span class="dl-visually-hidden">
-                {person.name}: {person.total} dives{narrowed ? `, ${person.selected} selected` : ''}
-              </span>
-              <span class="name" aria-hidden="true">{person.name}</span>
-              <span class="hbar-track" aria-hidden="true">
-                {#if narrowed}<span
-                    class="hbar ghost"
-                    style="width: {pct(person.total, peopleMax)}%"
-                  ></span>{/if}
-                <span class="hbar" style="width: {pct(person.selected, peopleMax)}%"></span>
-              </span>
-              <span class="hbar-value dl-num" aria-hidden="true">{person.selected}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
 </div>
+
+<Disclosure summary="More charts" class="more-charts">
+  <div class="charts">
+    <div class="chart" {@attach fromAction(inView, () => undefined)}>
+      <h3>Hours underwater, cumulative</h3>
+      {#if cumulative.length > 1}
+        <div class="plot" bind:clientWidth={plotWidth} bind:clientHeight={plotHeight}>
+          <svg
+            viewBox="0 0 {W} {H}"
+            class="area-chart"
+            role="img"
+            aria-label="Cumulative bottom time, {Math.round(cumMax)} hours by {endPoint?.year}"
+            onpointermove={probe}
+            onpointerdown={probe}
+            onpointerleave={() => (hovered = null)}
+          >
+            {#each grid as hours (hours)}
+              <line x1={PAD.l} x2={W - PAD.r} y1={cy(hours)} y2={cy(hours)} class="grid" />
+              <text x={PAD.l - 6} y={cy(hours) + 3} text-anchor="end" class="axis dl-num">
+                {hours} h
+              </text>
+            {/each}
+            <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} class="grid base" />
+            {#if narrowed}
+              <path d={ghostPath.area} class="cum-area ghost" />
+              <path d={ghostPath.line} class="cum-line ghost" />
+            {/if}
+            <path d={solidPath.area} class="cum-area" />
+            <path d={solidPath.line} class="cum-line" pathLength="1" />
+            {#each axis as year (year)}
+              <text
+                x={cx(year - cumulative[0].year)}
+                y={H - 6}
+                text-anchor="middle"
+                class="axis dl-num"
+              >
+                {year}
+              </text>
+            {/each}
+            {#if readout}
+              {const i = $derived(cumulative.indexOf(readout))}
+              <line x1={cx(i)} x2={cx(i)} y1={PAD.t} y2={H - PAD.b} class="cursor" />
+              <circle cx={cx(i)} cy={cy(readout.selectedHours)} r="3.5" class="dot" />
+            {/if}
+            {#if endPoint}
+              <text x={W - PAD.r + 6} y={cy(endPoint.selectedHours) + 3} class="end dl-num">
+                {Math.round(endPoint.selectedHours)} h
+              </text>
+            {/if}
+          </svg>
+        </div>
+        {#if readout}
+          <p class="readout dl-num">
+            <span class="year">{readout.year}</span>
+            <span>{Math.round(readout.selectedHours)} h by year end</span>
+            <span class="faint">
+              +{formatHours(Math.round(years[cumulative.indexOf(readout)]?.selectedMinutes ?? 0))}
+              · {readout.selectedDives} dives
+            </span>
+          </p>
+        {/if}
+      {/if}
+    </div>
+
+    {#if rhythm.length}
+      <div class="chart" {@attach fromAction(inView, () => undefined)}>
+        <h3>Activity</h3>
+        <dl class="tiles">
+          {#each rhythm as tile (tile.label)}
+            <div class="tile">
+              <dt>{tile.label}</dt>
+              <dd>
+                <span class="dl-num">{tile.value}</span>
+                {#if tile.note}<small>{tile.note}</small>{/if}
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      </div>
+    {/if}
+
+    {#if durations.length}
+      <div class="chart" {@attach fromAction(inView, () => undefined)}>
+        <h3>Bottom time</h3>
+        <div class="bars" style="--n: {durations.length}">
+          {#each durations as band, i (band.label)}
+            <button
+              type="button"
+              class={[
+                'bar-col',
+                {
+                  active: bandActive({ min: filter.minDuration, max: filter.maxDuration }, band),
+                  empty: narrowed && !band.selected,
+                },
+              ]}
+              style="--i: {i}"
+              aria-pressed={bandActive({ min: filter.minDuration, max: filter.maxDuration }, band)}
+              onclick={() => onChange(toggleDurationBand(filter, band))}
+            >
+              <span class="dl-visually-hidden">
+                Bottom time {band.label} min: {band.total} dives{narrowed
+                  ? `, ${band.selected} selected`
+                  : ''}
+              </span>
+              <span class="bar-stack" aria-hidden="true">
+                <span class="bar-value dl-num" style="bottom: {pct(band.selected, durationMax)}%">
+                  {narrowed && !band.selected ? '' : band.selected}
+                </span>
+                {#if narrowed}<span
+                    class="bar time ghost"
+                    style="height: {pct(band.total, durationMax)}%"
+                  ></span>{/if}
+                <span class="bar time" style="height: {pct(band.selected, durationMax)}%"></span>
+              </span>
+              <span class="bar-label dl-num" aria-hidden="true">{band.label}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if water.length}
+      <div class="chart" {@attach fromAction(inView, () => undefined)}>
+        <h3>Water by country</h3>
+        <ul class="hbars">
+          {#each water as row, i (row.code)}
+            <li>
+              <button
+                type="button"
+                class={[
+                  'hbar-row temp',
+                  { active: filter.country === row.code, empty: narrowed && !row.selected },
+                ]}
+                style="--i: {i}"
+                aria-pressed={filter.country === row.code}
+                onclick={() => onChange(toggleOne(filter, 'country', row.code))}
+              >
+                <span class="dl-visually-hidden">
+                  {row.name}: {row.min} to {row.max} °C, median {Math.round(row.median)} °C, over {row.dives}
+                  dives
+                </span>
+                <span class="name" aria-hidden="true">
+                  <span class="flag">{flagEmoji(row.code)}</span>
+                  {row.name}
+                </span>
+                <span class="range-track" aria-hidden="true">
+                  <span
+                    class="range"
+                    style="left: {tempX(row.min)}%; width: {Math.max(
+                      tempX(row.max) - tempX(row.min),
+                      1.5,
+                    )}%"
+                  ></span>
+                  <span class="median" style="left: {tempX(row.median)}%"></span>
+                </span>
+                <span class="hbar-value dl-num" aria-hidden="true">
+                  {Math.round(row.median)} °C
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if sites.length}
+      <div class="chart" {@attach fromAction(inView, () => undefined)}>
+        <h3>Most dived sites</h3>
+        <ul class="hbars">
+          {#each sites as site, i (site.slug)}
+            <li>
+              <button
+                type="button"
+                class={[
+                  'hbar-row wide neutral',
+                  { active: filter.site === site.slug, empty: narrowed && !site.selected },
+                ]}
+                style="--i: {i}"
+                aria-pressed={filter.site === site.slug}
+                onclick={() => onChange(toggleOne(filter, 'site', site.slug))}
+              >
+                <span class="dl-visually-hidden">
+                  {site.name}: {site.total} dives{narrowed ? `, ${site.selected} selected` : ''}
+                </span>
+                <span class="name" aria-hidden="true">{site.name}</span>
+                <span class="hbar-track" aria-hidden="true">
+                  {#if narrowed}<span class="hbar ghost" style="width: {pct(site.total, siteMax)}%"
+                    ></span>{/if}
+                  <span class="hbar" style="width: {pct(site.selected, siteMax)}%"></span>
+                </span>
+                <span class="hbar-value dl-num" aria-hidden="true">{site.selected}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if people.length}
+      <div class="chart" {@attach fromAction(inView, () => undefined)}>
+        <h3>Dived most with</h3>
+        <ul class="hbars">
+          {#each people as person, i (person.slug)}
+            <li>
+              <button
+                type="button"
+                class={[
+                  'hbar-row wide neutral',
+                  { active: filter.person === person.slug, empty: narrowed && !person.selected },
+                ]}
+                style="--i: {i}"
+                aria-pressed={filter.person === person.slug}
+                onclick={() => onChange(toggleOne(filter, 'person', person.slug))}
+              >
+                <span class="dl-visually-hidden">
+                  {person.name}: {person.total} dives{narrowed
+                    ? `, ${person.selected} selected`
+                    : ''}
+                </span>
+                <span class="name" aria-hidden="true">{person.name}</span>
+                <span class="hbar-track" aria-hidden="true">
+                  {#if narrowed}<span
+                      class="hbar ghost"
+                      style="width: {pct(person.total, peopleMax)}%"
+                    ></span>{/if}
+                  <span class="hbar" style="width: {pct(person.selected, peopleMax)}%"></span>
+                </span>
+                <span class="hbar-value dl-num" aria-hidden="true">{person.selected}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  </div>
+</Disclosure>
 
 <style>
   /* Six tracks so a card can take a third, a half or the whole row: whatever
      the count, the last row is always filled. */
   .charts {
     display: grid;
-    gap: 16px;
+    gap: 40px 48px;
     align-items: stretch;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .chart {
     grid-column: span 2;
     min-width: 0;
-    padding: 20px;
-    background: var(--dl-color-bg-elevated);
     display: flex;
     flex-direction: column;
   }
@@ -534,6 +515,19 @@
     .chart:last-child:nth-child(odd) {
       grid-column: span 6;
     }
+  }
+  :global(details.dl-disclosure.more-charts) {
+    margin-top: 16px;
+    border: 0;
+    background: none;
+  }
+  :global(details.dl-disclosure.more-charts > .dl-disclosure-summary) {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  :global(details.dl-disclosure.more-charts > .dl-disclosure-body) {
+    padding: 16px 0 0;
+    border: 0;
   }
   h3 {
     font-size: var(--dl-text-body);
@@ -742,7 +736,7 @@
     stroke-dasharray: 2 2;
   }
   .dot {
-    fill: var(--dl-color-bg-elevated);
+    fill: var(--dl-color-bg);
     stroke: var(--dl-color-accent);
     stroke-width: 2;
   }
@@ -890,7 +884,7 @@
     height: 12px;
     border-radius: 50%;
     translate: -50% -50%;
-    border: 2px solid var(--dl-color-bg-elevated);
+    border: 2px solid var(--dl-color-bg);
     background: var(--dl-color-text);
     transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 45ms + 0.2s);
   }

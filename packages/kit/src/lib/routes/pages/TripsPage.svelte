@@ -30,8 +30,7 @@
 <section class="page dl-container">
   <h1>{pluralize(data.trips.length, 'trip')} in {pluralize(countries, 'country', 'countries')}</h1>
   <p class="lede">
-    Every run of dives abroad, a few days apart at most: {pluralize(diveCount, 'dive')} in all. Each trip
-    has a map of its sites, the numbers, who came along and the dives day by day.
+    Dives abroad that are a few days apart at most, {pluralize(diveCount, 'dive')} in all.
   </p>
   {#if data.owner}
     <OwnerBar

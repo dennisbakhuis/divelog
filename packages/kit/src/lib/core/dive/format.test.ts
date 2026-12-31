@@ -136,6 +136,9 @@ describe('isProvenance', () => {
       isProvenance('from dive computer (record #674); never logged on paper; tanks 1x D80\n'),
     ).toBe(true);
     expect(isProvenance('From dive computer (record #1)')).toBe(true);
+    expect(
+      isProvenance('paper entry left incomplete; filled from dive computer (record #541)'),
+    ).toBe(true);
   });
   it('leaves real stories alone', () => {
     expect(isProvenance('Dark and lovely.')).toBe(false);

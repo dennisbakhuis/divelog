@@ -8,6 +8,7 @@
     formatLongDate,
     formatMonthYear,
     formatTime,
+    PROVENANCE_START,
     splitProvenance,
     ordinal,
     pluralize,
@@ -76,14 +77,20 @@
   const hasProfile = $derived(!!dive.profile && dive.profile.length > 1);
   let tab = $state<string>('story');
   const written = $derived(splitProvenance(dive.body_md));
+  /** The line about the source of the record; it strips from the story for everyone. */
   const provenance = $derived(
     written.provenance && written.provenance.charAt(0).toUpperCase() + written.provenance.slice(1),
   );
+  /** Only the owner reads that line: it is bookkeeping, not a note on the dive. */
+  const ownerProvenance = $derived(data.owner ? provenance : null);
   const story = $derived(written.story);
   /** The rendered story without its last paragraph when that is the line about the source. */
   const storyHtml = $derived(
     provenance
-      ? dive.body_html.replace(/<p>from dive computer\b(?:(?!<p>)[\s\S])*<\/p>\s*$/i, '')
+      ? dive.body_html.replace(
+          new RegExp(`<p>${PROVENANCE_START}(?:(?!<p>)[\\s\\S])*<\\/p>\\s*$`, 'i'),
+          '',
+        )
       : dive.body_html,
   );
 
@@ -169,10 +176,6 @@
     if (site.dives > 1 && site.last_dive) parts.push(`last ${formatMonthYear(site.last_dive)}`);
     return parts.join(' · ');
   });
-
-  function initial(name: string): string {
-    return name.trim().charAt(0).toUpperCase();
-  }
 
   function since(b: Dive['buddies'][number]): string {
     const parts: string[] = [];
@@ -450,18 +453,16 @@
         </article>
       {/if}
       {#if dive.buddies.length}
-        <article class="dl-card with">
+        <article class="with">
           <h2 class="with-title">Dived with</h2>
           <ul class="team">
             {#each dive.buddies as buddy (buddy.slug)}
               <li class="buddy">
-                <span class="avatar" aria-hidden="true">
-                  {#if buddy.avatar_url}
+                {#if buddy.avatar_url}
+                  <span class="avatar" aria-hidden="true">
                     <img src={buddy.avatar_url} alt="" width="36" height="36" loading="lazy" />
-                  {:else}
-                    {initial(buddy.name)}
-                  {/if}
-                </span>
+                  </span>
+                {/if}
                 <span class="buddy-body">
                   <span class="buddy-name">
                     <a href={urls.person(buddy.slug)}>
@@ -491,8 +492,8 @@
 
   <BuddyNotes {notes} buddies={dive.buddies} />
 
-  {#if provenance && !hasProfile}
-    <p class="provenance">{provenance}</p>
+  {#if ownerProvenance && !hasProfile}
+    <p class="provenance">{ownerProvenance}</p>
   {/if}
 
   {#if diveMap}
@@ -574,7 +575,7 @@
         meta={dive.profile_meta}
         avgDepth={dive.avg_depth_m}
       />
-      {#if provenance}<p class="provenance">{provenance}</p>{/if}
+      {#if ownerProvenance}<p class="provenance">{ownerProvenance}</p>{/if}
     </section>
   {/if}
 
@@ -1027,7 +1028,7 @@
     z-index: 1;
   }
   .with {
-    padding: 18px 20px;
+    padding: 18px 0 0 6px;
   }
   .team {
     list-style: none;
@@ -1069,13 +1070,7 @@
     border-radius: var(--dl-radius);
     background: var(--dl-color-surface-2);
     border: var(--dl-rule-hair) solid var(--dl-color-border-strong);
-    display: flex;
-    align-items: center;
-    justify-content: center;
     overflow: hidden;
-    font-family: var(--dl-font-display);
-    font-weight: 600;
-    color: var(--dl-color-text-muted);
   }
   .avatar img {
     width: 100%;

@@ -48,8 +48,6 @@
               <a class="count num" href={urls.filter({ setup: setup.slug })}>
                 {pluralize(setup.dive_count, 'dive')} →
               </a>
-            {:else}
-              <span class="count none">not in the log yet</span>
             {/if}
           </header>
           {#if setup.description_html}
@@ -76,19 +74,23 @@
       <h3>{group.category}</h3>
       <div class="items">
         {#each group.items as item (item.id)}
-          <article class="dl-card item" id="item-{item.id}" data-reveal>
+          <article class={['item', { 'dl-card': item.photo_url }]} id="item-{item.id}" data-reveal>
             {#if item.photo_url}
               <img src={item.photo_url} alt={item.name} loading="lazy" />
             {/if}
             <div class="item-body">
               <h4>{item.name}</h4>
               <p class="muted">{item.brand} {item.model}</p>
-              <p class="facts">
-                {#if item.acquired}<span class="num">since {formatDate(item.acquired)}</span> ·
-                {/if}{#if item.dive_count}<span class="num">
-                    {pluralize(item.dive_count, 'dive')}
-                  </span>{:else}not in the log yet{/if}
-              </p>
+              {#if item.acquired || item.dive_count}
+                <p class="facts num">
+                  {[
+                    item.acquired ? `since ${formatDate(item.acquired)}` : '',
+                    item.dive_count ? pluralize(item.dive_count, 'dive') : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              {/if}
               {#if item.notes_html}
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
                 <div class="dl-prose">{@html item.notes_html}</div>
@@ -179,11 +181,6 @@
     text-decoration: none;
     white-space: nowrap;
   }
-  .count.none {
-    font-size: var(--dl-text-label);
-    color: var(--dl-color-text-muted);
-    font-style: italic;
-  }
   .setup-items {
     list-style: none;
     padding: 0;
@@ -213,7 +210,7 @@
   }
   .items {
     display: grid;
-    gap: 12px;
+    gap: 20px 24px;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   }
   .item {
@@ -225,11 +222,19 @@
     object-fit: cover;
   }
   .item-body {
+    padding: 12px 0 0;
+    border-top: var(--dl-rule-hair) solid var(--dl-color-border-strong);
+  }
+  .item.dl-card .item-body {
     padding: 16px;
+    border-top: 0;
   }
   .item h4 {
     font-size: var(--dl-text-body);
-    margin-bottom: 2px;
+    margin: 0 0 2px;
+  }
+  .item-body :global(.dl-prose) {
+    font-size: var(--dl-text-small);
   }
   .muted {
     color: var(--dl-color-text-muted);

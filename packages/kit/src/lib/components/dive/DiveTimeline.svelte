@@ -271,10 +271,9 @@
       {/if}
     {:else if dimmed}
       <strong>{count} of {dives.length}</strong> dives match the filters below. Drag the handles to narrow
-      the period; the globe and the log follow.
+      the period.
     {:else}
-      Each tick is a dive. Drag the handles, or the band between them, to pick a period; the globe
-      and the log follow.
+      Each tick is a dive. Drag the handles, or the band between them, to pick a period.
     {/if}
   </p>
 </div>

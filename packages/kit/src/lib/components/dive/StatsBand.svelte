@@ -3,7 +3,6 @@
   import type { DiveStats } from '#lib/core/dive/types.js';
   import { headlineTiles, recordTiles } from '#lib/core/dive/stats-view.js';
   import { getDivelog } from '#lib/core/dive/context.js';
-  import { counter } from '#lib/components/anim/counter.js';
   import { reveal } from '#lib/components/anim/reveal.js';
 
   let { stats }: { stats: DiveStats } = $props();
@@ -12,40 +11,15 @@
   const headline = $derived(headlineTiles(stats));
   const records = $derived(recordTiles(stats, urls));
   const since = $derived(stats.first_dive ? stats.first_dive.slice(0, 4) : null);
-
-  function numeric(value: string): { n: number; suffix: string; decimals: number } | null {
-    const m = /^([\d.]+)(.*)$/.exec(value);
-    if (!m) return null;
-    const n = Number(m[1]);
-    if (!Number.isFinite(n)) return null;
-    return { n, suffix: m[2], decimals: m[1].includes('.') ? 1 : 0 };
-  }
 </script>
 
 <section class="band" {@attach fromAction(reveal, () => ({ stagger: 50 }))}>
   <div class="dl-container">
     <dl class="cartouche">
       {#each headline as tile (tile.label)}
-        {const num = $derived(numeric(tile.value))}
         <div class="cell" data-reveal>
           <dt>{tile.label}</dt>
-          <dd class="dl-num">
-            {#if num}
-              <span
-                aria-hidden="true"
-                {@attach fromAction(counter, () => ({
-                  value: num.n,
-                  decimals: num.decimals,
-                  suffix: num.suffix,
-                  group: tile.group,
-                }))}
-              >
-                {tile.value}
-              </span><span class="dl-visually-hidden">{tile.value}</span>
-            {:else}
-              {tile.value}
-            {/if}
-          </dd>
+          <dd class="dl-num">{tile.value}</dd>
           {#if tile.note}<span class="note">{tile.note}</span>{/if}
         </div>
       {/each}

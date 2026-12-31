@@ -75,7 +75,7 @@
 </script>
 
 <section class="intro dl-container">
-  <h1>Every dive, on the record</h1>
+  <h1>{copy.logTitle}</h1>
   <p class="lede">{copy.logLede}</p>
   <p class="words"><a href="#glossary">Dive words</a></p>
   {#if data.owner}
@@ -90,7 +90,7 @@
 
 <section class="dl-container charts-section" {@attach fromAction(reveal, () => undefined)}>
   <div data-reveal>
-    <h2>By year, by depth, by type</h2>
+    <h2>Charts</h2>
   </div>
   <div data-reveal>
     <Charts dives={data.envelope.dives} selected={filtered} {filter} onChange={update} />
@@ -99,7 +99,7 @@
 
 <section class="dl-container explore-section" {@attach fromAction(reveal, () => undefined)}>
   <div data-reveal>
-    <h2>Where, when and what</h2>
+    <h2>Map and filters</h2>
   </div>
   <div data-reveal>
     <DiveGlobe

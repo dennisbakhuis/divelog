@@ -115,7 +115,7 @@
       <input
         class="dl-input"
         type="search"
-        placeholder="Search anything: site, buddy, notes, cave line, gas…"
+        placeholder="Search site, buddy, notes, cave line, gas…"
         bind:value={q}
         oninput={onSearch}
       />

@@ -27,15 +27,6 @@
   // A visitor sees the name and the dives; the rest of the page is for the owner.
   const topSites = $derived(data.owner ? sitesTogether(data.dives) : []);
   const siteWidths = $derived(barHeights(topSites, (s) => s.dives));
-
-  function initials(name: string): string {
-    return name
-      .split(/\s+/)
-      .map((p) => p[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
-  }
 </script>
 
 <section class="person dl-container dl-detail">
@@ -55,13 +46,11 @@
       : null}
   />
   <header class="head">
-    <span class="avatar">
-      {#if person.avatar_url}
+    {#if person.avatar_url}
+      <span class="avatar">
         <img src={person.avatar_url} alt="" width="96" height="96" />
-      {:else}
-        {initials(person.name)}
-      {/if}
-    </span>
+      </span>
+    {/if}
     <div>
       <h1>{person.name}</h1>
       {#if data.owner && stats.first_dive}
@@ -156,7 +145,7 @@
       {#if topSites.length}
         <section class="block">
           <h2>Sites we dived together</h2>
-          <ul class="hbars dl-card">
+          <ul class="hbars">
             {#each topSites as site, i (site.slug)}
               <li>
                 <a class="hbar-row" href={urls.site(site.slug)}>
@@ -224,7 +213,7 @@
   {#if data.owner && data.years.length > 1}
     <section class="block">
       <h2>By year</h2>
-      <ul class="bars dl-card" style="--n: {data.years.length}">
+      <ul class="bars" style="--n: {data.years.length}">
         {#each data.years as year, i (year.year)}
           <li class="bar-col">
             <span class="bar-value num" aria-hidden="true">{year.dives}</span>
@@ -268,14 +257,6 @@
     width: 96px;
     height: 96px;
     border-radius: var(--dl-radius);
-    background: var(--dl-color-surface-2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--dl-font-display);
-    font-size: var(--dl-text-h3);
-    font-weight: 600;
-    color: var(--dl-color-text);
     overflow: hidden;
     flex: none;
   }
@@ -329,11 +310,11 @@
   .hbars {
     list-style: none;
     margin: 0;
-    padding: 16px;
+    padding: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    background: var(--dl-color-bg-elevated);
+    max-width: 640px;
   }
   .hbar-row {
     display: grid;
@@ -416,8 +397,7 @@
     gap: 6px;
     height: 150px;
     align-items: end;
-    padding: 16px;
-    background: var(--dl-color-bg-elevated);
+    padding: 0;
   }
   .bar-col {
     display: flex;
