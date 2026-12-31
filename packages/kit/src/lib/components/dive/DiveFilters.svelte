@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { tagLabel } from './tag-label';
   import type { DiveEnvelope } from '#lib/core/dive/types.js';
@@ -64,11 +65,16 @@
   let q = $derived(filter.q);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function onSearch(value: string) {
-    q = value;
+  function onSearch() {
     clearTimeout(timer);
-    timer = setTimeout(() => onChange({ ...filter, q: value }), 220);
+    timer = setTimeout(() => onChange({ ...filter, q }), 220);
   }
+
+  // What was typed before the page was ready came without an event.
+  onMount(() => {
+    if (q !== filter.q) onSearch();
+    return () => clearTimeout(timer);
+  });
 
   function regionLabel(id: string): string {
     return id.replace(/-/g, ' ');
@@ -110,8 +116,8 @@
         class="dl-input"
         type="search"
         placeholder="Search anything: site, buddy, notes, cave line, gas…"
-        value={q}
-        oninput={(e) => onSearch(e.currentTarget.value)}
+        bind:value={q}
+        oninput={onSearch}
       />
     </label>
     {#if active}

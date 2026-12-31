@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagLabel } from '#lib/components/dive/tag-label.js';
   import type { PublicDataFor } from '../public';
   import {
     flagEmoji,
@@ -7,9 +8,10 @@
     formatLongDate,
     formatMonthYear,
     formatTime,
-    isProvenance,
+    splitProvenance,
     ordinal,
     pluralize,
+    cssUrl,
   } from '#lib/core/dive/format.js';
   import type { Attachment, BuddyNote, Dive } from '#lib/core/dive/types.js';
   import SignBox from '#lib/components/dive/SignBox.svelte';
@@ -20,26 +22,21 @@
   import SiteMapView from '#lib/components/dive/SiteMapView.svelte';
   import SiteMapThumb from '#lib/components/dive/SiteMapThumb.svelte';
   import MapLegend from '#lib/components/dive/MapLegend.svelte';
+  import MapList from '#lib/components/dive/MapList.svelte';
+  import MapSheet from '#lib/components/dive/MapSheet.svelte';
+  import { overlayShapes } from '#lib/core/map/sheet.js';
   import SiteAttribution from '#lib/components/dive/SiteAttribution.svelte';
-  import { mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { markText } from '#lib/core/dive/marks.js';
+  import { mapCredit, mapFromCommons } from '#lib/core/dive/sharing.js';
   import DetailTop from '#lib/components/dive/DetailTop.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import Cartouche from '#lib/components/dive/Cartouche.svelte';
   import { glossaryEntry } from '#lib/components/dive/glossary.js';
   import Term from '#lib/components/dive/Term.svelte';
-  import {
-    defaultTitle,
-    fitAnnotation,
-    routeHighlights,
-    routeKeys,
-    routeLength,
-  } from '#lib/core/dive/sitemap.js';
-  import {
-    buddyRawAddsNothing,
-    routeLine,
-    sameDepth,
-    typesRawAddsNothing,
-  } from '#lib/core/dive/dive-page.js';
+  import { defaultTitle, normalizeSiteMap, routeKeys } from '#lib/core/dive/sitemap.js';
+  import { overlaySentences } from '#lib/core/dive/overlay-text.js';
+  import { overlaySheet, overlayView } from '#lib/core/dive/overlay-view.js';
+  import { buddyRawAddsNothing, sameDepth, typesRawAddsNothing } from '#lib/core/dive/dive-page.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { followWithState, gotoWithState } from '#lib/components/dive/follow.js';
 
@@ -61,6 +58,8 @@
         : signing.note
       : null,
   );
+  /** This buddy can still sign, so the map offers the way back to the sign box. */
+  const canSign = $derived(!!signing && signing.state === 'open' && !ownNote);
 
   /** The public notes, with the signing buddy's own in place of theirs (shown even if private). */
   const notes = $derived.by(() => {
@@ -76,12 +75,17 @@
   const maps = $derived(dive.attachments.filter((a) => a.kind === 'map'));
   const hasProfile = $derived(!!dive.profile && dive.profile.length > 1);
   let tab = $state<string>('story');
-  const provenance = $derived.by(() => {
-    if (!isProvenance(dive.body_md)) return null;
-    const text = dive.body_md.trim();
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  });
-  const story = $derived(provenance ? '' : dive.body_md);
+  const written = $derived(splitProvenance(dive.body_md));
+  const provenance = $derived(
+    written.provenance && written.provenance.charAt(0).toUpperCase() + written.provenance.slice(1),
+  );
+  const story = $derived(written.story);
+  /** The rendered story without its last paragraph when that is the line about the source. */
+  const storyHtml = $derived(
+    provenance
+      ? dive.body_html.replace(/<p>from dive computer\b(?:(?!<p>)[\s\S])*<\/p>\s*$/i, '')
+      : dive.body_html,
+  );
 
   const title = $derived(dive.title || dive.site?.name || `Dive #${dive.number}`);
   const titleIsSite = $derived(!!dive.site && title === dive.site.name);
@@ -107,19 +111,45 @@
       null
     );
   });
-  const routeAnnotation = $derived(
-    dive.map_annotation && dive.map ? fitAnnotation(dive.map, dive.map_annotation) : null,
+  /** Broken shapes are left out, as on the site page; the map's id and revision stay. */
+  const diveMap = $derived.by(() => {
+    if (dive.map) return { ...dive.map, ...normalizeSiteMap(dive.map) };
+    return dive.map_annotation ? overlaySheet(dive.map_annotation, dive.site?.slug ?? '') : null;
+  });
+  const overlay = $derived(
+    dive.map_annotation && diveMap
+      ? overlayView(diveMap, dive.map_annotation, dive.overlay?.old_map ? null : dive.overlay?.was)
+      : null,
   );
+  const routeAnnotation = $derived(overlay?.shown ?? null);
+  /** The sheet to print or save: the map of this dive, with its route. */
+  function sheet() {
+    const map = diveMap!;
+    const site = dive.site;
+    return {
+      map,
+      title: map.title || defaultTitle(map.kind),
+      subtitle: [site?.name, `Dive #${dive.number}`, formatDate(dive.date)]
+        .filter(Boolean)
+        .join(' · '),
+      overlay: overlay ? overlayShapes(map, overlay) : [],
+      note: routeAnnotation?.note,
+      credit:
+        site && mapFromCommons({ ref: map.id, collection: 'drawn' }, site.origin)
+          ? mapCredit(site.attribution)
+          : undefined,
+    };
+  }
   const drawnMap = $derived.by(() => {
-    if (dive.map) return dive.map;
+    if (diveMap) return diveMap;
     const site = dive.site;
     if (!site) return null;
     const ref =
       site.maps.find((m) => m.ref === site.default_map && m.drawn) ??
       site.maps.find((m) => m.drawn);
-    return ref?.drawn ?? null;
+    return ref?.drawn ? normalizeSiteMap(ref.drawn) : null;
   });
-  const drawnAnnotation = $derived(dive.map ? routeAnnotation : null);
+  const drawnAnnotation = $derived(diveMap ? routeAnnotation : null);
   const headerBg = $derived.by(() => {
     if (coverPhoto) return { url: photoSrc(coverPhoto, 'w1600', 'w800'), kind: 'photo' };
     if (sitePhoto) return { url: photoSrc(sitePhoto, 'w1600', 'w800'), kind: 'photo' };
@@ -155,15 +185,11 @@
   const hasPills = $derived(!!dive.trip || !!dive.day_index || factPills.length > 0);
 
   const mapLine = $derived.by(() => {
-    if (!dive.map) return '';
+    if (!diveMap) return '';
     if (!routeAnnotation) return 'No route marked';
-    const line = routeLine(
-      routeLength(dive.map, routeAnnotation),
-      routeHighlights(dive.map, routeAnnotation),
-    );
-    return line ? line.charAt(0).toUpperCase() + line.slice(1) : '';
+    return overlay ? overlaySentences(diveMap, overlay.placed).join(' ') : '';
   });
-  const noRoute = $derived(!!dive.map && !routeAnnotation);
+  const noRoute = $derived(!!diveMap && !routeAnnotation);
 
   let backTo = $state<string | undefined>();
   const prevHref = $derived(dive.prev_number ? urls.dive(dive.prev_number) : null);
@@ -242,9 +268,13 @@
       ? {
           edit: { label: 'Edit', href: data.editHref },
           actions: [
-            ...(noRoute
-              ? [{ label: 'Mark route', href: urls.admin.dive(dive.number, 'map') }]
+            ...(dive.site
+              ? [{ label: 'Draw on the map', href: urls.admin.diveMap(dive.number) }]
               : []),
+            {
+              label: story.trim() ? 'Edit diary' : 'Write diary',
+              href: urls.admin.dive(dive.number, 'story'),
+            },
             { label: '+ New dive', href: urls.admin.newDive() },
           ],
           note: noRoute ? 'no route yet' : null,
@@ -262,12 +292,17 @@
   <header class={['head', { 'has-bg': headerBg }]}>
     {#if headerBg?.kind === 'drawn' && drawnMap}
       <div class="head-bg drawn" aria-hidden="true">
-        <SiteMapThumb map={drawnMap} annotation={drawnAnnotation} />
+        <SiteMapThumb
+          map={drawnMap}
+          annotation={drawnAnnotation}
+          pieces={overlay?.pieces}
+          turnAt={overlay?.turnAt}
+        />
       </div>
     {:else if headerBg?.url}
       <div
         class={['head-bg', { map: headerBg.kind === 'map' }]}
-        style:background-image={`url("${headerBg.url}")`}
+        style:background-image={cssUrl(headerBg.url)}
         aria-hidden="true"
       ></div>
     {/if}
@@ -297,7 +332,7 @@
     {#if dive.tags.length || showTypesRaw}
       <p class="tags">
         {#each dive.tags as tag (tag)}<a class="dl-tag" data-tag={tag} href={urls.filter({ tag })}>
-            {tag}
+            {tagLabel(tag)}
           </a>{/each}
         {#if showTypesRaw}<span class="raw" title="As ticked in the paper log">
             <span class="dl-visually-hidden">As ticked in the paper log:</span>
@@ -321,6 +356,7 @@
       signer={signing.signer}
       state={ownNote ? 'used' : signing.state}
       note={ownNote}
+      mapHref={diveMap ? '#dive-map' : null}
       onsigned={(note) => (signedHere = { token: signing.token, note })}
     />
   {/if}
@@ -370,7 +406,12 @@
           {#if drawnMap || locatorMap?.url || sitePhoto}
             <div class={['where-thumb', { drawn: !!drawnMap }]}>
               {#if drawnMap}
-                <SiteMapThumb map={drawnMap} annotation={drawnAnnotation} />
+                <SiteMapThumb
+                  map={drawnMap}
+                  annotation={drawnAnnotation}
+                  pieces={overlay?.pieces}
+                  turnAt={overlay?.turnAt}
+                />
               {:else if locatorMap?.url}
                 <img src={locatorMap.url} alt="Locator map of {site.name}" loading="lazy" />
               {:else if sitePhoto}
@@ -454,36 +495,48 @@
     <p class="provenance">{provenance}</p>
   {/if}
 
-  {#if dive.map}
-    <section class="block">
+  {#if diveMap}
+    <section class="block" id="dive-map">
       <div class="map-head">
         <h2>On the map</h2>
         <p class="map-title">
-          {dive.map.title || defaultTitle(dive.map.kind)}
+          {diveMap.title || defaultTitle(diveMap.kind)}
         </p>
       </div>
       {#if mapLine}<p class="map-summary dl-num">{mapLine}</p>{/if}
+      {#if dive.overlay?.old_map && dive.map}
+        <p class="map-note">
+          The map was drawn anew since. This is the one that the dive was drawn on.
+        </p>
+      {/if}
       <SiteMapView
-        map={dive.map}
+        map={diveMap}
         title={routeAnnotation
           ? `Route of dive ${dive.number}`
           : `Map of ${dive.site?.name ?? 'the site'}`}
         route={routeAnnotation ? routeKeys(routeAnnotation) : null}
         legs={routeAnnotation?.route ?? []}
+        legPhase={overlay?.phases ?? null}
+        pieces={overlay?.pieces ?? []}
+        turnAt={overlay?.turnAt ?? null}
+        endAt={overlay?.endAt ?? null}
         path={routeAnnotation?.path ?? []}
         pathTurn={routeAnnotation?.turn_at ?? null}
         turn={routeAnnotation?.turn ?? null}
         pins={routeAnnotation?.pins ?? []}
       />
-      <MapLegend map={dive.map} />
-      {#if dive.site && mapFromCommons({ ref: dive.map.id, collection: 'drawn' }, dive.site.origin)}
+      <!-- Right under the drawing: what follows pushes it off the screen of a phone. -->
+      {#if canSign}<a class="to-sign" href="#dl-sign-box-title">Back to signing the dive</a>{/if}
+      <MapLegend map={diveMap} dive={overlay} />
+      {#if !canSign}<MapSheet source={sheet} />{/if}
+      {#if dive.site && mapFromCommons({ ref: diveMap.id, collection: 'drawn' }, dive.site.origin)}
         <SiteAttribution
           origin={dive.site.origin}
           attribution={dive.site.attribution}
           variant="map"
         />
       {/if}
-      {#if routeAnnotation && (routeAnnotation.route.length || routeAnnotation.path.length)}
+      {#if routeAnnotation && (routeAnnotation.route.length || routeAnnotation.path.length || overlay?.pieces.length)}
         <p class="way-key">
           <span class="in">way in</span><span class="out">way out</span><span class="both">
             both ways
@@ -493,9 +546,10 @@
       {#if routeAnnotation?.note}<p class="map-note">{routeAnnotation.note}</p>{/if}
       {#if routeAnnotation?.pins.length}
         <ol class="pin-list">
-          {#each routeAnnotation.pins as pin (pin.id)}<li>{pin.note || '—'}</li>{/each}
+          {#each routeAnnotation.pins as pin (pin.id)}<li>{markText(pin) || '—'}</li>{/each}
         </ol>
       {/if}
+      <MapList map={diveMap} dive={overlay?.placed ?? null} />
     </section>
   {/if}
 
@@ -530,7 +584,7 @@
         {#snippet panel(id)}
           {#if id === 'story'}
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
-            <div class="dl-prose">{@html dive.body_html}</div>
+            <div class="dl-prose">{@html storyHtml}</div>
           {:else if id === 'original'}
             <blockquote class="original">{dive.notes_nl}</blockquote>
           {:else}
@@ -639,6 +693,15 @@
   .map-title {
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
+  }
+  #dive-map,
+  :global(#dl-sign-box-title) {
+    scroll-margin-top: calc(var(--dl-header-h) + 16px);
+  }
+  .to-sign {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .map-note {
     margin: 10px 0 0;

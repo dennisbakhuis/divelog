@@ -1672,7 +1672,11 @@ export function signBook({ adminDive, publicDive, siteUrl, ownerName = 'Sam' }) 
           200,
           {
             state: invite.used_at || own ? 'used' : 'open',
-            signer: { slug: invite.person, first_name: nameOf(invite.person) },
+            signer: {
+              slug: invite.person,
+              first_name: nameOf(invite.person),
+              public_name: nameOf(invite.person),
+            },
             expires_at: invite.expires_at,
             note: own,
             dive: pageDive(dive.number),

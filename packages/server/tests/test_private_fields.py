@@ -1,7 +1,8 @@
+import pytest
 from httpx import AsyncClient
 
 from divelog_server.services.dives import haversine_km
-from divelog_server.store.models import SiteRecord
+from divelog_server.store.models import PersonRecord, SiteRecord
 from divelog_server.store.store import Store
 
 
@@ -54,6 +55,26 @@ async def test_person_page(client: AsyncClient, owner_client: AsyncClient) -> No
     private = (await owner_client.get("/api/v1/dive/people/kim")).json()
     assert private["person"]["private"]["last_name"] == "de Boer"
     assert private["person"]["bio_md"].startswith("Regular buddy")
+    for part in ("countries", "map_sites", "years"):
+        assert public[part] == [] != private[part]
+    assert public["trips"] == []
+    assert public["person"]["bio_md"] == ""
+
+
+@pytest.mark.parametrize(
+    ("display", "alias", "shown"),
+    [("full", None, "Kim"), ("full", "Kimmie", "Kimmie"), ("hidden", "Kimmie", None)],
+)
+def test_visitors_never_see_a_last_name(display: str, alias: str | None, shown: str | None) -> None:
+    person = PersonRecord(
+        id="kim_de_boer",
+        slug="kim",
+        first_name="Kim",
+        last_name="de Boer",
+        alias=alias,
+        display=display,
+    )
+    assert person.public_name == shown
 
 
 async def test_reference_maps_are_owner_only(

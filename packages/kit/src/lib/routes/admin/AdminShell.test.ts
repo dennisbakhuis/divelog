@@ -3,10 +3,20 @@ import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 
 const location = vi.hoisted(() => ({ url: new URL('http://localhost/admin') }));
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), refreshAll: vi.fn() }));
+const navigation = vi.hoisted(() => ({
+  arrive: null as unknown as (nav: { to: { url: URL } }) => void,
+  goto: vi.fn(async () => {}),
+  refreshAll: vi.fn(async () => {}),
+}));
+vi.mock('$app/navigation', () => ({
+  ...navigation,
+  afterNavigate: (then: typeof navigation.arrive) => (navigation.arrive = then),
+}));
 vi.mock('$app/state', () => ({ page: location }));
 
 import AdminShell from './AdminShell.svelte';
+import { registerConfirmHost, type ConfirmRequest } from '#lib/core/ui/confirm.js';
+import { toast } from '#lib/components/stores/toast.svelte.js';
 import { fakeRepoStatus } from '#lib/testing/sharing.js';
 
 const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
@@ -57,6 +67,126 @@ describe('AdminShell navigation', () => {
   });
 });
 
+describe('AdminShell sign out', () => {
+  it('ends the session only once the page is really left', async () => {
+    const request = vi.fn(
+      async () => new Response(JSON.stringify(fakeRepoStatus()), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', request);
+    stubMedia(false);
+    const out = () =>
+      (request.mock.calls as unknown as [string][]).filter(([url]) => url.includes('/auth/logout'))
+        .length;
+    const target = document.createElement('div');
+    const app = mount(AdminShell, { target, props: { owner: 'owner@example.com', children } });
+    flushSync();
+    const signOut = () =>
+      [...target.querySelectorAll('button')]
+        .find((b) => b.textContent?.trim() === 'Sign out')!
+        .click();
+    signOut();
+    expect(navigation.goto).toHaveBeenCalledWith('/admin/login?out');
+    await Promise.resolve();
+    expect(out()).toBe(0);
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/dives') } });
+    expect(out()).toBe(0);
+    signOut();
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/login?out') } });
+    expect(out()).toBe(1);
+    unmount(app);
+  });
+});
+
+describe('AdminShell sign out everywhere', () => {
+  const login = { to: { url: new URL('http://localhost/admin/login?out') } };
+
+  async function asked(narrow = false) {
+    stubMedia(narrow);
+    navigation.goto.mockClear();
+    const { target, destroy } = await shellAt('/admin');
+    const posts: string[] = [];
+    const answer = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      posts.push(`${init.method} ${url}`);
+      return answer();
+    });
+    const requests: ConfirmRequest[] = [];
+    const off = registerConfirmHost((request) => requests.push(request));
+    const opener = narrow ? '.menu-trigger' : '[aria-label="More ways to sign out"]';
+    target.querySelector<HTMLButtonElement>(opener)!.click();
+    flushSync();
+    [...target.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Sign out everywhere')!
+      .click();
+    return {
+      posts,
+      answer,
+      request: requests[0]!,
+      done: () => {
+        off();
+        for (const t of [...toast.items]) toast.dismiss(t.id);
+        destroy();
+      },
+    };
+  }
+
+  it.each([false, true])(
+    'asks first, then leaves the page, then ends every session (narrow: %s)',
+    async (narrow) => {
+      const { posts, request, done } = await asked(narrow);
+      expect(request.title).toBe('Sign out everywhere?');
+      expect(request.body).toContain('Each has to sign in again');
+      expect(navigation.goto).not.toHaveBeenCalled();
+      request.resolve(true);
+      await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalledWith('/admin/login?out'));
+      expect(posts).toEqual([]);
+      navigation.arrive(login);
+      expect(posts).toEqual(['POST /api/v1/auth/logout-everywhere']);
+      done();
+    },
+  );
+
+  it('ends nothing when the owner cancels or stays with unsaved work', async () => {
+    const cancelled = await asked();
+    cancelled.request.resolve(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(navigation.goto).not.toHaveBeenCalled();
+    navigation.arrive(login);
+    expect(cancelled.posts).toEqual([]);
+    cancelled.done();
+
+    const stayed = await asked();
+    stayed.request.resolve(true);
+    await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalled());
+    navigation.arrive({ to: { url: new URL('http://localhost/admin/dives') } });
+    navigation.arrive(login);
+    expect(stayed.posts).toEqual([]);
+    stayed.done();
+  });
+
+  it.each([
+    ['Not signed in', () => Response.json({ detail: 'Not signed in' }, { status: 401 })],
+    [
+      'no answer',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('says when it failed: %s', async (reason, reply) => {
+    const { answer, request, done } = await asked();
+    answer.mockImplementation(async () => reply());
+    request.resolve(true);
+    await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalled());
+    navigation.arrive(login);
+    await vi.waitFor(() =>
+      expect(toast.items.map((t) => t.message)).toEqual([
+        `Could not sign out everywhere: ${reason}. Your devices may still be signed in.`,
+      ]),
+    );
+    done();
+  });
+});
+
 function stubMedia(narrow: boolean) {
   vi.stubGlobal(
     'matchMedia',
@@ -92,6 +222,21 @@ async function shellAt(pathname: string, repo = fakeRepoStatus()) {
 
 describe('AdminShell bar', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('says why a pull failed and shows what did come in', async () => {
+    stubMedia(false);
+    const { target, destroy } = await shellAt('/admin');
+    navigation.refreshAll.mockClear();
+    const refused = vi.fn(
+      async () => new Response('{"detail":"commons: diverged"}', { status: 409 }),
+    );
+    vi.stubGlobal('fetch', refused);
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'pull')!.click();
+    await vi.waitFor(() => expect(navigation.refreshAll).toHaveBeenCalledOnce());
+    expect(toast.items.map((t) => t.message)).toEqual(['Pull failed: commons: diverged']);
+    for (const t of [...toast.items]) toast.dismiss(t.id);
+    destroy();
+  });
 
   it('shows the whole cluster inline on a wide screen, with the repo state as text', async () => {
     stubMedia(false);

@@ -43,6 +43,7 @@
   --dl-color-warm: var(--dl-color-accent2);
   --dl-color-warm-soft: var(--dl-color-accent2-soft);
   --dl-color-success: var(--color-success, #a6efc4);
+  --dl-color-sand: var(--color-sand, #ecd9a0);
   --dl-color-error: var(--color-error, #ffcdc8);
   --dl-color-focus-ring: var(--color-focus-ring, #ffc6e5);
   --dl-color-danger: var(--color-danger, #ffcdc8);

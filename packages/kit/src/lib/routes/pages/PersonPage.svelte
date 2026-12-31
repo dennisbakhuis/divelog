@@ -24,7 +24,8 @@
   const stats = $derived(person.stats);
   const thisYear = new Date().getFullYear();
   const yearHeights = $derived(barHeights(data.years, (y) => y.dives));
-  const topSites = $derived(sitesTogether(data.dives));
+  // A visitor sees the name and the dives; the rest of the page is for the owner.
+  const topSites = $derived(data.owner ? sitesTogether(data.dives) : []);
   const siteWidths = $derived(barHeights(topSites, (s) => s.dives));
 
   function initials(name: string): string {
@@ -63,7 +64,7 @@
     </span>
     <div>
       <h1>{person.name}</h1>
-      {#if stats.first_dive}
+      {#if data.owner && stats.first_dive}
         <p class="where">
           Since {formatDate(stats.first_dive)}{stats.last_dive
             ? ` · last dive ${formatDate(stats.last_dive)}`
@@ -73,34 +74,36 @@
     </div>
   </header>
 
-  <div class="stats">
-    <Cartouche min={140} label="Dives together in numbers">
-      <div>
-        <dt>Dives together</dt>
-        <dd class="num">{stats.dives}</dd>
-      </div>
-      <div>
-        <dt>Time underwater</dt>
-        <dd class="num">{formatHours(stats.minutes)}</dd>
-      </div>
-      <div>
-        <dt>Deepest together</dt>
-        <dd class="num">{formatDepth(stats.max_depth_m)}</dd>
-      </div>
-      <div>
-        <dt>Longest dive</dt>
-        <dd class="num">{Math.round(stats.longest_min)} min</dd>
-      </div>
-      <div>
-        <dt>Coldest</dt>
-        <dd class="num">{formatTemp(stats.coldest_c)}</dd>
-      </div>
-      <div>
-        <dt>Countries · sites</dt>
-        <dd class="num">{stats.countries} · {stats.sites}</dd>
-      </div>
-    </Cartouche>
-  </div>
+  {#if data.owner}
+    <div class="stats">
+      <Cartouche min={140} label="Dives together in numbers">
+        <div>
+          <dt>Dives together</dt>
+          <dd class="num">{stats.dives}</dd>
+        </div>
+        <div>
+          <dt>Time underwater</dt>
+          <dd class="num">{formatHours(stats.minutes)}</dd>
+        </div>
+        <div>
+          <dt>Deepest together</dt>
+          <dd class="num">{formatDepth(stats.max_depth_m)}</dd>
+        </div>
+        <div>
+          <dt>Longest dive</dt>
+          <dd class="num">{Math.round(stats.longest_min)} min</dd>
+        </div>
+        <div>
+          <dt>Coldest</dt>
+          <dd class="num">{formatTemp(stats.coldest_c)}</dd>
+        </div>
+        <div>
+          <dt>Countries · sites</dt>
+          <dd class="num">{stats.countries} · {stats.sites}</dd>
+        </div>
+      </Cartouche>
+    </div>
+  {/if}
 
   {#if person.private}
     <section class="private">
@@ -134,21 +137,21 @@
     </section>
   {/if}
 
-  {#if person.bio_md}
+  {#if data.owner && person.bio_md}
     <section class="block prose-block">
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the backend -->
       <div class="dl-prose">{@html person.bio_html}</div>
     </section>
   {/if}
 
-  {#if data.map.dots.length}
+  {#if data.owner && data.map.dots.length}
     <section class="block">
       <h2>Where we dived</h2>
       <WorldMap map={data.map} compact />
     </section>
   {/if}
 
-  {#if topSites.length || data.countries.length}
+  {#if data.owner && (topSites.length || data.countries.length)}
     <div class="together">
       {#if topSites.length}
         <section class="block">
@@ -197,7 +200,7 @@
     </div>
   {/if}
 
-  {#if data.trips.length}
+  {#if data.owner && data.trips.length}
     <section class="block">
       <h2>Trips together</h2>
       <div class="flags">
@@ -218,7 +221,7 @@
     </section>
   {/if}
 
-  {#if data.years.length > 1}
+  {#if data.owner && data.years.length > 1}
     <section class="block">
       <h2>By year</h2>
       <ul class="bars dl-card" style="--n: {data.years.length}">

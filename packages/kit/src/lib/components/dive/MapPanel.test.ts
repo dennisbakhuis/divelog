@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from 'vitest';
+import { describe, expect, it, beforeAll, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import MapPanel from './MapPanel.svelte';
 import type { MapRef, SiteDiveRoute } from '#lib/core/dive/types.js';
@@ -12,6 +12,7 @@ const drawn: SiteMapOut = {
   revision: 1,
   changelog: [],
   updated_at: null,
+  from_commons: false,
   version: 3,
   kind: 'stickmap',
   title: 'Lines',
@@ -181,6 +182,36 @@ describe('MapPanel dive overlays', () => {
     target.remove();
   });
 
+  it('prints the map with the one dive that is shown, and without any with all of them', () => {
+    vi.stubGlobal('print', vi.fn());
+    const target = document.createElement('div');
+    document.body.append(target);
+    const app = mount(MapPanel, { target, props: { maps, siteName: 'Site', routes } });
+    flushSync();
+    const press = (name: string) => {
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click();
+      flushSync();
+    };
+    const printed = () => document.querySelector('#dl-print-sheet')!.textContent;
+
+    press('Print');
+    expect(printed()).not.toContain('Way in');
+    press('11 Feb 2026 · #5, First');
+    press('Print');
+    expect(printed()).toContain('Site · Dive #5');
+    expect(printed()).toContain('Way in');
+    expect(printed()).toContain('short one');
+    expect([...target.querySelectorAll('.map-sheet button')].map((b) => b.textContent)).toEqual([
+      'Print',
+      'Save as picture',
+    ]);
+
+    unmount(app);
+    target.remove();
+    document.querySelector('#dl-print-sheet')?.remove();
+    vi.unstubAllGlobals();
+  });
+
   it('overlays every free-drawn track with all dives, and only the chosen one otherwise', () => {
     const lake: SiteMapOut = { ...drawn, id: 'lake', kind: 'sitemap', edges: [] };
     const track = (number: number, path: { x: number; y: number }[]): SiteDiveRoute => ({
@@ -257,4 +288,22 @@ describe('MapPanel dive overlays', () => {
     expect(personal.querySelector('.dl-attribution')).toBeNull();
     unmount(own);
   });
+});
+
+it('opens the map that a link asks for, though another is shown first', () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  const second = { ...maps[0], ref: 'drawn:m2', title: 'Shore', drawn: { ...drawn, id: 'm2' } };
+  const target = document.createElement('div');
+  document.body.append(target);
+  location.hash = '#map-m2';
+  const app = mount(MapPanel, { target, props: { maps: [maps[0], second], siteName: 'S' } });
+  flushSync();
+  expect(target.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toContain(
+    'Shore',
+  );
+  expect(scrolled).toHaveBeenCalled();
+  expect(document.getElementById('map-m2')?.classList).toContain('panel');
+  location.hash = '';
+  unmount(app);
 });

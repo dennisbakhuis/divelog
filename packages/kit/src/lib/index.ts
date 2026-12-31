@@ -18,6 +18,15 @@ export { default as DiveTable } from './components/dive/DiveTable.svelte';
 export { default as DiveTimeline } from './components/dive/DiveTimeline.svelte';
 export { default as Gallery } from './components/dive/Gallery.svelte';
 export { default as MapGlyph } from './components/dive/MapGlyph.svelte';
+export { default as MapSheet } from './components/dive/MapSheet.svelte';
+export {
+  buildSheet,
+  printSheet,
+  savePicture,
+  sheetPng,
+  signMarkup,
+  type SheetSource,
+} from './components/dive/map-sheet.js';
 export { default as MapKey } from './components/dive/MapKey.svelte';
 export { default as MapLegend } from './components/dive/MapLegend.svelte';
 export { default as MapOptions } from './components/dive/MapOptions.svelte';
@@ -29,8 +38,11 @@ export { default as SiteMapThumb } from './components/dive/SiteMapThumb.svelte';
 export { default as SiteMapView } from './components/dive/SiteMapView.svelte';
 export { default as StatsBand } from './components/dive/StatsBand.svelte';
 export { default as WorldMap } from './components/dive/WorldMap.svelte';
-export { default as ObjectPicker } from './components/map/ObjectPicker.svelte';
+export { default as SignPicker } from './components/map/SignPicker.svelte';
 export { default as SiteMapEditor } from './components/map/SiteMapEditor.svelte';
+export type { UnderlayOption } from './components/map/SiteMapEditor.svelte';
+export type { FrameMessage } from './components/map/frame/types.js';
+export type { UnfinishedShape } from './core/admin/map-draft.js';
 export { default as Attachments } from './components/admin/Attachments.svelte';
 export { default as DiveForm } from './components/admin/DiveForm.svelte';
 export { default as DiveRouteEditor } from './components/admin/DiveRouteEditor.svelte';

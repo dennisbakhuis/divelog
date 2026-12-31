@@ -106,9 +106,14 @@ for (const viewport of VIEWPORTS) {
       }, info) => {
         await open(page, `/admin/sites/${SITE_SLUG}/maps`);
         await page.getByRole('button', { name: 'Blank stick map' }).click();
-        await expect(page.getByRole('group', { name: 'Drawing canvas' })).toBeVisible();
+        const editor = page.getByRole('dialog', { name: 'Map editor' });
+        await expect(editor.getByRole('application')).toBeVisible();
         expect(await sweep(page, info)).toEqual([]);
-        await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+        await editor
+          .getByRole('toolbar', { name: 'Tools' })
+          .getByRole('button', { name: 'More' })
+          .click();
+        await expect(editor.getByRole('button', { name: /^Close more/ })).toBeVisible();
         expect(await sweep(page, info)).toEqual([]);
       });
 

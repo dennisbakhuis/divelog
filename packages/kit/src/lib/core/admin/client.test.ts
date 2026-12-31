@@ -32,6 +32,19 @@ describe('admin client', () => {
     expect(init.body).toBe('{"number":1}');
   });
 
+  it('gives up on a server that does not answer, only when asked to', async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(adminJson('/x', 'PUT', {}, 5)).rejects.toMatchObject({ name: 'TimeoutError' });
+    void adminJson('/x', 'PUT', {});
+    expect(fetchMock.mock.calls[1]![1].signal).toBeUndefined();
+  });
+
   it('handles 204 and string errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
     expect(await adminJson('/x', 'DELETE')).toBeUndefined();
@@ -101,6 +114,17 @@ describe('admin client', () => {
       vi.fn().mockResolvedValue(new Response('x', { status: 500, statusText: 'Server Error' })),
     );
     await expect(adminJson('/x')).rejects.toMatchObject({ message: 'Server Error' });
+  });
+
+  it('passes on why a file is too large, and says so itself when nobody else does', async () => {
+    const file = new File(['data'], 'photo.jpg', { type: 'image/jpeg' });
+    const said = 'This file is over 20 MB, the most the log takes.';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(413, { detail: said })));
+    await expect(adminUpload('/x', file)).rejects.toMatchObject({ message: said });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 413 })));
+    await expect(adminUpload('/x', file)).rejects.toMatchObject({
+      message: 'The file is too large to upload.',
+    });
   });
 
   it('uploads multipart with query fields', async () => {

@@ -80,6 +80,7 @@ describe('importLines', () => {
     first_date: '2026-02-07',
     last_date: '2026-02-08',
     dives: [],
+    matches: [],
   };
 
   it('says what a dry run would do', () => {

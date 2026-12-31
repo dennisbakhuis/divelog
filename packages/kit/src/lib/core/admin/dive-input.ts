@@ -273,6 +273,7 @@ export function isEmptyAnnotation(annotation: DiveMapAnnotation | null | undefin
   return (
     !annotation.route?.length &&
     !annotation.path?.length &&
+    !annotation.parts?.some((part) => part.points.length) &&
     !annotation.pins?.length &&
     !annotation.turn &&
     !(annotation.note ?? '').trim()
@@ -668,6 +669,7 @@ export const FIELD_SECTIONS: Partial<Record<keyof DiveInput, DiveSection>> = {
   weights_kg: 'gas',
   surface_interval: 'gas',
   safety_stop_min: 'gas',
+  computer: 'gas',
   water_temp_c: 'conditions',
   surface_temp_c: 'conditions',
   air_temp_c: 'conditions',
@@ -678,6 +680,7 @@ export const FIELD_SECTIONS: Partial<Record<keyof DiveInput, DiveSection>> = {
   rating: 'conditions',
   tags: 'conditions',
   map_annotation: 'map',
+  guide: 'story',
   title: 'story',
   body_md: 'story',
   course: 'story',
@@ -685,12 +688,10 @@ export const FIELD_SECTIONS: Partial<Record<keyof DiveInput, DiveSection>> = {
   visibility_raw: 'transcription',
   gas_raw: 'transcription',
   types_raw: 'transcription',
-  guide: 'private',
   operator: 'private',
   buddy_raw: 'private',
   buddy_role: 'private',
   sketch: 'private',
-  computer: 'private',
   flags: 'private',
   visibility: 'publishing',
 };
@@ -747,16 +748,31 @@ export function validateEssentials(form: DiveInput): Record<string, string> {
   return errors;
 }
 
-/** A form saved in `sessionStorage` while it has unsaved changes. */
-export type DiveBackup = { v: 1; savedAt: string; form: DiveInput; computerText: string };
+/**
+ * A form saved in `localStorage` while it has unsaved changes: a closed tab, or a sign-in link
+ * that opens in another one, does not lose it.
+ */
+export type DiveBackup = {
+  v: 1;
+  savedAt: string;
+  form: DiveInput;
+  computerText: string;
+  /** The stored dive the changes started from, as `formSnapshot`; missing in older backups. */
+  base?: string;
+};
 
 /** The storage key of the backup of dive `number`, or of the new-dive form. */
 export function backupKey(number: number | null): string {
   return `dl-dive-backup:${number ?? 'new'}`;
 }
 
-export function serializeBackup(form: DiveInput, computerText: string, now = new Date()): string {
-  const backup: DiveBackup = { v: 1, savedAt: now.toISOString(), form, computerText };
+export function serializeBackup(
+  form: DiveInput,
+  computerText: string,
+  now = new Date(),
+  base?: string,
+): string {
+  const backup: DiveBackup = { v: 1, savedAt: now.toISOString(), form, computerText, base };
   return JSON.stringify(backup);
 }
 
@@ -774,6 +790,7 @@ export function parseBackup(raw: string | null | undefined): DiveBackup | null {
       savedAt: value.savedAt,
       form: { ...emptyDiveInput(form.number), ...form },
       computerText: typeof value.computerText === 'string' ? value.computerText : '',
+      ...(typeof value.base === 'string' ? { base: value.base } : {}),
     };
   } catch {
     return null;
@@ -783,15 +800,18 @@ export function parseBackup(raw: string | null | undefined): DiveBackup | null {
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type MaybeStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined;
 
-function session(): MaybeStorage {
+function browserStorage(): MaybeStorage {
   try {
-    return globalThis.sessionStorage;
+    return globalThis.localStorage;
   } catch {
     return undefined;
   }
 }
 
-export function readBackup(key: string, storage: MaybeStorage = session()): DiveBackup | null {
+export function readBackup(
+  key: string,
+  storage: MaybeStorage = browserStorage(),
+): DiveBackup | null {
   try {
     return parseBackup(storage?.getItem(key));
   } catch {
@@ -803,16 +823,17 @@ export function writeBackup(
   key: string,
   form: DiveInput,
   computerText: string,
-  storage: MaybeStorage = session(),
+  storage: MaybeStorage = browserStorage(),
+  base?: string,
 ): void {
   try {
-    storage?.setItem(key, serializeBackup(form, computerText));
+    storage?.setItem(key, serializeBackup(form, computerText, new Date(), base));
   } catch {
     // storage full or blocked: the form simply has no backup
   }
 }
 
-export function clearBackup(key: string, storage: MaybeStorage = session()): void {
+export function clearBackup(key: string, storage: MaybeStorage = browserStorage()): void {
   try {
     storage?.removeItem(key);
   } catch {

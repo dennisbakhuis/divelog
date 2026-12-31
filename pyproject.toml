@@ -4,3 +4,6 @@ members = ["packages/server"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["packages/server/tests"]
+
+[tool.uv]
+exclude-newer = "1 day"

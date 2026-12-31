@@ -20,8 +20,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any, TextIO
 
+from PIL import UnidentifiedImageError
+
 from divelog_server.core.config import get_settings
-from divelog_server.services.images import process_image
+from divelog_server.services.images import (
+    NoRoomForPhoto,
+    PhotoTooLarge,
+    mapped_file,
+    process_image,
+)
 from divelog_server.services.storage import LocalStorage, variant_key
 from divelog_server.store.files import read_markdown, write_markdown
 from divelog_server.tools.common import log_root, user_agent
@@ -224,7 +231,7 @@ def source_for(entry: dict[str, Any], data: Path, scans: Path | None) -> tuple[P
 
 async def store_image(storage: LocalStorage, source: Path, key: str) -> dict[str, Any]:
     """Process one image, store original and variants, return the frontmatter fields."""
-    processed = process_image(source.read_bytes())
+    processed = process_image(mapped_file(source))
     ext = "png" if processed.original_mime == "image/png" else "jpg"
     key = f"{key.rsplit('.', 1)[0]}.{ext}"
     await storage.put(key, processed.original, processed.original_mime)
@@ -243,12 +250,21 @@ async def store_image(storage: LocalStorage, source: Path, key: str) -> dict[str
 
 async def upload_pending(
     data: Path, media: Path, scans: Path | None, dry_run: bool, out: TextIO
-) -> tuple[int, int, list[str]]:
-    """Store every pending media entry; (files stored, records updated, missing sources)."""
+) -> tuple[int, int, list[str], int]:
+    """Store every pending media entry.
+
+    A photo that cannot be processed is reported and left pending, and the others go on.
+
+    Returns
+    -------
+    tuple[int, int, list[str], int]
+        Files stored, records updated, missing sources, and photos that could not be processed.
+    """
     storage = LocalStorage(str(media))
     done: dict[str, dict[str, Any]] = {}
     touched = 0
     missing: list[str] = []
+    refused: set[str] = set()
     for folder in UPLOAD_FOLDERS:
         for path in sorted((data / folder).glob("*.md")):
             meta, body = read_markdown(path)
@@ -260,25 +276,33 @@ async def upload_pending(
                 if found is None:
                     continue
                 source, key = found
+                if key in refused:
+                    continue
                 if key not in done:
                     if not source.exists():
                         missing.append(str(source))
                         continue
                     print(f"  {source.name} -> {key}", file=out)
-                    done[key] = {} if dry_run else await store_image(storage, source, key)
+                    try:
+                        done[key] = {} if dry_run else await store_image(storage, source, key)
+                    except (PhotoTooLarge, NoRoomForPhoto, UnidentifiedImageError) as exc:
+                        reason = "not a photo" if isinstance(exc, UnidentifiedImageError) else exc
+                        print(f"  {source}: {reason}", file=out)
+                        refused.add(key)
+                        continue
                 if not dry_run:
                     entry.update(done[key])
                     changed = True
             if changed:
                 write_markdown(path, meta, body)
                 touched += 1
-    return len(done), touched, missing
+    return len(done), touched, missing, len(refused)
 
 
 def run_upload(args: argparse.Namespace, out: TextIO) -> int:
     """``divelog media upload``: process pending entries and record them in the frontmatter."""
     media = args.media or Path(get_settings().MEDIA_ROOT)
-    stored, touched, missing = asyncio.run(
+    stored, touched, missing, refused = asyncio.run(
         upload_pending(log_root(args.log), media, args.scans, args.dry_run, out)
     )
     print(f"uploaded {stored} files, updated {touched} records", file=out)
@@ -286,4 +310,7 @@ def run_upload(args: argparse.Namespace, out: TextIO) -> int:
         print(f"missing sources ({len(missing)}):", file=out)
         for m in missing[:20]:
             print("  ", m, file=out)
+    if refused:
+        print(f"not processed: {refused}, see above", file=out)
+        return 1
     return 0

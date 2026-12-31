@@ -5,7 +5,16 @@ inside an existing SvelteKit 3 / Svelte 5 site (Svelte 5.57.1 or newer). `apps/r
 of everything below.
 
 ```sh
-pnpm add @divelog/kit maplibre-gl @resvg/resvg-js
+pnpm add "github:dennisbakhuis/divelog#v0.9.0&path:packages/kit" maplibre-gl @resvg/resvg-js
+```
+
+The kit is not on the npm registry: install it from this repository at a release tag, never by
+the bare name `@divelog/kit`. It is built on install, so pnpm has to be allowed to run its
+build script, in `pnpm-workspace.yaml`:
+
+```yaml
+onlyBuiltDependencies:
+  - '@divelog/kit'
 ```
 
 `maplibre-gl` draws the globe and the site locator maps; `@resvg/resvg-js` renders the Open
@@ -78,7 +87,8 @@ Pass the config to the client through a layout load, e.g. `return { divelogConfi
 
 `handleDivelog` resolves the signed-in owner from the session cookie into `locals.owner`, sends
 visitors of the editor to its login page, marks the editor `noindex` and the owner's pages
-`private, no-store`.
+`private, no-store`. When the server renews the session cookie on its answer to the hook, the hook
+gives it to the browser with the page.
 
 ```ts
 // src/hooks.server.ts
@@ -263,6 +273,7 @@ site's `origin` (`log`, `commons` or `fork`); the kit shows what follows from it
   are listed.
 - **Imports.** The Subsurface import report lists every imported site with the site it
   matched (by Subsurface id, name, alias or distance, in metres) or created, and its origin.
+  A created site is public with its position; the file's notes become its owner-only notes.
 
 `@divelog/kit/testing` has sample records for these: `fakeSite`, `commonsSite`, `atlasSite`,
 `stalePinSite`, `forkSite`, `fakeMap`, `staleAnnotation`, `fakeRepoStatus`, `fakeCommonsHits`

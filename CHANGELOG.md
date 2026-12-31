@@ -3,6 +3,231 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.9.0 — new map and overlay editors (31 December 2026)
+
+- Kit: a drawn map keeps to its frame. In Chrome a tall, thin cave could make it more than 3,000
+  pixels high. The N of the north arrow stays in view, and the compass makes way for what is under it.
+- Kit: entries, cave entrances and wrecks keep their names on a small map, arrows are spread evenly
+  along a route, and a map opens whole unless coming closer shows much more.
+- Kit: the map editor is new, the same on a phone and on a Mac: it fills the screen, has six
+  tools (Select, Station or Point, Line, Area, Object, More), and shows only the fields that fit
+  what is selected. Stations are joined as they are placed, a line or station is tapped to join or
+  split, several things are moved at once, and every gesture has a button and a key.
+- Kit: in the map editor, Line on open water starts with "Depth contour" and asks its depth after
+  Finish. The keyboard opens after placing a thing until one of that kind is left empty, kept apart
+  for stations, objects, contours and areas. "Find" beside the object signs searches them by name,
+  Dutch too. More prints the map, saves it as a picture and links to its page.
+- Kit: the fields of the drawing editors keep their own look inside the admin, where its form
+  styles used to hide their labels, and their styles no longer reach the rest of the page.
+- Kit: `UnderlayOption`, `FrameMessage` and `UnfinishedShape` are exported.
+- Kit: the package builds again; a test helper of the map editor stopped `svelte-package`.
+- The overlay of a dive stands on its own: `map_annotation` may hold its shape in `parts`, with
+  kinds of legs, marks and the locator map (`docs/FORMAT.md`). When the map changes, the overlay
+  follows it where it surely can and keeps its own shape elsewhere; no dive is rewritten.
+- Server: earlier versions of a drawn map from the log's git history, what saving a map does to its
+  dives, the dives on a map, and saving only the overlay of a dive.
+- A station that is taken off a map leaves its id in `retired_nodes`, and no other station gets it.
+  The answer of the admin routes has `retired_nodes` and `renamed_nodes`. Saving a note on an older
+  overlay leaves its route alone, and a leg that is not on the map any more stays in the dive.
+- An overlay on the locator map belongs to its site: saving the dive at another site with it is
+  refused. Of an earlier version of a map, visitors get the texts that the map still has.
+
+- A buddy's sign link works for 30 days (`SIGN_INVITE_DAYS`, was 7), still for one signature. The
+  sign box says which name visitors see. Visitors never get a last name: the choice "full name" of a
+  person is gone, and shows the alias or first name in files that have it.
+- A buddy's page shows visitors the name and the dives; the bio, numbers, map, places, trips and
+  years are for the signed-in owner.
+- Server: the image runs on Python 3.14; 3.13 still works. Dependencies are upgraded, and `uv lock`
+  leaves out versions that are less than a day old, as pnpm 12 does.
+- Server: private and draft dives no longer count in anything a visitor sees: the statistics,
+  the home-page summary and timeline and the gear dive counts. The owner's statistics and gear
+  counts still include private dives.
+- Server: a device stays signed in until it has not been used for 90 days (`SESSION_DAYS`, was 30),
+  and for a year after signing in at the latest (`SESSION_MAX_DAYS`, new). Devices that are signed
+  in now get the same end; one that signed in more than a year ago has to sign in again. A
+  `SESSION_DAYS` in your own environment still counts, and both have to be 1 to 3650.
+- "Sign out everywhere" in the editor signs out all devices, this one too, and ends the sign-in links
+  that were not used yet (`POST /api/v1/auth/logout-everywhere`). It asks first, and says so when it
+  fails.
+- Kit: the hook passes a renewed session cookie on to the browser. Before, it was often lost, and a
+  browser could be signed out although it was used.
+- Kit: photo fields ask for JPEG, PNG or WebP, so an iPhone sends a JPEG instead of a HEIC.
+- Server: a map seed from OpenStreetMap ends after 30 seconds at the latest and refuses a reply
+  over 16 MB or 250,000 points with a request for a smaller radius. Turning the reply into a map
+  takes bounded time.
+- Server: `divelog tiles` moves new archives into `tiles/` only when all are cut, and removes its
+  own archives that no longer belong, also those of an interrupted run; with `--upload` from the
+  S3 bucket too, after the new `index.json` is up. `--dry-run` lists them. It changes nothing
+  when the log does not load cleanly or places no site, and needs `--remove-many` to remove more
+  than half of the archives. A site whose id is not a plain name gets no archive.
+- A new commons installs the validator from this repository at the release tag of the server,
+  never by a package name alone. Its CI may only read, keeps no token and names each action by
+  commit. A commons made earlier needs the same change by hand.
+- The install lines in the README and in `docs/KIT.md` name this repository at a release tag.
+- The image is published by a job of its own that runs on `server-v*` tags only, and every
+  workflow action is named by commit.
+- `divelog maps changed` lists only regular files whose name is a map id, `maps render` reads
+  nothing outside the checkout and names the place of an error without the file's content.
+- The command line prints text of a commons with control characters as visible escapes.
+- The capture time and the file name of a photo are for the owner; visitors get `taken_at: null`
+  and an empty `original_name`, and `split` and `propose` leave both out of a commons. Files that
+  are not photos keep their name.
+
+- Server: what only the owner may see stays out of visitors' answers. Drawn maps carry no tracing
+  underlay, and no origin for a `region_only` site; such a site gives no `geo_source`; reference
+  maps, also as `default_map`, the gas note and the site and area names as logged are the owner's
+  alone, in the search text too. The mail that asks a buddy to sign still names the place as logged.
+- Kit: slugs and ids are encoded in one place for every API path and page link; `createUrls`
+  takes them raw, so a host must no longer encode them itself.
+- Kit: videos, exports and other files that are not photos start private in the upload forms.
+- Kit: in the dive editor the guide sits under Story and the computer records under Gas &
+  kit, as visitors see both. "Dive facts" leaves out hidden people and uses aliases.
+- Kit: an admin page whose session ends while it loads goes to the sign-in page instead of a bare
+  401.
+- Kit: a source of a site is a link only when it is a web address, and the download link of an
+  import file saves the file.
+- Kit: odd or oversized site maps, file names and commons names no longer break a page, the sites
+  list or a card. Search looks at the first 100 characters.
+- Kit: the map editor says when a map has points too far out to show and that saving removes them,
+  and does not apply JSON that has them.
+- Kit: Open Graph cards are drawn once and only a few at a time (503 above that), and region
+  panels are kept.
+- Server imports: an import writes over no profile file and no person that is there, and an
+  attached profile is added to the dive as it is at that moment. A new dive site from a
+  Subsurface file keeps the file's notes as owner-only notes. Computer serials must be letters and
+  digits, impossible numbers are left out, and very large or unusual files are refused (XML with
+  a document type declaration, a dive of more than 500,000 samples, a log over 4 MB). The Cloud preview keeps no samples, so a
+  long dive history stays importable.
+- Server: a new dive takes its number as it is written, so two requests cannot write one number;
+  a drawn profile no longer replaces the file of a renumbered dive. A Shearwater import reads all
+  files before it writes, and skips a dive deleted meanwhile instead of stopping. A missing water
+  temperature is left out instead of stored as 0 °C.
+- Server: a stored file that no record points at, such as the raw file of an import, is served to
+  the owner only. It was open to anyone with its address. Map tiles stay public.
+- Server: commits made in another checkout count as soon as a push or a pull brings them in. The
+  changed files are read before anything else is written, so a dive made private there is private
+  here at once and no later write brings the old version back. Visitors keep getting answers
+  meanwhile. A pull whose commons part fails still reads the log, and the admin bar says why a
+  pull or push failed. A load that cannot read any dive keeps those there were.
+- Server: a write never goes over a file that could not be read or holds something else: it answers
+  409 and names the file, and new dives and maps pass over its number. Of two files with one
+  number or id the file named after it counts, and the other is reported. A renumbered dive is
+  written to its new file before the old one goes.
+- Server: a change or a deletion that waited while commits came in answers 409 when another dive,
+  person or site has the number or id by then. After a load that failed, the next write reads the
+  log again first, and is refused when that fails too. Whether a person, site or region is still
+  used is checked at the moment it is deleted.
+- Server: a rebase or merge that was cut off when the server stopped is undone at the next start,
+  and a pull is finished, of the log and of the commons. Commits made on top of a rebase go back
+  on the branch, and every file as it was, also changed by hand, stays under
+  `refs/divelog/saved`. A lock file that cannot be removed is reported and does not stop the
+  start. Writes no longer wait while a pull fetches.
+- Kit: when the server refuses a new site or dive for another reason than a taken id or number,
+  the form shows that reason.
+- Server: every change of a dive, site, person, trip, region, map, gear item or attachment is made
+  to the record as it is at that moment, so an upload or a form no longer undoes a change saved
+  while it was busy. Publishing several drafts skips one that was deleted or changed meanwhile.
+- Server: a sign link stays with its dive when the log is numbered anew or a start time is
+  corrected in git, and follows a new number, date or time from the editor. A link mailed to a buddy ends when their address changes
+  or goes; one you passed on yourself stays. Links that are out keep working after the update.
+- Server: a buddy note is found by slug first and then by id, and a new person gets no slug that
+  is somebody else's id.
+- Server: git over SSH accepts only the keys in `GIT_SSH_KNOWN_HOSTS` (new) or else in
+  `/etc/ssh/ssh_known_hosts` when that has any; without either the first key is kept in
+  `STATE_DIR`. See `docs/DEPLOY.md`.
+- An uploaded map starts private, in the kit and in the API, because it is often someone else's
+  work uploaded to trace over. The map editor warns when the picture under a map is public.
+- A sign link that no longer works, on a dive a visitor cannot see, answers 410 with "This sign
+  link has expired" instead of 404. The answer is the same when there is no such dive.
+- A mailed sign link keeps working after the dive got another number: it leads to the new one.
+- On a phone with the keyboard open the buttons of a search list no longer cover the matches of
+  what was typed.
+- Server: the owner gets a mail when a buddy signs a dive, `POST
+  /admin/dives/{number}/sign-requests/{person}/link` gives a buddy's sign link to pass on by
+  hand, and the rows of `/admin/dives/page` count the signatures. The mail to a buddy says what
+  signing is.
+- Saving a person's page no longer empties the person's bio, which has no field on that page.
+- Buddy notes in the dive editor: "Ask" per buddy, a new link for everyone who has not signed,
+  "Copy link" to send a link yourself, and a missing e-mail address typed on the spot. The
+  heading and the dives list tell how many buddies signed.
+- "E-mail buddies to sign" is remembered for new dives only; on an existing dive it starts off, so
+  correcting an old dive mails nobody.
+- The sign box leads to the map of the dive, and the map leads back to the box.
+- Server: a request body has a limit that is checked while it arrives: 256 KB for everyone, 4 MB
+  for the signed-in editor, `MAX_UPLOAD_BYTES` plus 1 MB for a whole upload or import request. An
+  admin write without a session is answered 401 with its body unread.
+- Server: an admin write or a sign-out sent by a page of another origin, also of another hostname
+  of the same domain, answers 403. Scripts without `Origin` and `Sec-Fetch-Site` keep working.
+- Server: the sign-in request answers at once, the same for any address; a mail that fails is only
+  in the log. Everyone together gets ten sign-in mails at once, then one per two minutes.
+- Server: rate limits count an IPv6 /64 as one visitor and forget visitors after the window.
+  Behind a local proxy that no setting names they go by the address it forwards, with a warning.
+- Server: changing `OWNER_EMAIL` ends the sessions and sign-in links of the address before.
+- The sitemap lists what a visitor sees, also when the signed-in owner asks for it.
+- Reference app: its pages cannot be framed, and the server gets the visitor's address from the
+  app, not from the visitor's own `X-Forwarded-For`. Behind a TLS proxy set
+  `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1` (docs/DEPLOY.md).
+- Server: a commons is read with care, because others write in it. Symbolic links, YAML aliases, ids that are not a plain name, impossible positions and photos outside the
+  commons are reported to the owner and skipped, and so is what goes over a limit of size and
+  number that is far above a real commons. A broken `divelog.yaml` or gear file no
+  longer stops the start. Drawn maps from a commons show only on sites of that commons.
+- Server: `/media/repo` and `/media/commons` serve photos, and sketches from `maps/seed`, but no
+  other file types.
+- Images in texts show only when they are files under `/media/`.
+- Your own photo stays when a commons photo has the same id. Deleting a personal site also deletes
+  its drawn maps, and a map whose site is gone is reported. A map with the route of a dive on it,
+  and a site with such a map, are not deleted (409 with the dive numbers).
+- Points and lengths on a site map are at most 1,000,000 metres.
+- A personal site that is not a fork shows no maps of a commons site with the same id.
+- `divelog sites propose` and `split` round the position of a `region_only` site and leave out its
+  access point, `geo_source` and sketches, and stop when a text still has the position. `split` and
+  `adopt` keep what was left out in the private notes. Shared photos have no metadata. `propose`
+  refuses a commons checkout with symbolic links and takes photos only from the log and the media
+  store.
+- `divelog sites adopt` removes a map or photo from the log only when the commons has the same one,
+  notes and title included,
+  and `--all` leaves out a site whose facts the commons changed.
+- `divelog sites split` writes `IMPORT-REPORT.md` into the log instead of the new commons.
+- `divelog validate --kind sites` also reports symbolic links, other file types and images from
+  elsewhere.
+- Server: nothing in a stored file can run in the browser. Images, videos and PDFs open as before;
+  any other file under `/media`, and among the reference maps, is a download.
+- Server: the photos of a private or draft dive are served to the owner only, and to a buddy
+  through the page of a sign link for as long as it works. The avatar of a hidden person is the
+  owner's too, and so is a file under `media/` in the log repository that no public record names
+  or that `media/manifest.json` marks `"public": false`.
+- Server: the tile index and the tiles leave out an area with a site that became `region_only`
+  after they were built, until `divelog tiles` has run again.
+- Server: with an S3 bucket, files and byte ranges are passed on in small parts, not read whole.
+- Server: photos are processed one at a time by libvips, a few rows at a time, and take a fraction
+  of the memory: a 12-megapixel photo of a phone fits beside the server in a container of 256 MB.
+  One that would take more than `PHOTO_MEMORY_MB` (new, 62 by default) or than the container has
+  left is stored a little smaller, or refused with the advice to save it as JPEG or make it
+  smaller; docs/DEPLOY.md says what fits. The stored JPEG is no longer progressive and about a
+  tenth larger, the smaller sizes about a twentieth. A grey PNG of 16 bits keeps its shades. The
+  comment in a JPEG is removed with the other metadata. New dependencies: `pyvips` and
+  `pyvips-binary`, which has libvips (LGPL) in it, and `cffi`.
+- Server: uploads and photos in progress are kept in `STATE_DIR/tmp`, not in `/tmp`, which may be in
+  memory. A photo that the server has no memory for at that moment gets a message of its own (503),
+  and a full disk is named as such (507); a photo is stored whole or not at all.
+- Server: a photo is refused when its file has more than 8 MB beside the picture, and a colour
+  profile over 1 MB is not kept. A photo of one pixel high is read. An upload goes before the
+  photos of the commons that visitors wait for, and one of those without room in memory is tried
+  again after a minute.
+- Server: an upload may be 20 MB (`MAX_UPLOAD_BYTES`, was 50 MB). The answer to a larger one names
+  the limit, for attachments and all imports, and arrives also while the browser is still sending.
+  At most two uploads are received at a time, and one of which nothing arrives for 30 seconds ends
+  with a 408 and makes room for the next.
+- Kit: a file that is too large is named as such also when a proxy refuses it without a message.
+- `divelog media upload` names a photo it cannot process, goes on with the others and ends with
+  exit code 1.
+- Server: a new avatar or gear photo that is refused leaves the old one in place and no file
+  behind, and files are deleted only after the record without them is saved. The sign links of a
+  deleted dive end also when its files cannot be deleted.
+- Server: a commons photo that was replaced no longer shows in its old sizes, one that failed
+  on a full disk is tried again at the next request, and a commons record
+  cannot change who sees a file of the log or have it deleted.
+
 ## 0.8.0 — SvelteKit 3 (27 December 2026)
 
 Breaking for hosts of `@divelog/kit`; the API major and data format stay at 1.

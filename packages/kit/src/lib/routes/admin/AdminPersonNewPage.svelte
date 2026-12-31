@@ -71,7 +71,6 @@
       {#snippet children(c)}
         <select {...c} bind:value={form.display}>
           <option value="alias-or-first">alias, else first name</option>
-          <option value="full">full name</option>
           <option value="hidden">hidden everywhere</option>
         </select>
       {/snippet}

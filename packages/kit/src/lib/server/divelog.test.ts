@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
+import { fakeEvent } from '../testing/fake.js';
 import { checkServerVersion, createDivelog, majorOf, SUPPORTED_API } from './divelog.js';
 
 function json(body: unknown, status = 200): Response {
@@ -74,5 +75,29 @@ describe('createDivelog version contract', () => {
     expect(await divelog.serverVersion(backend({ version: '1.0.0' }))).toEqual({
       version: '1.0.0',
     });
+  });
+});
+
+describe('a session that ends while a page loads', () => {
+  const load = (pathname: string) => {
+    const divelog = createDivelog({ backendUrl: 'http://b', config: DEFAULT_CONFIG });
+    const refused = async () => new Response('{"detail":"Not signed in"}', { status: 401 });
+    return divelog
+      .apiOrError(
+        { ...fakeEvent(pathname, { cookie: 's=old' }), fetch: refused },
+        '/api/v1/admin/sites',
+      )
+      .catch((err: unknown) => err);
+  };
+
+  it('sends a page of the editor to the sign-in page and back', async () => {
+    expect(await load('/admin/sites')).toMatchObject({
+      status: 303,
+      location: '/admin/login?next=%2Fadmin%2Fsites',
+    });
+  });
+
+  it.each(['/admin/login', '/dive/1', '/administration'])('stays an error on %s', async (path) => {
+    expect(await load(path)).toMatchObject({ status: 401, body: { message: 'Not signed in' } });
   });
 });

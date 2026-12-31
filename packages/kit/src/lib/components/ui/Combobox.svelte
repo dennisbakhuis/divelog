@@ -344,10 +344,14 @@
     openList();
   }
 
+  let fixedTop = $state<HTMLElement>();
+
   function place() {
     if (!control) return;
     const vv = window.visualViewport;
-    const top = vv?.offsetTop ?? 0;
+    // Boxes count from the page's viewport, but with the keyboard open Safari counts them from
+    // the visible part. Something fixed at the top tells which.
+    const top = (vv?.offsetTop ?? 0) + (fixedTop?.getBoundingClientRect().top ?? 0);
     const bottom = top + (vv?.height ?? window.innerHeight);
     const rect = control.getBoundingClientRect();
     const room = (edge: number) => edge - POPUP_GAP - VIEWPORT_MARGIN;
@@ -403,6 +407,7 @@
   class={['dl-combobox', { 'dl-combobox--multi': multiple, 'dl-combobox--disabled': disabled }]}
   {onfocusout}
 >
+  <span class="dl-combobox-top" bind:this={fixedTop} aria-hidden="true"></span>
   <div class="dl-combobox-control" bind:this={control}>
     {#if multiple && values.length}
       <ul class="dl-combobox-chips" aria-label="Selected">
@@ -480,7 +485,14 @@
   </div>
 
   <div
-    class={['dl-combobox-popup', { 'dl-combobox-popup--above': above }]}
+    class={[
+      'dl-combobox-popup',
+      {
+        'dl-combobox-popup--above': above,
+        'dl-combobox-popup--low':
+          query.trim() !== '' && maxHeight !== null && maxHeight < POPUP_FLIP,
+      },
+    ]}
     style:max-height={maxHeight === null ? undefined : `${maxHeight}px`}
     hidden={!expanded}
     onmousedown={(e) => e.preventDefault()}
@@ -559,6 +571,13 @@
   .dl-combobox {
     position: relative;
     width: 100%;
+  }
+  .dl-combobox-top {
+    position: fixed;
+    top: 0;
+    width: 0;
+    height: 0;
+    visibility: hidden;
   }
   .dl-combobox-control {
     display: flex;
@@ -705,6 +724,11 @@
     padding: var(--dl-space-2);
     border-top: 1px solid var(--dl-color-border);
     background: var(--dl-color-bg-elevated);
+  }
+  /* Little room, as above a phone's keyboard: the buttons come after what matches the typed text,
+     not over it. With nothing typed the list is long and they stay in sight. */
+  .dl-combobox-popup--low .dl-combobox-footer {
+    position: static;
   }
   @media (pointer: coarse) {
     .dl-combobox .dl-combobox-input {

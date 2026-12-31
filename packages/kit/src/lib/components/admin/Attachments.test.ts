@@ -63,6 +63,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Attachments', () => {
+  it('lets a phone choose photos from the library, and has the camera beside it', () => {
+    const { target, app } = render();
+    const inputs = [...target.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+    expect(inputs.map((i) => i.getAttribute('capture'))).toEqual([null, 'environment']);
+    unmount(app);
+  });
+
+  it('starts a map private and a photo public', async () => {
+    const { target, app } = render();
+    const kind = target.querySelector('select')!;
+    const box = target.querySelector<HTMLInputElement>('.kind input[type="checkbox"]')!;
+    const choose = async (value: string) => {
+      kind.value = value;
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    };
+    expect(box.checked).toBe(true);
+    await choose('map');
+    expect(box.checked).toBe(false);
+    expect(target.textContent).toContain('stays private unless you tick');
+    box.click();
+    await settle();
+    expect(box.checked).toBe(true);
+    await choose('photo');
+    expect(box.checked).toBe(true);
+    await unmount(app);
+  });
+
   it('sets the cover with a PATCH of the cover alone', async () => {
     const calls = fakeFetch();
     const { target, app } = render();
@@ -138,5 +166,88 @@ describe('Attachments', () => {
     ]);
     expect(navigation.refreshAll).not.toHaveBeenCalled();
     unmount(app);
+  });
+});
+
+describe('Attachments uploads and ids', () => {
+  async function sent(kind: string, type: string, tick?: boolean) {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return new Response('{}');
+      }),
+    );
+    const { target, app } = render();
+    const select = target.querySelector('select')!;
+    select.value = kind;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    if (tick !== undefined) {
+      const box = target.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+      if (box.checked !== tick) box.click();
+      flushSync();
+    }
+    const input = target.querySelector<HTMLInputElement>('input[type=file]')!;
+    const file = new File(['x'], 'f.bin', { type });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    void unmount(app);
+    return new URL(urls[0], 'http://x').searchParams;
+  }
+
+  it.each(['video', 'export'])('starts a %s private', async (kind) => {
+    expect((await sent(kind, 'video/mp4')).get('public')).toBe('false');
+  });
+
+  it('lets the server decide whether an untouched photo upload is a photo', async () => {
+    expect((await sent('photo', 'image/jpeg')).get('public')).toBeNull();
+  });
+
+  it('encodes a photo id into the delete address', async () => {
+    const calls = fakeFetch();
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+    const target = document.createElement('div');
+    document.body.append(target);
+    const odd = fakeDiveAdmin({
+      attachments: [fakeAttachment({ id: '../dives/650', original_name: 'x.jpg' })],
+    });
+    const app = mount(Attachments, { target, props: { dive: odd } });
+    flushSync();
+    buttons(target, 'Delete')[0].click();
+    await settle();
+    expect(calls.map((c) => c.url)).toEqual(['/api/v1/admin/attachments/..%2Fdives%2F650']);
+    void unmount(app);
+  });
+});
+
+describe('uploading to a site with an odd id', () => {
+  it('posts to that site only', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return new Response('[]');
+      }),
+    );
+    const target = document.createElement('div');
+    const site = { id: '../dives/650', origin: 'log', attachments: [] } as unknown as Site;
+    const app = mount(Attachments, { target, props: { site } });
+    flushSync();
+    const input = target.querySelector<HTMLInputElement>('input[type=file]')!;
+    const file = new File(['x'], 'f.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(urls.map((u) => u.split('?')[0])).toContain(
+      '/api/v1/admin/sites/..%2Fdives%2F650/attachments',
+    );
+    void unmount(app);
   });
 });

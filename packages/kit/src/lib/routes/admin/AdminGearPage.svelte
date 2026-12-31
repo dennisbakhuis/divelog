@@ -2,13 +2,14 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { refreshAll } from '$app/navigation';
-  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import type { GearItem, GearSetup, Tank } from '#lib/core/dive/types.js';
   import { emptyTank, presetsFor } from '#lib/core/admin/dive-input.js';
   import Field from '#lib/components/ui/Field.svelte';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import { getDivelog } from '#lib/core/dive/context.js';
+  import { PHOTO_TYPES } from '../../core/admin/uploads.js';
 
   const { config, urls } = getDivelog();
   const presets = presetsFor(config);
@@ -99,7 +100,7 @@
     error = '';
     const body = { ...item, acquired: item.acquired || null, retired: item.retired || null };
     try {
-      if (item.id) await adminJson(`/admin/gear/items/${item.id}`, 'PUT', body);
+      if (item.id) await adminJson(adminApi('gear', 'items', item.id), 'PUT', body);
       else await adminJson('/admin/gear/items', 'POST', body);
       toast.show({ kind: 'success', message: `${item.name} saved` });
       item = emptyItem();
@@ -128,7 +129,7 @@
           .replace(/^-|-$/g, ''),
     };
     try {
-      if (setup.id) await adminJson(`/admin/gear/setups/${setup.id}`, 'PUT', body);
+      if (setup.id) await adminJson(adminApi('gear', 'setups', setup.id), 'PUT', body);
       else await adminJson('/admin/gear/setups', 'POST', body);
       toast.show({ kind: 'success', message: `${setup.name} saved` });
       setup = emptySetup();
@@ -138,20 +139,36 @@
     }
   }
 
+  /** Run one request, then reload; a failure is said, not swallowed. */
+  async function attempt(what: string, request: () => Promise<unknown>) {
+    try {
+      await request();
+      await refreshAll();
+    } catch (err) {
+      toast.show({
+        kind: 'error',
+        message: `${what}: ${err instanceof AdminApiError ? err.message : 'request failed'}`,
+      });
+    }
+  }
+
   async function removeItem(i: GearItem) {
     if (!(await confirmDialog({ title: `Delete ${i.name}?`, danger: true }))) return;
-    await adminJson(`/admin/gear/items/${i.id}`, 'DELETE');
-    await refreshAll();
+    await attempt(`Could not delete ${i.name}`, () =>
+      adminJson(adminApi('gear', 'items', i.id), 'DELETE'),
+    );
   }
   async function removeSetup(s: GearSetup) {
     if (!(await confirmDialog({ title: `Delete setup ${s.name}?`, danger: true }))) return;
-    await adminJson(`/admin/gear/setups/${s.id}`, 'DELETE');
-    await refreshAll();
+    await attempt(`Could not delete ${s.name}`, () =>
+      adminJson(adminApi('gear', 'setups', s.id), 'DELETE'),
+    );
   }
   async function photo(i: GearItem, files: FileList | null) {
     if (!files?.length) return;
-    await adminUpload(`/admin/gear/items/${i.id}/photo`, files[0]);
-    await refreshAll();
+    await attempt(`Could not add the photo of ${i.name}`, () =>
+      adminUpload(adminApi('gear', 'items', i.id, 'photo'), files[0]),
+    );
   }
   function mixLabel(t: Tank): string {
     if (t.gas === 'air') return 'air';
@@ -385,7 +402,7 @@
             <label class="file dl-btn dl-btn-ghost dl-btn-sm">
               Photo<input
                 type="file"
-                accept="image/*"
+                accept={PHOTO_TYPES}
                 onchange={(e) => photo(i, e.currentTarget.files)}
               />
             </label>

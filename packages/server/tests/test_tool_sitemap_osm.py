@@ -1,6 +1,7 @@
 import argparse
 import io
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -296,3 +297,27 @@ def test_push_creates_and_sets_default(tmp_path: Path, monkeypatch: pytest.Monke
     code, _ = run(*args, "--no-default")
     assert code == 0
     assert [(method, path) for method, path, _, _ in calls] == [("PUT", "/api/v1/admin/maps/m9")]
+
+
+def test_stitch_does_not_rescan_every_unjoined_way() -> None:
+    rings = [[(float(i), 0.0), (float(i), 1.0)] for i in range(20_000)]
+    started = time.process_time()
+    assert len(stitch(rings)) == 20_000
+    assert time.process_time() - started < 2
+
+
+def test_simplify_bounds_the_work_and_does_not_recurse() -> None:
+    zigzag = [(float(i), float((i % 2) * (100_000 - i))) for i in range(20_000)]
+    started = time.process_time()
+    kept = simplify(zigzag, 1.5)
+    assert time.process_time() - started < 2
+    assert kept[0] == zigzag[0] and kept[-1] == zigzag[-1]
+    assert len(kept) > 1000
+
+
+def test_many_features_of_one_name_are_numbered_quickly() -> None:
+    node = {"type": "node", "lat": LAT, "lon": LON, "tags": {"leisure": "slipway"}}
+    started = time.process_time()
+    site_map = starter_map(SITE, {"elements": [node] * 20_000}, 300)
+    assert time.process_time() - started < 2
+    assert site_map["nodes"][-1]["id"] == "slipway-20000"

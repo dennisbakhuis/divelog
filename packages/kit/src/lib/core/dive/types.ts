@@ -141,6 +141,12 @@ export type SignSkipReason = Schemas['SignSkip']['reason'];
 /** Body of `POST /admin/dives/{n}/sign-requests`; `resend` needs explicit `people`. */
 export type SignRequestsIn = Required<Schemas['SignRequestsIn']>;
 
+/** `POST /admin/dives/{n}/sign-requests/{slug}/link`: a new link for the owner to pass on. */
+export type SignLinkOut = Schemas['SignLinkOut'];
+
+/** How many of a dive's buddies who were asked to sign did. */
+export type SignCount = Schemas['SignCount'];
+
 /** `POST /admin/dives/{n}/sign-requests`: who was mailed, who not and why, the new states. */
 export type SignRequestsOut = Schemas['SignRequestsOut'];
 
@@ -241,6 +247,7 @@ export type RepoStatus = Schemas['RepoStatus'];
 
 /** What an import did (or, as a dry run, would do): dives created or updated, sites resolved. */
 export type ImportResult = Schemas['ImportResult'];
+export type ImportMatch = Schemas['ImportMatchOut'];
 
 /** One dive of a Shearwater Cloud export: new, attaching a profile, already logged, or unreadable. */
 export type ImportDive = Schemas['ImportDiveOut'];
@@ -295,3 +302,7 @@ export type SiteFieldsOut = Schemas['SiteFieldsOut'];
 
 /** The editable fields of an attachment (`PATCH /admin/attachments/{id}`). */
 export type AttachmentPatch = Schemas['AttachmentPatch'];
+/** A dive drawn on a map. */
+export type MapDive = Schemas['MapDiveOut'];
+/** How a stored overlay stands against its map. */
+export type OverlayHelp = Schemas['OverlayHelp'];

@@ -1,6 +1,8 @@
 """Read-only endpoints. The owner's cookie unlocks private fields and turns caching off."""
 
-from fastapi import APIRouter, HTTPException, Request, Response
+import logging
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 
 from divelog_server.core.deps import OptionalOwnerDep, StateDep, StoreDep
 from divelog_server.schemas.dive import (
@@ -26,16 +28,18 @@ from divelog_server.schemas.dive import (
 )
 from divelog_server.schemas.gear import GearItemOut, GearPage, GearSetupOut
 from divelog_server.schemas.signing import SignedOut, SignIn, SignPageOut
-from divelog_server.schemas.sitemap import DiveMapAnnotation
 from divelog_server.services import auth as auth_service
 from divelog_server.services import buddy_notes as notes_service
 from divelog_server.services import dives as dive_service
-from divelog_server.services import signing
+from divelog_server.services import overlays, signing
 from divelog_server.services import stats as stats_service
 from divelog_server.services import trips as trip_service
 from divelog_server.store.countries import alpha2
+from divelog_server.store.log_repo import ConflictError
 from divelog_server.store.models import DiveRecord, PersonRecord
 from divelog_server.store.store import Store
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -63,7 +67,7 @@ def _by_date(dives: list[DiveRecord]) -> list[DiveRecord]:
 async def dive_stats(store: StoreDep, owner: OptionalOwnerDep, response: Response) -> DiveStats:
     is_owner = owner is not None
     _cache(response, is_owner)
-    return stats_service.compute_stats(list(store.dives.values()), store.listed_sites(is_owner))
+    return stats_service.compute_stats(_visible(store, is_owner), store.listed_sites(is_owner))
 
 
 @router.get("/summary", response_model=DiveSummary)
@@ -74,11 +78,11 @@ async def dive_summary(store: StoreDep, response: Response) -> DiveSummary:
 
 @router.get("/timeline", response_model=DiveTimeline)
 async def dive_timeline(store: StoreDep, response: Response) -> DiveTimeline:
-    """Front-page timeline: dives per year and the latest public dive to link to."""
+    """Front-page timeline: public dives per year and the latest one to link to."""
     _cache(response, False)
-    counted = [d for d in store.dives.values() if d.visibility != "draft"]
+    public = _visible(store, False)
     per_year: dict[int, int] = {}
-    for d in counted:
+    for d in public:
         per_year[d.date.year] = per_year.get(d.date.year, 0) + 1
     years = (
         [
@@ -88,7 +92,6 @@ async def dive_timeline(store: StoreDep, response: Response) -> DiveTimeline:
         if per_year
         else []
     )
-    public = [d for d in counted if d.visibility == "public"]
     last = max(public, key=lambda d: (d.date, d.number), default=None)
     latest = None
     if last is not None:
@@ -154,18 +157,29 @@ async def sign_page(
 
 @router.post("/sign/{token}", response_model=SignedOut)
 async def sign_dive(
-    token: str, body: SignIn, request: Request, store: StoreDep, state: StateDep
+    token: str,
+    body: SignIn,
+    request: Request,
+    store: StoreDep,
+    state: StateDep,
+    background: BackgroundTasks,
 ) -> SignedOut:
-    """Store the buddy's note on the dive and spend the link: 409 once it was used."""
-    ip = request.client.host if request.client else "unknown"
-    if auth_service.is_rate_limited(ip, signing=True):
+    """Store the buddy's note on the dive and spend the link: 409 once it was used.
+
+    The owner is mailed after the answer went out.
+    """
+    if auth_service.is_rate_limited(auth_service.client_address(request), signing=True):
         raise HTTPException(status_code=429, detail="Too many requests, try again later")
     try:
-        note = await signing.sign(store, state, token, body)
+        number, note = await signing.sign(store, state, token, body)
     except signing.SignLinkGone as exc:
         raise _gone(exc) from exc
     except signing.AlreadySigned as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ConflictError as exc:
+        logger.warning("a signature could not be saved: %s", exc)
+        raise HTTPException(status_code=503, detail="Try again in a few minutes") from exc
+    background.add_task(signing.tell_owner, store, number, note)
     return SignedOut(note=notes_service.note_out(store, note))
 
 
@@ -207,10 +221,12 @@ async def get_site(
                 number=d.number,
                 date=d.date,
                 title=d.title,
-                annotation=DiveMapAnnotation.model_validate(d.map_annotation),
+                annotation=annotation,
+                overlay=standing.help,
             )
             for d in dives
-            if d.map_annotation is not None
+            if (annotation := overlays.shown_annotation(store, d, is_owner)) is not None
+            and (standing := overlays.standing(store, d)) is not None
         ],
     )
 
@@ -312,19 +328,25 @@ async def list_people(
 async def get_person(
     slug: str, store: StoreDep, owner: OptionalOwnerDep, response: Response
 ) -> PersonDetail:
+    """A buddy's page. A visitor gets the name and the dives; the rest is for the owner."""
     is_owner = owner is not None
     person_id = store.person_by_slug.get(slug)
     person = store.people.get(person_id) if person_id else None
-    out = _person_out(store, person, is_owner, with_bio=True) if person else None
+    out = _person_out(store, person, is_owner, with_bio=is_owner) if person else None
     if person is None or out is None:
         raise HTTPException(status_code=404, detail="Person not found")
     _cache(response, is_owner)
     dives = _by_date(dive_service.person_dives(store, person, is_owner))
+    listed = [dive_service.list_item(store, d, is_owner) for d in dives]
+    if not is_owner:
+        return PersonDetail(
+            person=out, countries=[], dives=listed, map_sites=[], years=[], trips=[]
+        )
     stats = stats_service.compute_stats(dives, store.sites)
     return PersonDetail(
         person=out,
         countries=stats_service.countries_of(dives, store.sites),
-        dives=[dive_service.list_item(store, d, is_owner) for d in dives],
+        dives=listed,
         map_sites=stats.map_sites,
         years=stats.years,
         trips=trip_service.person_trips(store, person, is_owner),
@@ -353,11 +375,12 @@ def _person_out(
 
 @router.get("/gear", response_model=GearPage)
 async def gear(store: StoreDep, owner: OptionalOwnerDep, response: Response) -> GearPage:
-    _cache(response, owner is not None)
+    is_owner = owner is not None
+    _cache(response, is_owner)
     setups = sorted(store.gear_setups.values(), key=lambda s: (s.sort, s.name))
     items = sorted(store.gear_items.values(), key=lambda i: (i.sort, i.name))
-    setup_counts = dive_service.setup_dive_counts(store)
-    item_counts = dive_service.item_dive_counts(store)
+    setup_counts = dive_service.setup_dive_counts(store, is_owner)
+    item_counts = dive_service.item_dive_counts(store, is_owner)
 
     def item_out(item_id: str) -> GearItemOut | None:
         item = store.gear_items.get(item_id)

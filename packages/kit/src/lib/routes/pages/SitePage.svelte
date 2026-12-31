@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isUrl } from '#lib/core/dive/sharing.js';
   import type { PublicDataFor } from '../public';
   import DiveTable from '#lib/components/dive/DiveTable.svelte';
   import Gallery from '#lib/components/dive/Gallery.svelte';
@@ -214,6 +215,7 @@
         routes={data.routes}
         origin={site.origin}
         attribution={site.attribution}
+        editHref={owner ? urls.admin.siteMaps(site.id) : null}
       />
     </section>
   {/if}
@@ -386,7 +388,7 @@
           {#each site.sources as source (source)}
             {const [title, url] = $derived(source.split(' — '))}
             <li>
-              {#if url}<a href={url} rel="noopener">{title}</a>{:else}{source}{/if}
+              {#if isUrl(url)}<a href={url} rel="noopener">{title}</a>{:else}{source}{/if}
             </li>
           {/each}
         </ul>

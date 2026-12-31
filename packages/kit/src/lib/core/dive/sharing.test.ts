@@ -1,31 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
-  annotationHealth,
   attributionText,
   commonsSearchPath,
   importMatchLabel,
   isPersonalMapId,
   isUrl,
-  legLabel,
   mapFromCommons,
   matchesOrigin,
   noticeSiteId,
-  repinAnnotation,
   shortRef,
   sourceName,
   splitHits,
-  staleMessage,
 } from './sharing.js';
 import type { ImportSite } from './types.js';
 import {
   COMMONS_ATTRIBUTION,
   commonsSite,
   fakeCommonsHits,
-  fakeMap,
   fakeRepoStatus,
   fakeSite,
   forkSite,
-  staleAnnotation,
   stalePinSite,
 } from '#lib/testing/sharing.js';
 
@@ -104,55 +98,6 @@ describe('repo notices', () => {
   });
 });
 
-describe('stale routes', () => {
-  it('reports the revisions and the legs that no longer resolve', () => {
-    const { map, annotation } = staleAnnotation();
-    const health = annotationHealth(annotation, map);
-    expect(health).toEqual({ stale: true, from: 2, to: 3, dropped: [{ from: 'b', to: 'x' }] });
-    expect(staleMessage(health)).toBe(
-      'The map changed since this route was drawn (map revision 2 → 3); 1 leg no longer resolves.',
-    );
-  });
-
-  it('is not stale on the current revision with every leg on the map', () => {
-    const { map, annotation } = staleAnnotation();
-    const current = { ...annotation, revision: 3, route: [{ from: 'b', to: 'a' }] };
-    expect(annotationHealth(current, map).stale).toBe(false);
-  });
-
-  it('words the other cases', () => {
-    expect(staleMessage({ stale: true, from: 1, to: 2, dropped: [] })).toBe(
-      'The map changed since this route was drawn (map revision 1 → 2); every leg still resolves.',
-    );
-    expect(
-      staleMessage({
-        stale: true,
-        from: 2,
-        to: 2,
-        dropped: [
-          { from: 'a', to: 'x' },
-          { from: 'x', to: 'y' },
-        ],
-      }),
-    ).toBe('Part of this route is no longer on the map; 2 legs no longer resolve.');
-  });
-
-  it('re-pins to the current revision without the unresolved legs and turn', () => {
-    const { map, annotation } = staleAnnotation();
-    const { annotation: pinned, dropped } = repinAnnotation(annotation, map);
-    expect(pinned.revision).toBe(3);
-    expect(pinned.route).toEqual([{ from: 'a', to: 'b' }]);
-    expect(pinned.turn).toBeNull();
-    expect(dropped).toEqual([{ from: 'b', to: 'x' }]);
-    expect(annotationHealth(pinned, map).stale).toBe(false);
-  });
-
-  it('labels legs by node label, falling back to the id', () => {
-    expect(legLabel({ from: 'b', to: 'x' }, fakeMap())).toBe('B → x');
-    expect(legLabel({ from: 'b', to: 'x' })).toBe('b → x');
-  });
-});
-
 describe('import site report', () => {
   const row = (patch: Partial<ImportSite>): ImportSite => ({
     subsurface_uuid: 'u1',
@@ -188,5 +133,12 @@ describe('commons search', () => {
     const { fresh, known } = splitHits(fakeCommonsHits());
     expect(fresh.map((h) => h.id)).toEqual(['fra-fontaine-de-truffe', 'fra-saint-sauveur']);
     expect(known.map((h) => h.id)).toEqual(['fra-emergence-du-ressel', 'fra-goul']);
+  });
+});
+
+describe('a source that only looks like an address', () => {
+  it('is named as written', () => {
+    expect(sourceName('https://[')).toBe('https://[');
+    expect(isUrl('https://[')).toBe(false);
   });
 });

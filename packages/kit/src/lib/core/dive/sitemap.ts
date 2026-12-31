@@ -13,6 +13,18 @@
  */
 
 import type { components } from './api';
+import {
+  knownKind,
+  OBJECT_KINDS,
+  storedKind,
+  TEXT_KIND,
+  type ObjectKind,
+  type UnknownKind,
+} from './objects.js';
+import { knownMark, MARK_KINDS, type MarkKind } from './marks.js';
+import type { OverlayAnchor, OverlayPart, OverlayTurn } from './overlay.js';
+
+export { OBJECT_KINDS, type ObjectKind } from './objects.js';
 
 /** One line of a drawn map's changelog: the revision it produced, when, by whom and why. */
 export type ChangeEntry = components['schemas']['ChangeEntry'];
@@ -47,39 +59,10 @@ export type EdgeStyle = 'line' | 'jump' | 'unsurveyed' | 'route';
 export type AreaKind =
   'outline' | 'depth' | 'shallows' | 'coral' | 'sand' | 'wall' | 'wreck' | 'reeds' | 'other';
 
-export type ObjectKind =
-  | 'bus'
-  | 'car'
-  | 'plane'
-  | 'boat'
-  | 'wreck'
-  | 'platform'
-  | 'wipkip'
-  | 'statue'
-  | 'container'
-  | 'pipe'
-  | 'tree'
-  | 'ladder'
-  | 'cage'
-  | 'net'
-  | 'anchor'
-  | 'pinnacle'
-  | 'house'
-  | 'caravan'
-  | 'lighthouse'
-  | 'machine'
-  | 'ruin'
-  | 'gate'
-  | 'reel'
-  | 'postbox'
-  | 'bridge'
-  | 'shark'
-  | 'hopper'
-  | 'truck'
-  | 'turtle'
-  | 'other';
-
 export type LineKind = 'shoreline' | 'depth' | 'path' | 'wall' | 'pipe' | 'line';
+
+/** Where a name was dragged to, in metres on the drawing from its default place. */
+export type LabelPlace = { label_dx?: number | null; label_dy?: number | null };
 
 export type MapNode = {
   id: string;
@@ -88,14 +71,18 @@ export type MapNode = {
   type: NodeType;
   label: string;
   depth: number | null;
-  /** Which pictogram an `object` node draws. */
-  object_kind: ObjectKind | null;
+  /** Which pictogram an `object` node draws; one of a newer version draws as "Other". */
+  object_kind: ObjectKind | UnknownKind | null;
   /** Passage width to the left and right of a survey station, in metres. */
   left: number | null;
   right: number | null;
   /** Overrides the pictogram's default colour; a CSS hex colour. */
   color: string | null;
-};
+  /** Degrees an object is turned clockwise on the drawing; without it the sign stays upright. */
+  turn?: number | null;
+  /** The longest side of an object in metres. */
+  size?: number | null;
+} & LabelPlace;
 
 export type MapEdge = {
   from: string;
@@ -114,7 +101,9 @@ export type MapLine = {
   depth: number | null;
   closed: boolean;
   points: MapPoint[];
-};
+  /** Per point the object or station it is tied to, for a line that follows them. */
+  on?: (string | null)[] | null;
+} & LabelPlace;
 
 export type MapOrigin = { lat: number; lon: number };
 
@@ -137,7 +126,7 @@ export type MapArea = {
   /** Depth of the feature, or of the shallow edge of a depth band. */
   depth: number | null;
   points: MapPoint[];
-};
+} & LabelPlace;
 
 export type SiteMap = {
   version: number;
@@ -161,6 +150,10 @@ export type SiteMap = {
   notes: string;
   origin: MapOrigin | null;
   underlay: MapUnderlay | null;
+  /** Ids of stations and objects that were taken off the map: no other one may get them. */
+  retired_nodes?: string[] | null;
+  /** Old ids of stations that got another one. */
+  renamed_nodes?: Record<string, string> | null;
 };
 
 /** A stored map as the API returns it; `revision` counts saves, git holds the history. */
@@ -171,11 +164,24 @@ export type SiteMapOut = SiteMap & {
   revision: number;
   changelog: ChangeEntry[];
   updated_at: string | null;
+  /** A shared map of the commons: it can be copied, not changed. */
+  from_commons: boolean;
 };
 
 export type MapEdgeRef = { from: string; to: string };
 
-export type DiveMapPin = { id: string; x: number; y: number; note: string };
+/** A note at a spot, or with a `kind` another mark; a kind the kit does not know is a note. */
+export type DiveMapPin = OverlayAnchor & {
+  id: string;
+  x: number;
+  y: number;
+  note: string;
+  kind?: string | null;
+  depth?: number | null;
+  minute?: number | null;
+  /** The tank, photo or animal the mark is about. */
+  ref?: string | null;
+};
 
 /** What one dive did on a site map. */
 export type DiveMapAnnotation = {
@@ -190,6 +196,14 @@ export type DiveMapAnnotation = {
   /** Index of the path point where the dive turned. */
   turn_at: number | null;
   note: string;
+  /**
+   * What was dived, piece by piece, as drawn. When present it is the truth, and `route`, `turn`,
+   * `path` and `turn_at` are only what an older version of the log can show of it.
+   */
+  parts?: OverlayPart[] | null;
+  turned?: OverlayTurn | null;
+  /** Where (0, 0) sits, for an overlay on the locator map (`map_id` is then `locator`). */
+  locator?: MapOrigin | null;
 };
 
 export type LegPhase = 'in' | 'out';
@@ -288,39 +302,6 @@ export const AREA_KINDS: { kind: AreaKind; label: string }[] = [
   { kind: 'other', label: 'Other area' },
 ];
 
-export const OBJECT_KINDS: { kind: ObjectKind; label: string }[] = [
-  { kind: 'bus', label: 'Bus' },
-  { kind: 'car', label: 'Car' },
-  { kind: 'plane', label: 'Aeroplane' },
-  { kind: 'boat', label: 'Boat' },
-  { kind: 'wreck', label: 'Wreck' },
-  { kind: 'platform', label: 'Platform' },
-  { kind: 'wipkip', label: 'Wipkip' },
-  { kind: 'statue', label: 'Statue' },
-  { kind: 'container', label: 'Container' },
-  { kind: 'pipe', label: 'Pipe / tube' },
-  { kind: 'tree', label: 'Tree' },
-  { kind: 'ladder', label: 'Ladder / stairs' },
-  { kind: 'cage', label: 'Cage' },
-  { kind: 'net', label: 'Net' },
-  { kind: 'anchor', label: 'Anchor' },
-  { kind: 'pinnacle', label: 'Pinnacle / rock' },
-  { kind: 'house', label: 'House / hut' },
-  { kind: 'caravan', label: 'Caravan' },
-  { kind: 'lighthouse', label: 'Lighthouse / tower' },
-  { kind: 'machine', label: 'Machinery' },
-  { kind: 'ruin', label: 'Ruin / rubble' },
-  { kind: 'gate', label: 'Gate' },
-  { kind: 'reel', label: 'Cable reel' },
-  { kind: 'postbox', label: 'Postbox' },
-  { kind: 'bridge', label: 'Bridge' },
-  { kind: 'shark', label: 'Shark' },
-  { kind: 'hopper', label: 'Hopper / silo' },
-  { kind: 'truck', label: 'Truck' },
-  { kind: 'turtle', label: 'Turtle' },
-  { kind: 'other', label: 'Other object' },
-];
-
 export const LINE_KINDS: { kind: LineKind; label: string; hint: string }[] = [
   { kind: 'shoreline', label: 'Shoreline', hint: 'Where the water starts' },
   { kind: 'depth', label: 'Depth contour', hint: 'A line of equal depth, labelled in metres' },
@@ -394,6 +375,65 @@ function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
+/** A thing on the map rather than a point of the way through it. */
+export function isObjectNode(node: MapNode): boolean {
+  return node.type === 'object' || node.type === 'platform' || node.type === 'wreck';
+}
+
+/** No dive site is a thousand kilometres across: a point further out is broken. */
+const MAX_METRES = 1_000_000;
+
+function onMap(p: Record<string, unknown>): boolean {
+  return Math.abs(Number(p.x)) <= MAX_METRES && Math.abs(Number(p.y)) <= MAX_METRES;
+}
+
+/** How many points of a stored or typed map `normalizeSiteMap` leaves out as too far away. */
+export function farPointCount(input: unknown): number {
+  const raw = (input ?? {}) as Record<string, unknown>;
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
+  const points = [
+    ...list(raw.nodes),
+    ...[...list(raw.areas), ...list(raw.lines)].flatMap((shape) =>
+      list((shape as { points?: unknown } | null)?.points),
+    ),
+  ] as (Record<string, unknown> | null)[];
+  return points.filter(
+    (p) => Math.abs(Number(p?.x)) > MAX_METRES || Math.abs(Number(p?.y)) > MAX_METRES,
+  ).length;
+}
+
+/** `2 points too far out to show`, for the map editor. */
+export function farPointsText(count: number): string {
+  return `${count} ${count === 1 ? 'point' : 'points'} too far out to show (more than 1,000 km)`;
+}
+
+/** The fields that are only there when they are used, so a map without them stays as it is. */
+function turnAndSize(raw: Record<string, unknown>): { turn?: number; size?: number } {
+  const turn = numberOrNull(raw.turn);
+  const size = numberOrNull(raw.size);
+  return {
+    ...(turn === null ? {} : { turn: bearing(turn) }),
+    ...(size !== null && size > 0 && size <= MAX_METRES ? { size } : {}),
+  };
+}
+
+function labelPlace(raw: Record<string, unknown>): { label_dx?: number; label_dy?: number } {
+  const dx = numberOrNull(raw.label_dx);
+  const dy = numberOrNull(raw.label_dy);
+  if (dx === null && dy === null) return {};
+  if (!onMap({ x: dx ?? 0, y: dy ?? 0 })) return {};
+  return { label_dx: dx ?? 0, label_dy: dy ?? 0 };
+}
+
+function tiesOf(raw: unknown, kept: number[], ids: Set<string>): { on?: (string | null)[] } {
+  if (!Array.isArray(raw)) return {};
+  const on = kept.map((i) => {
+    const id = (raw as unknown[])[i];
+    return typeof id === 'string' && ids.has(id) ? id : null;
+  });
+  return on.some((id) => id !== null) ? { on } : {};
+}
+
 /** Fill in defaults so partially stored maps (or hand-written JSON) render. */
 export function normalizeSiteMap(input: unknown): SiteMap {
   const raw = (input ?? {}) as Record<string, unknown>;
@@ -406,7 +446,7 @@ export function normalizeSiteMap(input: unknown): SiteMap {
   const cleanNodes: MapNode[] = [];
   for (const n of nodes) {
     if (!n || typeof n.id !== 'string' || !n.id || ids.has(n.id)) continue;
-    if (!Number.isFinite(Number(n.x)) || !Number.isFinite(Number(n.y))) continue;
+    if (!onMap(n)) continue;
     ids.add(n.id);
     cleanNodes.push({
       id: n.id,
@@ -415,18 +455,23 @@ export function normalizeSiteMap(input: unknown): SiteMap {
       type: NODE_TYPES.find((t) => t.type === n.type)?.type ?? 'station',
       label: text(n.label, 80),
       depth: numberOrNull(n.depth),
-      object_kind: OBJECT_KINDS.find((k) => k.kind === n.object_kind)?.kind ?? null,
+      object_kind: storedKind(n.object_kind),
       left: numberOrNull(n.left),
       right: numberOrNull(n.right),
       color: typeof n.color === 'string' && /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : null,
+      ...turnAndSize(n),
+      ...labelPlace(n),
     });
   }
   const cleanEdges: MapEdge[] = [];
+  const edgeKeys = new Set<string>();
   for (const e of edges) {
     if (!e || typeof e.from !== 'string' || typeof e.to !== 'string') continue;
     if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to) continue;
     const candidate = { from: e.from, to: e.to };
-    if (cleanEdges.some((x) => sameEdge(x, candidate))) continue;
+    const key = JSON.stringify([e.from, e.to].sort());
+    if (edgeKeys.has(key)) continue;
+    edgeKeys.add(key);
     cleanEdges.push({
       ...candidate,
       distance: numberOrNull(e.distance),
@@ -440,7 +485,7 @@ export function normalizeSiteMap(input: unknown): SiteMap {
   for (const a of areas) {
     if (!a || typeof a.id !== 'string' || !a.id || areaIds.has(a.id)) continue;
     const points = (Array.isArray(a.points) ? (a.points as Record<string, unknown>[]) : [])
-      .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+      .filter((p) => p && onMap(p))
       .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
     if (points.length < 3) continue;
     areaIds.add(a.id);
@@ -450,15 +495,16 @@ export function normalizeSiteMap(input: unknown): SiteMap {
       label: text(a.label, 80),
       depth: numberOrNull(a.depth),
       points,
+      ...labelPlace(a),
     });
   }
   const lineIds = new Set<string>();
   const cleanLines: MapLine[] = [];
   for (const l of lines) {
     if (!l || typeof l.id !== 'string' || !l.id || lineIds.has(l.id)) continue;
-    const points = (Array.isArray(l.points) ? (l.points as Record<string, unknown>[]) : [])
-      .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
-      .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+    const stored = Array.isArray(l.points) ? (l.points as Record<string, unknown>[]) : [];
+    const kept = stored.map((p, i) => ({ p, i })).filter(({ p }) => p && onMap(p));
+    const points = kept.map(({ p }) => ({ x: Number(p.x), y: Number(p.y) }));
     if (points.length < 2) continue;
     lineIds.add(l.id);
     cleanLines.push({
@@ -468,12 +514,24 @@ export function normalizeSiteMap(input: unknown): SiteMap {
       depth: numberOrNull(l.depth),
       closed: l.closed === true,
       points,
+      ...tiesOf(
+        l.on,
+        kept.map(({ i }) => i),
+        ids,
+      ),
+      ...labelPlace(l),
     });
   }
   const origin = raw.origin as Record<string, unknown> | null | undefined;
   const lat = numberOrNull(origin?.lat);
   const lon = numberOrNull(origin?.lon);
   const under = raw.underlay as Record<string, unknown> | null | undefined;
+  const retired = (Array.isArray(raw.retired_nodes) ? raw.retired_nodes : []).filter(
+    (id): id is string => typeof id === 'string',
+  );
+  const renamed = Object.entries(raw.renamed_nodes ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
   return {
     version: 3,
     kind,
@@ -497,6 +555,8 @@ export function normalizeSiteMap(input: unknown): SiteMap {
             opacity: Math.min(1, Math.max(0, numberOrNull(under.opacity) ?? 0.5)),
           }
         : null,
+    ...(retired.length ? { retired_nodes: retired } : {}),
+    ...(renamed.length ? { renamed_nodes: Object.fromEntries(renamed) } : {}),
   };
 }
 
@@ -510,6 +570,24 @@ export function nextId(existing: { id: string }[], prefix: string): string {
   return `${prefix}${n}`;
 }
 
+/**
+ * An id for a new station or object. One that another had before is never given again, or a dive
+ * drawn there would be shown at the new one.
+ */
+export function nextNodeId(
+  map: Pick<SiteMap, 'nodes' | 'retired_nodes' | 'renamed_nodes'>,
+  prefix = 'n',
+): string {
+  const used = new Set([
+    ...map.nodes.map((n) => n.id),
+    ...(map.retired_nodes ?? []),
+    ...Object.entries(map.renamed_nodes ?? {}).flat(),
+  ]);
+  let n = map.nodes.length + 1;
+  while (used.has(`${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
+}
+
 export function findNode(map: SiteMap, id: string): MapNode | undefined {
   return map.nodes.find((n) => n.id === id);
 }
@@ -519,10 +597,11 @@ export function addNode(
   x: number,
   y: number,
   connectTo: string | null = null,
+  id = nextNodeId(map),
 ): { map: SiteMap; id: string } {
-  const id = nextId(map.nodes, 'n');
   const first: NodeType = map.kind === 'sitemap' ? 'entry' : 'entrance';
-  const type: NodeType = map.nodes.length === 0 ? first : 'station';
+  // Objects (from OpenStreetMap, say) are not part of the way in.
+  const type: NodeType = map.nodes.every(isObjectNode) ? first : 'station';
   const node: MapNode = {
     id,
     x,
@@ -536,7 +615,8 @@ export function addNode(
     color: null,
   };
   const edges = [...map.edges];
-  if (connectTo && findNode(map, connectTo)) {
+  const linked = connectTo ? findNode(map, connectTo) : undefined;
+  if (connectTo && linked && !isObjectNode(linked)) {
     edges.push({
       from: connectTo,
       to: id,
@@ -550,19 +630,40 @@ export function addNode(
 }
 
 export function removeNode(map: SiteMap, id: string): SiteMap {
+  if (!findNode(map, id)) return map;
   return {
     ...map,
+    retired_nodes: [...(map.retired_nodes ?? []).filter((other) => other !== id), id],
     nodes: map.nodes.filter((n) => n.id !== id),
     edges: map.edges.filter((e) => e.from !== id && e.to !== id),
+    lines: map.lines.map((l) => untied(l, (on) => on === id)),
   };
+}
+
+/** A line with the points let go that `gone` picks by what they are tied to and their place. */
+function untied(line: MapLine, gone: (on: string, index: number) => boolean): MapLine {
+  if (!line.on?.some((on, i) => on !== null && gone(on, i))) return line;
+  const { on, ...rest } = line;
+  const left = on!.map((id, i) => (id !== null && gone(id, i) ? null : id));
+  return left.some((id) => id !== null) ? { ...rest, on: left } : rest;
 }
 
 export function updateNode(map: SiteMap, id: string, patch: Partial<MapNode>): SiteMap {
   return { ...map, nodes: map.nodes.map((n) => (n.id === id ? { ...n, ...patch, id } : n)) };
 }
 
+/** Move a station or an object; the lines that are tied to it follow. */
 export function moveNode(map: SiteMap, id: string, x: number, y: number): SiteMap {
-  return updateNode(map, id, { x, y });
+  const moved = updateNode(map, id, { x, y });
+  if (!map.lines.some((l) => l.on?.includes(id))) return moved;
+  return {
+    ...moved,
+    lines: map.lines.map((l) =>
+      l.on?.includes(id)
+        ? { ...l, points: l.points.map((p, i) => (l.on![i] === id ? { x, y } : p)) }
+        : l,
+    ),
+  };
 }
 
 /** Connect two stations, or remove the line between them if it already exists. */
@@ -604,11 +705,12 @@ export function addSurveyShot(
   distance: number,
   azimuth: number,
   depth: number | null,
+  id?: string,
 ): { map: SiteMap; id: string } {
   const from = findNode(map, fromId);
   if (!from || !(distance > 0)) return { map, id: '' };
   const at = placeByBearing(from.x, from.y, distance, azimuth, map.north);
-  const added = addNode(map, at.x, at.y, fromId);
+  const added = addNode(map, at.x, at.y, fromId, id);
   const withDepth = updateNode(added.map, added.id, { depth });
   return {
     map: updateEdge(withDepth, fromId, added.id, { distance, azimuth: bearing(azimuth) }),
@@ -632,8 +734,8 @@ export function addArea(
   map: SiteMap,
   kind: AreaKind,
   points: MapPoint[],
+  id = nextId(map.areas, 'a'),
 ): { map: SiteMap; id: string } {
-  const id = nextId(map.areas, 'a');
   if (points.length < 3) return { map, id: '' };
   const area: MapArea = {
     id,
@@ -658,8 +760,8 @@ export function addLine(
   kind: LineKind,
   points: MapPoint[],
   closed = false,
+  id = nextId(map.lines, 'l'),
 ): { map: SiteMap; id: string } {
-  const id = nextId(map.lines, 'l');
   if (points.length < 2) return { map, id: '' };
   const line: MapLine = {
     id,
@@ -690,7 +792,12 @@ export function moveLinePoint(
   return {
     ...map,
     lines: map.lines.map((l) =>
-      l.id === id ? { ...l, points: l.points.map((p, i) => (i === index ? { x, y } : p)) } : l,
+      l.id === id
+        ? {
+            ...untied(l, (_, i) => i === index),
+            points: l.points.map((p, i) => (i === index ? { x, y } : p)),
+          }
+        : l,
     ),
   };
 }
@@ -783,11 +890,11 @@ export function mapSummary(map: SiteMap): string {
   const parts: string[] = [];
   const depth = maxDepth(map);
   if (map.kind === 'stickmap') {
-    parts.push(`${map.nodes.length} stations`);
+    parts.push(`${map.nodes.filter((n) => !isTextNode(n)).length} stations`);
     parts.push(map.to_scale ? `${Math.round(totalLine(map))} m of line` : 'not to scale');
   } else {
-    const objects = map.nodes.filter((n) =>
-      ['platform', 'wreck', 'object', 'poi'].includes(n.type),
+    const objects = map.nodes.filter(
+      (n) => ['platform', 'wreck', 'object', 'poi'].includes(n.type) && !isTextNode(n),
     ).length;
     parts.push(`${objects} ${objects === 1 ? 'object' : 'objects'}`);
     const paths = map.lines.filter((l) => l.kind === 'path').length;
@@ -801,25 +908,44 @@ export function mapSummary(map: SiteMap): string {
 
 export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
+/** The smallest box around the points; spreading them into `Math.min` fails for very many. */
+export function extentOf(points: readonly MapPoint[]): Box {
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const { x, y } of points) {
+    if (x < box.minX) box.minX = x;
+    if (y < box.minY) box.minY = y;
+    if (x > box.maxX) box.maxX = x;
+    if (y > box.maxY) box.maxY = y;
+  }
+  return box;
+}
+
 export function mapBounds(map: SiteMap, pad = 12): Box {
   const points: MapPoint[] = [
     ...map.nodes,
+    ...map.nodes.flatMap(({ x, y, size }) =>
+      size
+        ? [
+            { x: x - size / 2, y: y - size / 2 },
+            { x: x + size / 2, y: y + size / 2 },
+          ]
+        : [],
+    ),
     ...map.areas.flatMap((a) => a.points),
     ...map.lines.flatMap((l) => l.points),
   ];
   if (points.length === 0) return { minX: -pad, minY: -pad, maxX: pad, maxY: pad };
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  return {
-    minX: Math.min(...xs) - pad,
-    minY: Math.min(...ys) - pad,
-    maxX: Math.max(...xs) + pad,
-    maxY: Math.max(...ys) + pad,
-  };
+  const { minX, minY, maxX, maxY } = extentOf(points);
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
 
 export function snap(value: number, grid: number): number {
   return Math.round(value / grid) * grid;
+}
+
+/** An object that is only a name on the map: it has no sign. */
+export function isTextNode(node: { type: string; object_kind: string | null }): boolean {
+  return node.type === 'object' && node.object_kind === TEXT_KIND;
 }
 
 /** Depth text as shown next to a station. */
@@ -834,7 +960,9 @@ export type LegendEntry =
   | { kind: 'edge'; style: EdgeStyle; label: string }
   | { kind: 'line'; line: LineKind; label: string }
   | { kind: 'area'; area: AreaKind; label: string }
-  | { kind: 'text'; text: string; label: string };
+  | { kind: 'text'; text: string; label: string }
+  | { kind: 'leg'; leg: 'scooter' | 'surface'; label: string }
+  | { kind: 'mark'; mark: MarkKind; label: string };
 
 export function legendKey(entry: LegendEntry): string {
   switch (entry.kind) {
@@ -848,6 +976,10 @@ export function legendKey(entry: LegendEntry): string {
       return `line:${entry.line}`;
     case 'text':
       return `text:${entry.text}`;
+    case 'leg':
+      return `leg:${entry.leg}`;
+    case 'mark':
+      return `mark:${entry.mark}`;
     default:
       return `area:${entry.area}`;
   }
@@ -855,14 +987,15 @@ export function legendKey(entry: LegendEntry): string {
 
 /** Only the symbols this map actually uses, in a stable order. */
 export function legendFor(map: SiteMap): LegendEntry[] {
-  const nodeTypes = new Set(map.nodes.map((n) => n.type));
+  const signed = map.nodes.filter((n) => !isTextNode(n));
+  const nodeTypes = new Set(signed.map((n) => n.type));
   const objectKinds = new Set(
-    map.nodes.filter((n) => n.type === 'object' && n.object_kind).map((n) => n.object_kind),
+    signed.filter((n) => n.type === 'object' && n.object_kind).map((n) => knownKind(n.object_kind)),
   );
   const edgeStyles = new Set(map.edges.map((e) => e.style));
   const lineKinds = new Set(map.lines.map((l) => l.kind));
   const areaKinds = new Set(map.areas.map((a) => a.kind));
-  const hasDepth = [...map.nodes, ...map.lines, ...map.areas].some((x) => x.depth !== null);
+  const hasDepth = [...signed, ...map.lines, ...map.areas].some((x) => x.depth !== null);
   return [
     ...NODE_TYPES.filter(
       (t) => nodeTypes.has(t.type) && t.type !== 'station' && t.type !== 'object',
@@ -892,6 +1025,26 @@ export function legendFor(map: SiteMap): LegendEntry[] {
     ...(map.edges.length
       ? [{ kind: 'text', text: '12 m', label: 'Along the line' } as LegendEntry]
       : []),
+  ];
+}
+
+type Kinded = { kind?: string | null };
+
+/** The kinds of legs and marks one dive has on the map, in a stable order; a plain note has none. */
+export function diveLegend(legs: readonly Kinded[], marks: readonly Kinded[]): LegendEntry[] {
+  const gone = new Set(legs.map((leg) => leg.kind));
+  const marked = new Set(marks.flatMap(({ kind }) => (kind ? [knownMark(kind)] : [])));
+  const ways: LegendEntry[] = [
+    { kind: 'leg', leg: 'scooter', label: 'By scooter' },
+    { kind: 'leg', leg: 'surface', label: 'At the surface' },
+  ];
+  return [
+    ...ways.filter((way) => way.kind === 'leg' && gone.has(way.leg)),
+    ...MARK_KINDS.filter(({ kind }) => marked.has(kind)).map(({ kind, label }): LegendEntry => ({
+      kind: 'mark',
+      mark: kind,
+      label,
+    })),
   ];
 }
 
@@ -1067,6 +1220,48 @@ export function trimRoute(annotation: DiveMapAnnotation, count: number): DiveMap
   const turn = annotation.turn;
   const lost = turn !== null && passes(annotation.route, turn) && !passes(route, turn);
   return { ...annotation, route, turn: lost ? null : turn };
+}
+
+/**
+ * End a route where it last passed a station (its id), or a free track at a point (its index).
+ * What came after goes, and the turn with it when it lay there.
+ */
+export function shortenRoute(
+  annotation: DiveMapAnnotation,
+  at: string | number,
+): DiveMapAnnotation {
+  if (typeof at === 'number') {
+    const turn = annotation.turn_at;
+    return {
+      ...annotation,
+      path: annotation.path.slice(0, at + 1),
+      turn_at: turn !== null && turn > at ? null : turn,
+    };
+  }
+  const last = annotation.route.findLastIndex((leg) => leg.to === at);
+  if (last < 0)
+    return annotation.route[0]?.from === at
+      ? trimRoute(annotation, annotation.route.length)
+      : annotation;
+  return trimRoute(annotation, annotation.route.length - last - 1);
+}
+
+export function movePin(
+  annotation: DiveMapAnnotation,
+  id: string,
+  x: number,
+  y: number,
+): DiveMapAnnotation {
+  return {
+    ...annotation,
+    pins: annotation.pins.map((pin) => (pin.id === id ? { ...pin, x, y } : pin)),
+  };
+}
+
+/** The station a route starts from: the entrance, else the first station. */
+export function routeStart(map: SiteMap): string | null {
+  const way = map.nodes.filter((node) => !isObjectNode(node));
+  return (way.find((n) => n.type === 'entrance' || n.type === 'entry') ?? way[0])?.id ?? null;
 }
 
 /** Drop route legs, the turn and nothing else that the given map no longer has. */

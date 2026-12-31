@@ -4,12 +4,16 @@
 filled, lines, edges between nodes, node dots with labels, a north arrow and, for maps drawn to
 scale, a scale bar. The output is 1600 px wide on white and byte-for-byte the same on every run,
 so commons CI can attach it to a pull request. ``divelog maps changed --base <ref>`` prints the
-ids of the drawn maps that differ from a git ref.
+ids of the drawn maps that differ from a git ref. Both read only regular files inside the
+checkout, and only names of lowercase letters, digits and hyphens count as map ids.
 """
 
 import argparse
 import json
 import math
+import os
+import re
+import sys
 import unicodedata
 from collections.abc import Iterable
 from functools import cache
@@ -19,6 +23,8 @@ from typing import TextIO
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import ValidationError
 
+from divelog_server.core.text import printable
+from divelog_server.schemas.sitemap import MapArea, MapLine, MapNode
 from divelog_server.store.files import read_json
 from divelog_server.store.gitfiles import GitFilesError, GitTree
 from divelog_server.store.models import SiteMapRecord
@@ -29,6 +35,7 @@ HEADER = 70
 MIN_HEIGHT = 500
 MAX_HEIGHT = 2400
 DRAWN = Path("maps") / "drawn"
+MAP_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 Point = tuple[float, float]
 Colour = tuple[int, int, int]
@@ -87,9 +94,17 @@ def hex_colour(value: str) -> Colour:
     return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
 
 
+def is_text(node: MapNode) -> bool:
+    """Whether ``node`` is only a name on the map, drawn without a sign."""
+    return node.type == "object" and node.object_kind == "text"
+
+
 def map_points(record: SiteMapRecord) -> list[Point]:
     """Every coordinate the drawing uses: nodes, area outlines and line vertices."""
     points = [(n.x, n.y) for n in record.nodes]
+    for node in record.nodes:
+        if node.size and not is_text(node):
+            points += footprint(node.x, node.y, node.size, node.turn or 0)
     for area in record.areas:
         points += [(p.x, p.y) for p in area.points]
     for line in record.lines:
@@ -184,6 +199,28 @@ def draw_scale(draw: ImageDraw.ImageDraw, frame: Frame) -> None:
     draw.text((x + length / 2, y - 12), text, fill=INK, font=font(16), anchor="mb")
 
 
+def moved_label(thing: MapNode | MapArea | MapLine, x: float, y: float) -> Point | None:
+    """Where the middle of a dragged name lies in metres, from its default place ``(x, y)``.
+
+    None for a name that was never moved.
+    """
+    if thing.label_dx is None and thing.label_dy is None:
+        return None
+    return (x + (thing.label_dx or 0), y + (thing.label_dy or 0))
+
+
+def footprint(x: float, y: float, size: float, turn: float) -> list[Point]:
+    """An oval of ``size`` metres long around ``(x, y)``, turned ``turn`` degrees clockwise."""
+    angle = math.radians(turn)
+    cos, sin = math.cos(angle), math.sin(angle)
+    points = []
+    for step in range(48):
+        at = 2 * math.pi * step / 48
+        along, across = size / 2 * math.cos(at), size / 6 * math.sin(at)
+        points.append((x + along * cos - across * sin, y + along * sin + across * cos))
+    return points
+
+
 def render(record: SiteMapRecord) -> Image.Image:
     """The drawn map as an RGB image, 1600 px wide."""
     frame = Frame(map_points(record))
@@ -215,20 +252,37 @@ def render(record: SiteMapRecord) -> Image.Image:
     labels = font(16)
     for area in record.areas:
         if area.label and area.points:
-            x, y = frame.px(*centre((p.x, p.y) for p in area.points))
+            middle = centre((p.x, p.y) for p in area.points)
+            anchor = (area.points[0].x, area.points[0].y) if area.kind == "depth" else middle
+            x, y = frame.px(*(moved_label(area, *anchor) or middle))
             draw.text((x, y), plain(area.label), fill=MUTED, font=labels, anchor="mm")
     for line in record.lines:
         if line.label and line.points:
-            middle = line.points[len(line.points) // 2]
-            draw.text(frame.px(middle.x, middle.y), plain(line.label), fill=MUTED, font=labels)
+            place = line.points[len(line.points) // 2]
+            leg = (len(line.points) - 1) // 2
+            middle = centre((p.x, p.y) for p in line.points[leg : leg + 2])
+            if moved := moved_label(line, *middle):
+                draw.text(frame.px(*moved), plain(line.label), fill=MUTED, font=labels, anchor="mm")
+            else:
+                draw.text(frame.px(place.x, place.y), plain(line.label), fill=MUTED, font=labels)
     for node in record.nodes:
+        if is_text(node):
+            spot = moved_label(node, node.x, node.y) or (node.x, node.y)
+            colour = hex_colour(node.color) if node.color else INK
+            draw.text(frame.px(*spot), plain(node.label), fill=colour, font=labels, anchor="mm")
+            continue
         x, y = frame.px(node.x, node.y)
         radius = 9 if node.type in ("entrance", "entry") else 6
         colour = NODE_COLOUR.get(node.type, INK)
         if node.color:
             colour = hex_colour(node.color)
+        if node.size:
+            oval = [frame.px(*p) for p in footprint(node.x, node.y, node.size, node.turn or 0)]
+            draw.polygon(oval, outline=colour, width=3)
         draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=colour, outline=INK)
-        if node.label:
+        if node.label and (moved := moved_label(node, node.x, node.y)):
+            draw.text(frame.px(*moved), plain(node.label), fill=INK, font=labels, anchor="mm")
+        elif node.label:
             draw.text((x + radius + 4, y - radius - 4), plain(node.label), fill=INK, font=labels)
     title = record.title or record.id
     draw.text((MARGIN / 2, HEADER / 2), plain(title), fill=INK, font=font(28), anchor="lm")
@@ -250,12 +304,23 @@ def resolve_map(spec: str, root: Path) -> Path:
     """A map file: ``spec`` itself when it is a file, else ``<root>/maps/drawn/<spec>.json``."""
     path = Path(spec)
     if path.is_file():
-        return path
+        return Path(os.path.abspath(path))
     return root / DRAWN / f"{spec}.json"
+
+
+def leaves_root(path: Path, root: Path) -> bool:
+    """Whether ``path`` is a link, or lies under ``root`` by name and elsewhere in fact."""
+    if path.is_symlink():
+        return True
+    under_root = path.absolute().is_relative_to(root.absolute())
+    return under_root and not path.resolve().is_relative_to(root.resolve())
 
 
 def changed_maps(root: Path, base: str) -> list[str]:
     """Ids of the drawn maps under ``root`` that are new or differ from git ``base``.
+
+    A file that is not a regular file of the checkout, or whose name is not a map id, is left
+    out with a warning on stderr.
 
     Raises
     ------
@@ -267,6 +332,9 @@ def changed_maps(root: Path, base: str) -> list[str]:
     before = tree.read(p for p in tree.paths() if p.startswith(prefix) and p.endswith(".json"))
     changed = []
     for path in sorted((root / DRAWN).glob("*.json")):
+        if not MAP_ID.fullmatch(path.stem) or leaves_root(path, root):
+            print(f"{printable(path.name)}: skipped, not a map file", file=sys.stderr)
+            continue
         relative = f"{prefix}{path.name}"
         old = before.get(relative)
         try:
@@ -281,13 +349,21 @@ def changed_maps(root: Path, base: str) -> list[str]:
 def cmd_render(args: argparse.Namespace, out: TextIO) -> int:
     """``divelog maps render``: one map JSON to a PNG."""
     path = resolve_map(args.map, args.root)
+    if leaves_root(path, args.root):
+        print(printable(f"{path}: not a regular file of the checkout"), file=out)
+        return 1
     if not path.is_file():
-        print(f"{path}: no such map", file=out)
+        print(printable(f"{path}: no such map"), file=out)
         return 1
     try:
         record = SiteMapRecord.model_validate(read_json(path))
-    except (ValueError, ValidationError) as exc:
-        print(f"{path}: {exc}", file=out)
+    except ValidationError as exc:
+        for error in exc.errors():
+            where = ".".join(str(p) for p in error["loc"])
+            print(printable(f"{path}: {where}: {error['msg']}"), file=out)
+        return 1
+    except ValueError as exc:
+        print(printable(f"{path}: {exc}"), file=out)
         return 1
     render_png(record, args.out)
     print(args.out, file=out)

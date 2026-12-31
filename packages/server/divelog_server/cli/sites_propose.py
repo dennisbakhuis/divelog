@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TextIO
 
 from divelog_server.core.config import get_settings
+from divelog_server.core.text import printable
 from divelog_server.store.commons_sync import PullError, resolve_commons
 from divelog_server.store.proposals import (
     AdoptError,
@@ -62,11 +63,15 @@ def _identity(author: str | None) -> tuple[str, str]:
     return split_author(author, settings.OWNER_NAME, email)
 
 
+def _media_root() -> Path | None:
+    settings = get_settings()
+    return Path(settings.MEDIA_ROOT) if settings.STORAGE_BACKEND == "local" else None
+
+
 def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
     """Plan, branch, write, validate and commit a proposal; print the next steps."""
     settings = get_settings()
     name, email = _identity(args.author)
-    media_root = Path(settings.MEDIA_ROOT) if settings.STORAGE_BACKEND == "local" else None
     options = ProposeOptions(
         site_id=args.site_id,
         log_root=args.log or Path(settings.DATA_ROOT),
@@ -75,21 +80,21 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
         author=name,
         author_email=email,
         validate=not args.no_validate,
-        media_root=media_root,
+        media_root=_media_root(),
         skip_maps=frozenset(args.skip_map),
     )
     try:
         result = run_propose(options, dry_run=args.dry_run)
     except ProposeError as exc:
-        print(exc, file=out)
+        print(printable(exc), file=out)
         return 1
     for line in render_plan(result.plan):
-        print(line, file=out)
+        print(printable(line), file=out)
     if args.dry_run:
         print("dry run: nothing written", file=out)
         return 0
     for warning in result.warnings:
-        print(warning, file=out)
+        print(printable(warning), file=out)
     if result.problems:
         print(
             f"the proposal does not validate; branch {options.branch_name} is checked out "
@@ -97,7 +102,7 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
             file=out,
         )
         for problem in result.problems:
-            print(problem, file=out)
+            print(printable(problem), file=out)
         return 1
     back = f", back on {result.returned_to}" if result.returned_to else ""
     print(f"committed {result.head} on {options.branch_name}{back}", file=out)
@@ -108,14 +113,18 @@ def run_propose_command(args: argparse.Namespace, out: TextIO) -> int:
 
 
 def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
-    """Adopt one site or ``--all`` proposed sites and commit the log."""
+    """Adopt one site or ``--all`` proposed sites and commit the log.
+
+    ``--all`` leaves a site alone when the commons changed its objective fields; the owner
+    adopts it by name after a look.
+    """
     settings = get_settings()
     log_root: Path = args.log or Path(settings.DATA_ROOT)
     name, email = _identity(args.author)
     try:
         commons = resolve_commons(log_root, args.commons)
     except PullError as exc:
-        print(exc, file=out)
+        print(printable(exc), file=out)
         return 1
     store = load_merged(log_root, commons)
     site_ids = adoptable(store, log_name(log_root)) if args.all else [args.site_id]
@@ -125,10 +134,20 @@ def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
     code = 0
     for site_id in site_ids:
         try:
-            result = adopt_site(store, site_id, keep_maps=args.keep_maps)
+            result = adopt_site(
+                store,
+                site_id,
+                keep_maps=args.keep_maps,
+                media_root=_media_root(),
+                only_unchanged=args.all,
+            )
         except AdoptError as exc:
-            print(exc, file=out)
+            print(printable(exc), file=out)
             code = 1
+            continue
+        if result.differs:
+            for line in render_adopt(result):
+                print(line, file=out)
             continue
         if not result.already and is_git_repo(log_root):
             result.committed = commit_all(
@@ -139,5 +158,5 @@ def run_adopt_command(args: argparse.Namespace, out: TextIO) -> int:
             result.problems.append(f"origin is {store.site_origin.get(site_id)} after adopting")
             code = 1
         for line in render_adopt(result):
-            print(line, file=out)
+            print(printable(line), file=out)
     return code

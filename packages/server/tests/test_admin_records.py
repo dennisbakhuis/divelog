@@ -157,3 +157,16 @@ async def test_admin_regions(owner_client: AsyncClient, store: Store) -> None:
     assert (await owner_client.delete("/api/v1/admin/regions/red-sea-north")).status_code == 204
     assert not store.region_path("red-sea-north").exists()
     assert (await owner_client.delete("/api/v1/admin/regions/red-sea-north")).status_code == 404
+
+
+async def test_saving_a_person_without_a_bio_field_keeps_the_bio(
+    owner_client: AsyncClient, store: Store
+) -> None:
+    path = "/api/v1/admin/people/kim_de_boer"
+    body = {"first_name": "Kim", "last_name": "de Boer", "bio_md": "Dives wrecks."}
+    assert (await owner_client.put(path, json=body)).status_code == 200
+    del body["bio_md"]
+    assert (await owner_client.put(path, json=body)).status_code == 200
+    assert store.people["kim_de_boer"].body_md == "Dives wrecks."
+    assert (await owner_client.put(path, json={**body, "bio_md": ""})).status_code == 200
+    assert store.people["kim_de_boer"].body_md == ""

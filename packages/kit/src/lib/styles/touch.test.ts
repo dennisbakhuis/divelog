@@ -60,6 +60,9 @@ describe('phone styles', () => {
     const footer = rule(read('components/ui/Combobox.svelte'), '.dl-combobox-footer');
     expect(footer).toMatch(/position:\s*sticky/);
     expect(footer).toMatch(/bottom:\s*0/);
+    expect(
+      rule(read('components/ui/Combobox.svelte'), '.dl-combobox-popup--low .dl-combobox-footer'),
+    ).toMatch(/position:\s*static/);
   });
 
   it('locks the page behind a modal dialog and sizes its close button', () => {
@@ -85,6 +88,12 @@ describe('phone styles', () => {
     expect(container).toMatch(/bottom:\s*auto/);
   });
 
+  it('keeps the helpers of the diary under the admin bar, not behind it', () => {
+    const helpers = rule(read('components/admin/DiaryEditor.svelte'), '  .helpers');
+    expect(helpers).toMatch(/position:\s*sticky/);
+    expect(helpers).toMatch(/top:\s*var\(--dl-admin-bar-h, 0px\)/);
+  });
+
   it('wraps the admin sections instead of clipping them, with 44 px links on touch', () => {
     const src = read('routes/admin/AdminShell.svelte');
     const narrow = mediaBlocks(src, '(max-width: 1199.98px)');
@@ -103,11 +112,33 @@ describe('phone styles', () => {
     expect(rule(box, '  .sign')).toMatch(/min-height:\s*44px/);
     expect(rule(box, '  textarea')).toMatch(/min-height:\s*44px/);
     expect(coarse('components/admin/BuddyNotesPanel.svelte')).toMatch(
-      /\.check,\s*\.actions \.dl-btn\s*\{\s*min-height:\s*var\(--dl-tap-min, 44px\)/,
+      /\.check,\s*\.who > a,\s*\.dl-buddy-notes-panel \.dl-btn\s*\{\s*min-height:\s*var\(--dl-tap-min, 44px\)/,
     );
     expect(rule(coarse('components/admin/DiveForm.svelte'), '.save-bar .ask')).toMatch(
       /min-height:\s*var\(--dl-tap-min, 44px\)/,
     );
+  });
+
+  it('gives the links between the sign box and the map 44 px, and stops below the header', () => {
+    expect(rule(read('components/dive/SignBox.svelte'), '  .to-map')).toMatch(/min-height:\s*44px/);
+    const page = read('routes/pages/DiveDetailPage.svelte');
+    expect(rule(page, '  .to-sign')).toMatch(/min-height:\s*44px/);
+    expect(page).toMatch(
+      /#dive-map,\s*:global\(#dl-sign-box-title\)\s*\{\s*scroll-margin-top:\s*calc\(var\(--dl-header-h\) \+ 16px\)/,
+    );
+  });
+
+  it('keeps a date and a time inside the card on a phone', () => {
+    const blocks = mediaBlocks(read('styles/divelog.css'), '(pointer: coarse)');
+    expect(blocks).toMatch(
+      /input:is\(\[type='date'\], \[type='time'\]\)\s*\{\s*appearance:\s*none/,
+    );
+  });
+
+  it('shows the error of an address above its input, clear of the keyboard', () => {
+    const form = read('components/admin/DiveForm.svelte');
+    expect(rule(form, '.address :global(.dl-field-error)')).toMatch(/order:\s*-1/);
+    expect(rule(form, '  #buddy-notes')).toMatch(/scroll-margin-top:.*--dl-admin-bar-h/);
   });
 
   it('keeps checkbox labels in the admin pages in a row against the global column label rule', () => {

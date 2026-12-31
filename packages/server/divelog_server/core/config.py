@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     GIT_AUTHOR_NAME: str = "divelog"
     GIT_AUTHOR_EMAIL: str = ""
     GIT_SSH_KEY_PATH: str = "/run/secrets/deploy_key"
+    GIT_SSH_KNOWN_HOSTS: str = ""
 
     SITE_NAME: str = "divelog"
     OWNER_NAME: str = "Diver"
@@ -41,9 +42,10 @@ class Settings(BaseSettings):
     OWNER_EMAIL: str = ""
     SESSION_SECRET: str = DEFAULT_SESSION_SECRET
     SESSION_COOKIE_NAME: str = "divelog_session"
-    SESSION_DAYS: int = 30
+    SESSION_DAYS: int = Field(default=90, ge=1, le=3650)
+    SESSION_MAX_DAYS: int = Field(default=365, ge=1, le=3650)
     MAGIC_LINK_MINUTES: int = 2
-    SIGN_INVITE_DAYS: int = 7
+    SIGN_INVITE_DAYS: int = 30
     SIGN_MAIL_SUBJECT: str = "{owner_name} logged a dive with you"
     COOKIE_SECURE: bool = False
 
@@ -54,7 +56,8 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY: str = ""
     S3_SECRET_KEY: str = ""
     S3_REGION: str = "us-east-1"
-    MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
+    MAX_UPLOAD_BYTES: int = 20 * 1024 * 1024
+    PHOTO_MEMORY_MB: int = 62
 
     BACKEND_SMTP_HOST: str = "localhost"
     BACKEND_SMTP_PORT: int = 1325

@@ -81,11 +81,13 @@ async def test_owner_sees_private_dive_and_neighbours(owner_client: AsyncClient)
     assert response.json()["sac_l_min"] is None
 
 
-async def test_stats_and_summary(client: AsyncClient) -> None:
+async def test_stats_and_summary(client: AsyncClient, owner_client: AsyncClient) -> None:
     stats = (await client.get("/api/v1/dive/stats")).json()
-    assert stats["total_dives"] == 3
-    assert stats["private_dives"] == 1
-    assert stats["max_depth_m"] == 55.0
+    assert stats["total_dives"] == 2
+    assert stats["private_dives"] == 0
+    assert stats["max_depth_m"] == 40.0
+    owned = (await owner_client.get("/api/v1/dive/stats")).json()
+    assert (owned["total_dives"], owned["private_dives"], owned["max_depth_m"]) == (3, 1, 55.0)
     summary = (await client.get("/api/v1/dive/summary")).json()
     assert summary["cave_dives"] == 1
     assert summary["scooter_dives"] == 1
@@ -93,7 +95,7 @@ async def test_stats_and_summary(client: AsyncClient) -> None:
 
 async def test_timeline(client: AsyncClient) -> None:
     body = (await client.get("/api/v1/dive/timeline")).json()
-    assert body["years"] == [{"year": 2024, "dives": 3}]
+    assert body["years"] == [{"year": 2024, "dives": 2}]
     assert body["latest"]["number"] == 2
     assert body["latest"]["date"] == "2024-01-02"
 
@@ -122,10 +124,10 @@ async def test_regions(client: AsyncClient) -> None:
     assert regions[0]["stats"] is None and regions[0]["map_sites"] == []
 
 
-async def test_people_countries(client: AsyncClient) -> None:
+async def test_people_countries(client: AsyncClient, owner_client: AsyncClient) -> None:
     people = (await client.get("/api/v1/dive/people")).json()
     assert people[0]["countries"] == ["NL"]
-    kim = (await client.get("/api/v1/dive/people/kim")).json()
+    kim = (await owner_client.get("/api/v1/dive/people/kim")).json()
     assert [c["country_code"] for c in kim["countries"]] == ["NL"]
     assert kim["countries"][0]["dives"] == 1
 
@@ -219,6 +221,33 @@ async def test_private_scan_served_only_to_owner(
     allowed = await owner_client.get("/media/scans/divelog_00001.jpg")
     assert allowed.status_code == 200
     assert allowed.headers["cache-control"] == "private, no-store"
+
+
+async def test_unrecorded_file_served_only_to_owner(
+    client: AsyncClient, owner_client: AsyncClient, store: Store
+) -> None:
+    """The raw file of an import has no media record, so its address alone must not open it."""
+    imports = Path(store.root.parent / "media" / "imports" / "2026" / "12")
+    imports.mkdir(parents=True, exist_ok=True)
+    (imports / "abc.xml").write_bytes(b"<dive/>")
+    assert (await client.get("/media/imports/2026/12/abc.xml")).status_code == 404
+    allowed = await owner_client.get("/media/imports/2026/12/abc.xml")
+    assert allowed.status_code == 200
+    assert allowed.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("owner", ["dives/1", "sites/ressel"])
+async def test_uploaded_map_starts_private(owner_client: AsyncClient, owner: str) -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (900, 600), (0, 100, 200)).save(buf, "PNG")
+    url = f"/api/v1/admin/{owner}/attachments"
+    upload = {"file": ("map.png", buf.getvalue(), "image/png")}
+    body = (await owner_client.post(url, params={"kind": "map"}, files=upload)).json()
+    assert body["public"] is False
+    chosen = await owner_client.post(url, params={"kind": "map", "public": True}, files=upload)
+    assert chosen.json()["public"] is True
+    owner_client.cookies.clear()
+    assert (await owner_client.get(body["url"])).status_code == 404
 
 
 async def test_media_serves_byte_ranges(client: AsyncClient, store: Store) -> None:

@@ -214,3 +214,42 @@ async def test_photos_are_processed_off_the_event_loop(
     )
     assert upload.status_code == 201
     assert threads and threads[0] is not threading.main_thread()
+
+
+async def test_the_capture_time_of_a_photo_is_for_the_owner(
+    client: AsyncClient, owner_client: AsyncClient, store: Store
+) -> None:
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0x9003] = "2026:10:24 10:15:30"
+    site_id = store.dives[1].site
+    ids = set()
+    for path, sent in (("dives/1", "dive.jpg"), (f"sites/{site_id}", "site.jpg")):
+        upload = await owner_client.post(
+            f"{ADMIN}/{path}/attachments",
+            files={"file": (sent, jpeg(exif=exif), "image/jpeg")},
+        )
+        assert upload.status_code == 201, upload.text
+        assert upload.json()["taken_at"] == "2026-10-24T10:15:30"
+        ids.add(upload.json()["id"])
+
+    for path in ("dives/1", f"sites/{site_id}"):
+        for who, expected in ((client, None), (owner_client, "2026-10-24T10:15:30")):
+            answer = (await who.get(f"/api/v1/dive/{path}")).json()
+            media = answer.get("site", answer)["attachments"]
+            sent = [a for a in media if a["mime"] == "image/jpeg" and a["taken_at"] == expected]
+            names = {a["original_name"] for a in sent}
+            assert names & {"dive.jpg", "site.jpg"} if expected else names == {""}, (path, media)
+            assert {a["taken_at"] for a in media if a["id"] in ids} == {expected}, (path, media)
+
+
+async def test_visitors_keep_the_name_of_a_file_that_is_no_photo(
+    client: AsyncClient, owner_client: AsyncClient
+) -> None:
+    upload = await owner_client.post(
+        f"{ADMIN}/dives/1/attachments",
+        files={"file": ("plan.pdf", b"%PDF-1.7\n", "application/pdf")},
+        params={"public": "true"},
+    )
+    assert upload.status_code == 201, upload.text
+    answer = (await client.get("/api/v1/dive/dives/1")).json()
+    assert "plan.pdf" in {a["original_name"] for a in answer["attachments"]}

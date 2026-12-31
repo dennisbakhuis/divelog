@@ -1,0 +1,513 @@
+{
+  "$defs": {
+    "DiveMapPin": {
+      "description": "A note or mark at a spot; without ``kind`` it is a note.\n\nA ``kind`` this version does not know is kept and shown as a note.",
+      "properties": {
+        "node": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Node"
+        },
+        "edge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverlayEdgeAnchor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "on": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On"
+        },
+        "id": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "Y",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Note",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "depth": {
+          "anyOf": [
+            {
+              "maximum": 400,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depth"
+        },
+        "minute": {
+          "anyOf": [
+            {
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minute"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y"
+      ],
+      "title": "DiveMapPin",
+      "type": "object"
+    },
+    "MapEdgeRef": {
+      "properties": {
+        "from": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "From",
+          "type": "string"
+        },
+        "to": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "To",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "title": "MapEdgeRef",
+      "type": "object"
+    },
+    "MapOrigin": {
+      "description": "Where (0, 0) of the drawing sits on the earth.",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "MapOrigin",
+      "type": "object"
+    },
+    "MapPoint": {
+      "properties": {
+        "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "MapPoint",
+      "type": "object"
+    },
+    "OverlayEdgeAnchor": {
+      "description": "A spot on the line between two stations; ``at`` runs from 0 at ``from`` to 1 at ``to``.",
+      "properties": {
+        "from": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "From",
+          "type": "string"
+        },
+        "to": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "To",
+          "type": "string"
+        },
+        "at": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "at"
+      ],
+      "title": "OverlayEdgeAnchor",
+      "type": "object"
+    },
+    "OverlayLeg": {
+      "description": "A leg that is not plain swimming: the one that starts at point ``at`` of its part.\n\n``kind`` is ``scooter`` or ``surface``; one this version does not know is kept.",
+      "properties": {
+        "at": {
+          "minimum": 0,
+          "title": "At",
+          "type": "integer"
+        },
+        "kind": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "kind"
+      ],
+      "title": "OverlayLeg",
+      "type": "object"
+    },
+    "OverlayPart": {
+      "description": "One unbroken piece of what was dived, as drawn, in swim order.",
+      "properties": {
+        "id": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/OverlayPoint"
+          },
+          "maxItems": 4000,
+          "title": "Points",
+          "type": "array"
+        },
+        "legs": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/OverlayLeg"
+              },
+              "maxItems": 4000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Legs"
+        },
+        "closed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed"
+        }
+      },
+      "required": [
+        "id",
+        "points"
+      ],
+      "title": "OverlayPart",
+      "type": "object"
+    },
+    "OverlayPoint": {
+      "description": "A point of an overlay: where it was drawn, in map metres, and what it hangs on.",
+      "properties": {
+        "node": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Node"
+        },
+        "edge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverlayEdgeAnchor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "on": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On"
+        },
+        "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "OverlayPoint",
+      "type": "object"
+    },
+    "OverlayTurn": {
+      "description": "Where the dive turned: a point of a part, by its place in the list.",
+      "properties": {
+        "part": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Part",
+          "type": "string"
+        },
+        "point": {
+          "minimum": 0,
+          "title": "Point",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "part",
+        "point"
+      ],
+      "title": "OverlayTurn",
+      "type": "object"
+    }
+  },
+  "description": "What one dive did on a site map.\n\n``route`` follows the drawn line of a stick map, leg by leg in swim order; ``path`` is a\nfree-drawn track on a site map. ``turn`` names the station, ``turn_at`` the path point,\nwhere the dive turned.\n\nWith ``parts`` those hold the truth, and ``route``, ``turn``, ``path`` and ``turn_at`` are\nthe nearest an older version of the log can show. ``locator`` is where (0, 0) sits for an\noverlay with ``map_id`` ``locator``, drawn on the locator map of a site; a visitor gets none\nfor a site whose position is not shown.",
+  "properties": {
+    "map_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Map Id",
+      "type": "string"
+    },
+    "revision": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "route": {
+      "items": {
+        "$ref": "#/$defs/MapEdgeRef"
+      },
+      "maxItems": 4000,
+      "title": "Route",
+      "type": "array"
+    },
+    "turn": {
+      "anyOf": [
+        {
+          "maxLength": 40,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Turn"
+    },
+    "pins": {
+      "items": {
+        "$ref": "#/$defs/DiveMapPin"
+      },
+      "maxItems": 200,
+      "title": "Pins",
+      "type": "array"
+    },
+    "path": {
+      "items": {
+        "$ref": "#/$defs/MapPoint"
+      },
+      "maxItems": 2000,
+      "title": "Path",
+      "type": "array"
+    },
+    "turn_at": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Turn At"
+    },
+    "note": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Note",
+      "type": "string"
+    },
+    "parts": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/OverlayPart"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parts"
+    },
+    "turned": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OverlayTurn"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "locator": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MapOrigin"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "map_id"
+  ],
+  "title": "DiveMapAnnotation",
+  "type": "object"
+}

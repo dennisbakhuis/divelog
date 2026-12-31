@@ -2,12 +2,13 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, refreshAll } from '$app/navigation';
-  import { adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import type { PersonPrivate } from '#lib/core/dive/types.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import Field from '#lib/components/ui/Field.svelte';
   import { getDivelog } from '#lib/core/dive/context.js';
+  import { PHOTO_TYPES } from '../../core/admin/uploads.js';
 
   const { urls } = getDivelog();
 
@@ -20,9 +21,9 @@
       alias: p.alias ?? '',
       aliases: p.aliases.join(', '),
       email: p.email ?? '',
-      display: p.display,
+      // Older files can say `full`, which shows the same as the default.
+      display: p.display === 'hidden' ? 'hidden' : 'alias-or-first',
       notes: p.notes ?? '',
-      bio_md: '',
     };
   }
 
@@ -46,7 +47,6 @@
       email: form.email.trim() || null,
       display: form.display,
       notes: form.notes.trim() || null,
-      bio_md: form.bio_md,
     };
   }
 
@@ -55,7 +55,7 @@
     error = '';
     fieldErrors = {};
     try {
-      await adminJson(`/admin/people/${data.person.id}`, 'PUT', body());
+      await adminJson(adminApi('people', data.person.id), 'PUT', body());
       toast.show({ kind: 'success', message: `${form.first_name} saved` });
       await refreshAll();
     } catch (err) {
@@ -67,7 +67,7 @@
   async function uploadAvatar(files: FileList | null) {
     if (!files?.length) return;
     try {
-      await adminUpload(`/admin/people/${data.person.id}/avatar`, files[0]);
+      await adminUpload(adminApi('people', data.person.id, 'avatar'), files[0]);
       toast.show({ kind: 'success', message: 'Avatar updated' });
       await refreshAll();
     } catch (err) {
@@ -80,7 +80,7 @@
     if (!(await confirmDialog({ title: `Delete ${data.person.name}?`, danger: true }))) return;
     deleteError = '';
     try {
-      await adminJson(`/admin/people/${data.person.id}`, 'DELETE');
+      await adminJson(adminApi('people', data.person.id), 'DELETE');
       await goto(urls.admin.people());
     } catch (err) {
       deleteError = err instanceof AdminApiError ? err.message : 'Could not delete';
@@ -116,7 +116,6 @@
       {#snippet children(c)}
         <select {...c} bind:value={form.display}>
           <option value="alias-or-first">alias, else first name</option>
-          <option value="full">full name</option>
           <option value="hidden">hidden everywhere</option>
         </select>
       {/snippet}
@@ -145,7 +144,7 @@
       <span class="dl-btn dl-btn-ghost dl-btn-sm">Upload avatar</span>
       <input
         type="file"
-        accept="image/*"
+        accept={PHOTO_TYPES}
         onchange={(e) => {
           void uploadAvatar(e.currentTarget.files);
           e.currentTarget.value = '';

@@ -124,9 +124,10 @@ async def test_trip_endpoints_respect_visibility(
     assert page["trip"]["day_index"] == 4
     assert page["trip"]["days"] == 4
 
-    person = (await client.get("/api/v1/dive/people/kim")).json()
+    assert (await client.get("/api/v1/dive/people/kim")).json()["trips"] == []
+    person = (await owner_client.get("/api/v1/dive/people/kim")).json()
     assert person["trips"][0]["slug"] == "lot-2024-01"
-    assert person["trips"][0]["dives"] == 1
+    assert person["trips"][0]["dives"] == 2
 
 
 def test_home_countries_are_configurable() -> None:

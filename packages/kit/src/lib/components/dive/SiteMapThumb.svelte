@@ -14,11 +14,17 @@
   let {
     map: source,
     annotation = null,
+    pieces = [],
+    turnAt = null,
   }: {
     /** The drawn map to render as a static thumbnail, or its light outline from `mapThumb`. */
     map: SiteMap | MapThumb;
     /** A dive's route to highlight, if any; needs the full map. */
     annotation?: DiveMapAnnotation | null;
+    /** Stretches of the dive that are not a whole line of the map. */
+    pieces?: { points: MapPoint[] }[];
+    /** Where the dive turned, when that is not at a station. */
+    turnAt?: MapPoint | null;
   } = $props();
 
   const EMPTY: SiteMap = {
@@ -56,9 +62,27 @@
   );
   const map = $derived('nodes' in source ? source : EMPTY);
 
-  const extent = $derived(mapBounds(map, 0));
+  /** The drawing with the dive on it, which may go past the drawing. */
+  const extent = $derived.by(() => {
+    const drawn = mapBounds(map, 0);
+    const dive = [
+      ...(annotation?.path ?? []),
+      ...pieces.flatMap((piece) => piece.points),
+      ...(turnAt ? [turnAt] : []),
+    ];
+    return {
+      minX: Math.min(drawn.minX, ...dive.map((p) => p.x)),
+      minY: Math.min(drawn.minY, ...dive.map((p) => p.y)),
+      maxX: Math.max(drawn.maxX, ...dive.map((p) => p.x)),
+      maxY: Math.max(drawn.maxY, ...dive.map((p) => p.y)),
+    };
+  });
   const size = $derived(Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY, 1));
-  const box = $derived(mapBounds(map, Math.max(4, size * 0.08)));
+  const box = $derived.by(() => {
+    const edge = Math.max(4, size * 0.08);
+    const { minX, minY, maxX, maxY } = extent;
+    return { minX: minX - edge, minY: minY - edge, maxX: maxX + edge, maxY: maxY + edge };
+  });
   const viewBox = $derived(
     outline
       ? `0 0 ${outline.w} ${outline.h}`
@@ -86,6 +110,7 @@
 
   const track = $derived(annotation?.path ?? []);
   const turn = $derived.by((): MapPoint | null => {
+    if (turnAt) return turnAt;
     if (!annotation) return null;
     if (annotation.turn) return findNode(map, annotation.turn) ?? null;
     if (annotation.turn_at !== null && !annotation.route.length) {
@@ -123,7 +148,7 @@
   {#each map.nodes.filter((n) => n.type === 'entrance' || n.type === 'entry') as node (node.id)}
     <circle class="entrance" cx={node.x} cy={node.y} r={size * 0.02} />
   {/each}
-  {#if legs.length || track.length > 1}
+  {#if legs.length || track.length > 1 || pieces.length}
     <g class="dive">
       {#each legs as leg (leg.key)}
         <line class="dive-route" x1={leg.a.x} y1={leg.a.y} x2={leg.b.x} y2={leg.b.y} />
@@ -131,6 +156,9 @@
       {#if track.length > 1}
         <polyline class="dive-route track" points={points(track)} />
       {/if}
+      {#each pieces as piece, n (n)}
+        <polyline class="dive-route track" points={points(piece.points)} />
+      {/each}
     </g>
   {/if}
   {#if turn}

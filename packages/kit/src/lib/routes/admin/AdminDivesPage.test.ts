@@ -26,6 +26,7 @@ function row(overrides: Partial<AdminDiveRow>): AdminDiveRow {
     time_in: null,
     site_id: null,
     trip: null,
+    signatures: null,
     ...overrides,
   };
 }
@@ -144,6 +145,18 @@ describe('AdminDivesPage', () => {
     unmount(app);
   });
 
+  it('says how signing stands on a dive with requests out, and nothing on the others', () => {
+    const { target, app } = render({
+      rows: [
+        row({ number: 12, title: 'Sump two', signatures: { signed: 1, asked: 2 } }),
+        row({ number: 11, title: 'Cabouy' }),
+      ],
+    });
+    expect(cells(target).map((r) => r[3])).toEqual(['Sump two 1 of 2 signed', 'Cabouy']);
+    expect(target.querySelector('.signed')!.closest('a')).toBeNull();
+    unmount(app);
+  });
+
   it('puts the search and the status in the URL', () => {
     vi.useFakeTimers();
     const { target, app } = render();
@@ -160,6 +173,17 @@ describe('AdminDivesPage', () => {
     expect(goto).toHaveBeenLastCalledWith('/admin?status=draft', expect.anything());
     expect(button(target, 'All').getAttribute('aria-pressed')).toBe('true');
     unmount(app);
+  });
+
+  it('forgets a search when the page is left before it ran', () => {
+    vi.useFakeTimers();
+    const { target, app } = render();
+    const search = target.querySelector<HTMLInputElement>('#dl-dives-q')!;
+    search.value = 'cabouy';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    void unmount(app);
+    vi.advanceTimersByTime(1000);
+    expect(goto).not.toHaveBeenCalled();
   });
 
   it('sorts by a column and flips it on a second click', () => {
@@ -279,5 +303,21 @@ describe('AdminDivesPage', () => {
     const empty = render({ rows: [], total: 0, drafts: 0 });
     expect(empty.target.querySelector('.empty a')?.textContent).toBe('Log your first dive');
     unmount(empty.app);
+  });
+});
+
+describe('a dive whose map changed', () => {
+  it('says so in words, and the mark opens the look without opening the dive', async () => {
+    const { target, app } = render({ rows: [row({ number: 612, needs_look: true }), ...rows] });
+    const marks = [...target.querySelectorAll<HTMLButtonElement>('tbody .look')];
+    expect(marks).toHaveLength(1);
+    expect(marks[0].textContent?.replace(/\s+/g, ' ')).toContain('Needs a look: dive #612');
+    marks[0].click();
+    await settle();
+    expect(goto).not.toHaveBeenCalled();
+    expect(calls.map((c) => c.url)).toContain('/api/v1/admin/dives/612');
+    expect(target.querySelector('dialog.dl-look')).not.toBeNull();
+    unmount(app);
+    target.remove();
   });
 });

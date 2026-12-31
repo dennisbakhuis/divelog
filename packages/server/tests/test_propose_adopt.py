@@ -12,6 +12,7 @@ from divelog_server.main import create_app
 from divelog_server.schemas.sitemap import DiveMapAnnotation
 from divelog_server.services import auth as auth_service
 from divelog_server.services import dives as dive_service
+from divelog_server.services import overlays
 from divelog_server.store.files import read_json, read_markdown, write_json, write_markdown
 from divelog_server.store.proposals import load_merged
 from divelog_server.store.validate import errors, validate_commons
@@ -26,6 +27,7 @@ from tests.commons_repos import (
     merge_proposal,
     run,
 )
+from tests.logbuilder import drawn_map, photo
 from tests.test_commons import ADMIN, admin_site, site_in
 
 BRANCH = f"propose/{SITE}"
@@ -165,8 +167,8 @@ def test_licensed_photos_are_copied_with_manifest_entries(repos: Repos, proposed
         "licence": "CC-BY-SA-4.0",
         "public": True,
     }
-    assert (repos.commons / "media" / "sites" / "fra-newsite-upload.jpg").read_bytes() == (
-        b"uploaded photo"
+    assert (repos.commons / "media" / "sites" / "fra-newsite-upload.jpg").read_bytes() == photo(
+        "uploaded"
     )
     keys = {
         m["id"]: m["key"] for m in read_markdown(repos.commons / "sites" / f"{SITE}.md")[0]["media"]
@@ -471,3 +473,96 @@ async def test_adopt_keeps_the_personal_part_of_a_fork(forked: Repos, owner: Asy
     assert meta["extends"] == "commons" and meta["base_revision"] == 2
     assert meta["notes"] == "Bring a torch."
     assert "lat" not in meta and "forked_from" not in meta and "revision" not in meta
+
+
+def test_proposed_photos_carry_no_capture_time_or_file_name(repos: Repos) -> None:
+    site_path = repos.log / "sites" / f"{SITE}.md"
+    site_meta, site_body = read_markdown(site_path)
+    for media in site_meta["media"]:
+        media["taken_at"] = "2026-10-24T10:15:30"
+        media["original_name"] = "IMG_20261024_101530.jpg"
+    write_markdown(site_path, site_meta, site_body)
+
+    code, output = propose(repos)
+
+    assert code == 0, output
+    shared = on_branch(repos, f"sites/{SITE}.md")
+    assert "ns-cc" in shared
+    assert "taken_at" not in shared and "20261024" not in shared and "10:15" not in shared
+
+
+Stations = dict[str, tuple[float, float]]
+DRAWN: Stations = {"a": (0, 0), "b": (10, 0), "c": (20, 0), "d": (30, 0)}
+
+
+def chain_map(stations: Stations, revision: int) -> dict[str, object]:
+    """The personal map as one line through ``stations``."""
+    names = list(stations)
+    return drawn_map(
+        f"{SITE}-p1",
+        SITE,
+        nodes=[{"id": name, "x": x, "y": y} for name, (x, y) in stations.items()],
+        edges=[{"from": a, "to": b} for a, b in zip(names, names[1:], strict=False)],
+        revision=revision,
+    )
+
+
+def adopt_after_change(repos: Repos, used: str, after: Stations) -> str:
+    """Draw dive 1 along ``used`` on the first map, change the map, propose, merge and adopt."""
+    path = repos.log / "maps" / "drawn" / f"{SITE}-p1.json"
+    dive_path = repos.log / "dives" / "00001.md"
+    write_json(path, chain_map(DRAWN, 1))
+    meta, body = read_markdown(dive_path)
+    route = [{"from": a, "to": b} for a, b in zip(used, used[1:], strict=False)]
+    meta["map_annotation"] = {"map_id": f"{SITE}-p1", "revision": 1, "route": route}
+    write_markdown(dive_path, meta, body)
+    git(repos.log, "commit", "-qam", "drawn")
+    write_json(path, chain_map(after, 2))
+    git(repos.log, "commit", "-qam", "changed")
+    code, output = propose(repos)
+    assert code == 0, output
+    merge_proposal(repos, BRANCH)
+    code, output = pull(repos)
+    assert code == 0, output
+    return output
+
+
+def how_it_stands(repos: Repos) -> tuple[str, str, object]:
+    store = load_merged(repos.log, repos.commons)
+    found = overlays.standing(store, store.dives[1])
+    assert found is not None and found.placed is not None
+    return found.help.state, found.help.reason, found.placed.parts
+
+
+@pytest.mark.parametrize(
+    ("used", "after", "state"),
+    [
+        ("abc", {"a": (50, 0), "b": (60, 0), "c": (70, 0)}, "follows"),
+        ("abcd", {"a": (0, 0), "b": (10, 0), "c": (20, 0)}, "look"),
+        ("abc", {"a": (0, 0), "c": (20, 8), "d": (30, 8)}, "look"),
+    ],
+    ids=["moved-as-a-whole", "end-station-removed", "middle-station-removed"],
+)
+def test_adopt_keeps_a_map_that_a_dive_is_behind_on(
+    repos: Repos, used: str, after: Stations, state: str
+) -> None:
+    adopt_after_change(repos, used, after)
+    before = how_it_stands(repos)
+    assert before[0] == state
+    code, output = adopt(repos, SITE)
+    assert code == 0, output
+    assert how_it_stands(repos) == before
+    annotation = read_markdown(repos.log / "dives" / "00001.md")[0]["map_annotation"]
+    assert (annotation["map_id"], annotation["revision"]) == (f"{SITE}-p1", 1)
+    assert (repos.log / "maps" / "drawn" / f"{SITE}-p1.json").exists()
+    assert f"map {SITE}-p1 stays personal" in output
+    assert "an earlier version of it: 1" in output
+
+
+def test_adopt_moves_a_dive_that_lies_on_the_new_map_as_drawn(repos: Repos) -> None:
+    adopt_after_change(repos, "ab", {name: DRAWN[name] for name in "abc"})
+    code, output = adopt(repos, SITE)
+    assert code == 0, output
+    annotation = read_markdown(repos.log / "dives" / "00001.md")[0]["map_annotation"]
+    assert (annotation["map_id"], annotation["revision"]) == (f"{SITE}-1", 1)
+    assert not (repos.log / "maps" / "drawn" / f"{SITE}-p1.json").exists()

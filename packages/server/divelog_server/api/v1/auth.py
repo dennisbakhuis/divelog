@@ -3,11 +3,20 @@
 from html import escape
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from divelog_server.core.config import get_settings
-from divelog_server.core.deps import OwnerDep, StateDep
+from divelog_server.core.deps import OwnerDep, StateDep, require_own_page
 from divelog_server.schemas.auth import MagicLinkRequest, MagicLinkSent, Me
 from divelog_server.services import auth as auth_service
 
@@ -52,23 +61,26 @@ async def _redeem(token: str, request: Request, state: StateDep) -> Response:
     session_token = await auth_service.redeem_magic_link(
         state, token, request.headers.get("user-agent", "")
     )
-    if session_token is None:
+    session = auth_service.live_session(state, session_token) if session_token else None
+    if session_token is None or session is None:
         return RedirectResponse("/admin/login?error=expired", status_code=303)
     response = RedirectResponse("/admin", status_code=303)
-    auth_service.set_session_cookie(response, session_token)
+    auth_service.set_session_cookie(response, session_token, session)
     return response
 
 
 @router.post("/magic-link", status_code=status.HTTP_202_ACCEPTED, response_model=MagicLinkSent)
-async def magic_link(body: MagicLinkRequest, request: Request, state: StateDep) -> MagicLinkSent:
+async def magic_link(
+    body: MagicLinkRequest, request: Request, state: StateDep, background: BackgroundTasks
+) -> MagicLinkSent:
     """Mail a sign-in link to the owner and say how many minutes it works.
 
-    The answer is the same for any address, so it does not reveal the owner's.
+    The answer is the same for any address and does not wait for the mail, so it does not reveal
+    the owner's. A mail that fails is in the server's log only.
     """
-    ip = request.client.host if request.client else "unknown"
-    if auth_service.is_rate_limited(ip):
+    if auth_service.is_rate_limited(auth_service.client_address(request)):
         raise HTTPException(status_code=429, detail="Too many requests, try again later")
-    await auth_service.request_magic_link(state, str(body.email))
+    background.add_task(auth_service.request_magic_link, state, str(body.email))
     return MagicLinkSent(valid_minutes=get_settings().MAGIC_LINK_MINUTES)
 
 
@@ -108,13 +120,22 @@ async def verify_post(
 
 @router.get("/me", response_model=Me)
 async def me(session: OwnerDep) -> Me:
-    return Me(email=session.email, expires_at=session.expires_at.isoformat())
+    return Me(email=session.email, expires_at=auth_service.session_end(session).isoformat())
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_own_page)]
+)
 async def logout(request: Request, response: Response, state: StateDep) -> None:
     settings = get_settings()
     raw = request.cookies.get(settings.SESSION_COOKIE_NAME)
     if raw:
         await auth_service.revoke_session(state, raw)
     response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/")
+
+
+@router.post("/logout-everywhere", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_everywhere(_session: OwnerDep, response: Response, state: StateDep) -> None:
+    """End every session of the owner, this one too, and every sign-in link that is out."""
+    await auth_service.revoke_everything(state)
+    response.delete_cookie(get_settings().SESSION_COOKIE_NAME, path="/")

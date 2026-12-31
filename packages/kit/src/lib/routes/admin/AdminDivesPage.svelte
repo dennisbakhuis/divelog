@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { AdminDataFor } from '../admin';
   import { goto, refreshAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -16,11 +16,13 @@
     type DiveStatus,
   } from '#lib/core/admin/dive-list.js';
   import type { AdminDivePage, AdminDiveRow, DivesPublishOut } from '#lib/core/dive/types.js';
+  import { signedOf } from '#lib/core/dive/buddy-notes.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { announce } from '#lib/core/ui/announce.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import Field from '#lib/components/ui/Field.svelte';
+  import OverlayLook from '#lib/components/map/after/OverlayLook.svelte';
 
   const { urls } = getDivelog();
 
@@ -51,6 +53,7 @@
   let q = $state(untrack(() => data.query.q));
   let selected = $state<number[]>([]);
   let publishing = $state(false);
+  let looking = $state<number | null>(null);
 
   const filtered = $derived(!!data.query.q || data.query.status !== null);
   const draftRows = $derived(rows.filter((r) => r.visibility === 'draft'));
@@ -75,6 +78,12 @@
       if (q.trim() !== data.query.q) navigate({ ...data.query, q: q.trim() });
     }, 300);
   }
+
+  // What was typed before the page was ready came without an event.
+  onMount(() => {
+    if (q.trim() !== data.query.q) onSearch();
+    return () => clearTimeout(timer);
+  });
 
   function searchNow(e: KeyboardEvent) {
     if (e.key !== 'Enter') return;
@@ -215,7 +224,9 @@
   <div class="empty dl-card">
     {#if filtered}
       <p>No dives match these filters.</p>
-      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dives()}>Clear the filters</a>
+      <a class="dl-btn dl-btn-ghost dl-btn-sm" href={urls.admin.dives()} onclick={() => (q = '')}>
+        Clear the filters
+      </a>
     {:else}
       <p>No dives logged yet.</p>
       <a class="dl-btn dl-btn-solid dl-btn-sm" href={urls.admin.newDive()}>Log your first dive</a>
@@ -289,6 +300,13 @@
               <a class="row-link" href={urls.admin.dive(dive.number)}>
                 {dive.title || dive.site_name || 'Untitled'}
               </a>
+              {#if dive.signatures}<span class="signed">{signedOf(dive.signatures)}</span>{/if}
+              {#if dive.needs_look}
+                <button type="button" class="look" onclick={() => (looking = dive.number)}>
+                  <span class="mark" aria-hidden="true">!</span>
+                  Needs a look<span class="dl-visually-hidden">: dive #{dive.number}</span>
+                </button>
+              {/if}
               {#if siteLink || dive.trip}
                 <span class="secondary">
                   {#if siteLink && dive.site_id}<a href={urls.admin.site(dive.site_id)}>
@@ -331,7 +349,40 @@
   {/if}
 {/if}
 
+{#if looking !== null}
+  <OverlayLook
+    dives={[looking]}
+    onclose={() => {
+      looking = null;
+      void refreshAll();
+    }}
+  />
+{/if}
+
 <style>
+  .look {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 2px 8px;
+    border: 1px solid var(--dl-color-accent2);
+    border-radius: var(--dl-radius-sm);
+    background: none;
+    color: var(--dl-color-text);
+    font: inherit;
+    font-size: var(--dl-text-label);
+    cursor: pointer;
+  }
+  .mark {
+    font-weight: 700;
+    color: var(--dl-color-accent2);
+  }
+  @media (pointer: coarse) {
+    .look {
+      min-height: var(--dl-tap-min, 44px);
+    }
+  }
   .head {
     display: flex;
     flex-wrap: wrap;
@@ -431,6 +482,13 @@
   .secondary {
     display: block;
     font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+  }
+  .signed {
+    margin-left: var(--dl-space-2);
+    font-size: var(--dl-text-label);
+    font-style: italic;
+    white-space: nowrap;
     color: var(--dl-color-text-muted);
   }
   .sep {

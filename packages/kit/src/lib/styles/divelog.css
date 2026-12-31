@@ -283,6 +283,13 @@
 .divelog .dl-admin-body select {
   min-height: var(--dl-tap-min);
 }
+/* iOS gives these a width of their own, which sticks out of a narrow card. */
+@media (pointer: coarse) {
+  .divelog .dl-admin-body input:is([type='date'], [type='time']) {
+    appearance: none;
+    min-width: 0;
+  }
+}
 .divelog .dl-admin-body input:focus-visible,
 .divelog .dl-admin-body select:focus-visible,
 .divelog .dl-admin-body textarea:focus-visible {

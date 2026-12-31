@@ -2,11 +2,13 @@
 
 import bisect
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
+from divelog_server.schemas.base import ApiModel
 from divelog_server.schemas.dive import (
     AdminDiveListItem,
     AttachmentOut,
@@ -34,9 +36,22 @@ from divelog_server.schemas.dive import (
     TripOut,
     TripRef,
 )
-from divelog_server.schemas.sitemap import DiveMapAnnotation
+from divelog_server.schemas.sitemap import (
+    LOCATOR,
+    DiveMapAnnotation,
+    DiveMapPin,
+    MapArea,
+    MapLine,
+    MapNode,
+    MapOrigin,
+    OverlayLeg,
+    OverlayPart,
+    OverlayPoint,
+)
 from divelog_server.services import buddy_notes as notes_service
+from divelog_server.services import overlays
 from divelog_server.services import stats as stats_service
+from divelog_server.services.computer_import import free_profile_name
 from divelog_server.services.cylinders import sac_from_tanks, sac_rate, tank_volume_l
 from divelog_server.services.profile import profile_stats
 from divelog_server.services.storage import media_url, variant_key
@@ -61,7 +76,12 @@ NEARBY_LIMIT = 6
 # ── media ──────────────────────────────────────────────────────────────────
 
 
-def attachment_out(media: MediaRef) -> AttachmentOut:
+def attachment_out(media: MediaRef, *, owner: bool = True) -> AttachmentOut:
+    """An attachment as the API gives it; capture time and photo file name only to the ``owner``.
+
+    A photo can be of another day than the public dives, so its time would tell a visitor
+    more than the log does. Cameras and phones put that time in the file name too.
+    """
     return AttachmentOut(
         id=media.id,
         kind=media.kind,
@@ -73,8 +93,8 @@ def attachment_out(media: MediaRef) -> AttachmentOut:
         credit=media.credit,
         sort=media.sort,
         public=media.public,
-        taken_at=media.taken_at,
-        original_name=media.original_name,
+        taken_at=media.taken_at if owner else None,
+        original_name=media.original_name if owner or not media.mime.startswith("image/") else "",
         url=media_url(media.key),
         variants={name: media_url(variant_key(media.key, name)) for name in media.variants},
         licence=media.licence,
@@ -190,12 +210,72 @@ def dive_buddies(store: Store, dive: DiveRecord, owner: bool) -> list[BuddyOut]:
 # ── sites and maps ─────────────────────────────────────────────────────────
 
 
-def site_map_out(record: SiteMapRecord) -> SiteMapOut:
-    return SiteMapOut.model_validate(record.model_dump(by_alias=True))
+def site_map_out(store: Store, record: SiteMapRecord) -> SiteMapOut:
+    return SiteMapOut.model_validate(
+        {
+            **record.model_dump(by_alias=True),
+            "from_commons": store.map_origin.get(record.id) == "commons",
+            "retired_nodes": record.retired_nodes or None,
+            "renamed_nodes": record.renamed_nodes or None,
+        }
+    )
 
 
-def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
-    """Resolve a ``collection:name`` reference to something a page can show."""
+def shown_map(store: Store, record: SiteMapRecord, owner: bool) -> SiteMapOut:
+    """A drawn map as the viewer gets it.
+
+    Visitors get no tracing underlay, and no origin for a ``region_only`` site. Of an earlier
+    version of a map they get the shapes, kinds and depths, and only the texts that the map of
+    now still has.
+    """
+    out = site_map_out(store, record)
+    if owner:
+        return out
+    hidden: dict[str, None] = {"underlay": None, "retired_nodes": None, "renamed_nodes": None}
+    site = store.sites.get(record.site_id)
+    if site is None or site.location_visibility == "region_only":
+        hidden["origin"] = None
+    current = store.maps.get(record.id)
+    if current is not record:
+        out = _with_texts_of(out, current)
+    return out.model_copy(update=hidden)
+
+
+def _with_texts_of(old: SiteMapOut, current: SiteMapRecord | None) -> SiteMapOut:
+    """An earlier version of a map with only the texts, origin and changes ``current`` has."""
+    texts = {""}
+    if current is not None:
+        texts |= {current.title, current.notes}
+        texts |= {node.label for node in current.nodes}
+        texts |= {area.label for area in current.areas} | {line.label for line in current.lines}
+        texts |= {edge.note for edge in current.edges}
+    changes = current.changelog if current else []
+
+    def kept(text: str) -> str:
+        return text if text in texts else ""
+
+    def labelled[T: (MapNode, MapArea, MapLine)](things: list[T]) -> list[T]:
+        return [thing.model_copy(update={"label": kept(thing.label)}) for thing in things]
+
+    return old.model_copy(
+        update={
+            "title": kept(old.title),
+            "notes": kept(old.notes),
+            "nodes": labelled(old.nodes),
+            "areas": labelled(old.areas),
+            "lines": labelled(old.lines),
+            "edges": [e.model_copy(update={"note": kept(e.note)}) for e in old.edges],
+            "origin": old.origin if current and old.origin == current.origin else None,
+            "changelog": [entry for entry in old.changelog if entry in changes],
+        }
+    )
+
+
+def map_ref(store: Store, site: SiteRecord, ref: str, owner: bool) -> MapRef | None:
+    """Resolve a ``collection:name`` reference to something the viewer's page can show.
+
+    Reference maps resolve for the owner only.
+    """
     collection, _, name = ref.partition(":")
     if collection == "seed":
         if name not in store.seed_maps:
@@ -215,9 +295,10 @@ def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
             ref=ref,
             collection="drawn",
             title=record.title or ("Stick map" if record.kind == "stickmap" else "Site map"),
-            drawn=site_map_out(record),
+            drawn=shown_map(store, record, owner),
+            needs_look=overlays.looks_per_map(store, record.site_id)[record.id] if owner else None,
         )
-    if collection == "reference":
+    if collection == "reference" and owner:
         entry = next((r for r in store.reference_maps if r.file == name), None)
         if entry is None:
             return None
@@ -233,8 +314,8 @@ def map_ref(store: Store, site: SiteRecord, ref: str) -> MapRef | None:
     return None
 
 
-def site_maps(store: Store, site: SiteRecord) -> list[MapRef]:
-    """Public maps of a site: drawn first, then seed sketches."""
+def site_maps(store: Store, site: SiteRecord, owner: bool) -> list[MapRef]:
+    """The maps of a site the viewer may see: drawn first, then the others it lists."""
     refs: list[str] = [f"drawn:{m}" for m in store.maps_by_site.get(site.site_id, [])]
     refs += [r for r in site.maps if not r.startswith("drawn:")]
     seen: set[str] = set()
@@ -243,7 +324,7 @@ def site_maps(store: Store, site: SiteRecord) -> list[MapRef]:
         if ref in seen:
             continue
         seen.add(ref)
-        resolved = map_ref(store, site, ref)
+        resolved = map_ref(store, site, ref, owner)
         if resolved is None:
             continue
         out.append(resolved)
@@ -365,13 +446,16 @@ def site_out(store: Store, site: SiteRecord, owner: bool) -> SiteOut:
     private = None
     if owner:
         reference = [
-            r for ref in site.reference_maps if (r := map_ref(store, site, ref)) is not None
+            r for ref in site.reference_maps if (r := map_ref(store, site, ref, owner)) is not None
         ]
         private = SitePrivate(
             notes=site.notes,
             reference_maps=reference,
             pin=store.site_pin_state(site.site_id),
         )
+    default_map = site.default_map
+    if not owner and default_map and default_map.startswith("reference:"):
+        default_map = None
     return SiteOut(
         id=site.site_id,
         slug=site.site_id,
@@ -401,13 +485,13 @@ def site_out(store: Store, site: SiteRecord, owner: bool) -> SiteOut:
         dives=len(dives),
         first_dive=min((d.date for d in dives), default=None),
         last_dive=max((d.date for d in dives), default=None),
-        maps=site_maps(store, site),
-        default_map=site.default_map,
-        attachments=[attachment_out(m) for m in visible_media(site.media, owner)],
+        maps=site_maps(store, site, owner),
+        default_map=default_map,
+        attachments=[attachment_out(m, owner=owner) for m in visible_media(site.media, owner)],
         prices=site.prices,
         sources=site.sources,
         verified=site.verified,
-        geo_source=site.geo_source,
+        geo_source=None if hidden else site.geo_source,
         origin=store.site_origin.get(site.site_id, "log"),
         attribution=site_attribution(store, site),
         revision=site.revision,
@@ -448,10 +532,10 @@ def search_text(store: Store, dive: DiveRecord, owner: bool) -> str:
     parts: list[str | None] = [
         f"#{dive.number}",
         dive.title,
-        site.name if site else dive.site_name_raw,
+        site.name if site else None,
         site.full_name if site else None,
         " ".join(site.aliases) if site else None,
-        site.area if site else dive.area_raw,
+        site.area if site else None,
         site.system if site else None,
         country_name(site.country if site else dive.country),
         region.name if region else None,
@@ -462,7 +546,6 @@ def search_text(store: Store, dive: DiveRecord, owner: bool) -> str:
         dive.types_raw,
         dive.gas,
         " ".join(gases_of(dive)),
-        dive.gas_raw,
         dive.mode,
         dive.suit,
         dive.course,
@@ -474,6 +557,9 @@ def search_text(store: Store, dive: DiveRecord, owner: bool) -> str:
             " ".join(p.full_name for p in dive_people(store, dive)),
             dive.buddy_raw,
             dive.operator,
+            dive.gas_raw,
+            None if site else dive.site_name_raw,
+            None if site else dive.area_raw,
         ]
     seen: set[str] = set()
     tokens: list[str] = []
@@ -556,12 +642,11 @@ def profile_out(
     return [ProfileSample.model_validate(r) for r in rows], meta
 
 
-def dive_map(store: Store, dive: DiveRecord) -> SiteMapOut | None:
-    """The map a dive is drawn on: the annotated one, else the site's default drawn map."""
-    if dive.map_annotation:
-        annotation = DiveMapAnnotation.model_validate(dive.map_annotation)
-        record = store.maps.get(annotation.map_id)
-        return site_map_out(record) if record else None
+def dive_map(store: Store, dive: DiveRecord, owner: bool) -> SiteMapOut | None:
+    """The map a dive is drawn on: the one its overlay belongs on, else the site's default."""
+    standing = overlays.standing(store, dive)
+    if standing is not None:
+        return shown_map(store, standing.shown, owner) if standing.shown else None
     site = store.sites.get(dive.site) if dive.site else None
     if site is None:
         return None
@@ -569,7 +654,7 @@ def dive_map(store: Store, dive: DiveRecord) -> SiteMapOut | None:
     if not drawn:
         return None
     preferred = next((m for m in drawn if f"drawn:{m.id}" == site.default_map), None)
-    return site_map_out(preferred or min(drawn, key=lambda m: m.sort))
+    return shown_map(store, preferred or min(drawn, key=lambda m: m.sort), owner)
 
 
 def neighbours(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, int | None]:
@@ -602,10 +687,15 @@ def dive_site_name(store: Store, dive: DiveRecord) -> str | None:
     return site.name if site else dive.site_name_raw
 
 
-def neighbour_site_name(store: Store, number: int | None) -> str | None:
+def shown_site_name(store: Store, dive: DiveRecord, owner: bool) -> str | None:
+    """The site name the viewer gets; the name as logged is the owner's alone."""
+    return dive_site_name(store, dive) if owner or dive.site in store.sites else None
+
+
+def neighbour_site_name(store: Store, number: int | None, owner: bool) -> str | None:
     """Site name of the dive numbered ``number``, when there is one."""
     dive = store.dives.get(number) if number is not None else None
-    return dive_site_name(store, dive) if dive else None
+    return shown_site_name(store, dive, owner) if dive else None
 
 
 def same_day(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, list[SameDayDive]]:
@@ -619,7 +709,7 @@ def same_day(store: Store, dive: DiveRecord, owner: bool) -> tuple[int | None, l
     others = [
         SameDayDive(
             number=d.number,
-            site_name=dive_site_name(store, d),
+            site_name=shown_site_name(store, d, owner),
             time_in=d.time_in,
         )
         for d in day
@@ -641,9 +731,8 @@ def dive_out(
     setup = store.gear_setups.get(dive.gear_setup) if dive.gear_setup else None
     samples, meta = profile_out(store, dive)
     day_index, day_others = same_day(store, dive, owner)
-    annotation = (
-        DiveMapAnnotation.model_validate(dive.map_annotation) if dive.map_annotation else None
-    )
+    annotation = overlays.shown_annotation(store, dive, owner)
+    standing = overlays.standing(store, dive)
     stale, dropped = annotation_health(store, annotation)
     if dive.tanks:
         sac_l_min, sac_basis = sac_from_tanks(dive.tanks, dive.duration_min, dive.avg_depth_m)
@@ -691,7 +780,7 @@ def dive_out(
         o2_pct=dive.o2_pct,
         o2_measured_pct=dive.o2_measured_pct,
         he_pct=dive.he_pct,
-        gas_raw=dive.gas_raw,
+        gas_raw=dive.gas_raw if owner else None,
         mode=dive.mode,
         suit=dive.suit,
         weights_kg=dive.weights_kg,
@@ -713,7 +802,7 @@ def dive_out(
         notes_nl=dive.notes_nl,
         visibility=dive.visibility,
         buddies=dive_buddies(store, dive, owner),
-        attachments=[attachment_out(m) for m in visible_media(dive.media, owner)],
+        attachments=[attachment_out(m, owner=owner) for m in visible_media(dive.media, owner)],
         cover_attachment_id=dive.cover,
         computer=dive.computer,
         profile=samples,
@@ -721,11 +810,12 @@ def dive_out(
         map_annotation=annotation,
         annotation_stale=stale,
         annotation_dropped_legs=dropped,
-        map=dive_map(store, dive),
+        map=dive_map(store, dive, owner),
+        overlay=standing.help if standing else None,
         prev_number=prev_number,
         next_number=next_number,
-        prev_site_name=neighbour_site_name(store, prev_number),
-        next_site_name=neighbour_site_name(store, next_number),
+        prev_site_name=neighbour_site_name(store, prev_number, owner),
+        next_site_name=neighbour_site_name(store, next_number, owner),
         site_dive_index=site_dive_index(store, dive, owner),
         day_index=day_index,
         same_day=day_others,
@@ -769,6 +859,7 @@ def admin_list_item(store: Store, dive: DiveRecord) -> AdminDiveListItem:
         tags=dive.tags,
         attachments=len(visible_media(dive.media, owner=True)),
         visibility=dive.visibility,
+        needs_look=overlays.needs_look(store, dive),
     )
 
 
@@ -784,7 +875,7 @@ def annotation_health(store: Store, annotation: DiveMapAnnotation | None) -> tup
     tuple[bool, int]
         ``(annotation_stale, annotation_dropped_legs)``.
     """
-    if annotation is None:
+    if annotation is None or annotation.map_id == LOCATOR:
         return False, 0
     record = store.maps.get(annotation.map_id)
     if record is None:
@@ -818,26 +909,94 @@ class AnnotationError(ValueError):
 
 
 def clean_annotation(
-    store: Store, annotation: DiveMapAnnotation | None, site_id: str | None
+    store: Store,
+    annotation: DiveMapAnnotation | None,
+    site_id: str | None,
+    stored: dict[str, Any] | None = None,
+    stored_site: str | None = None,
 ) -> dict[str, Any] | None:
-    """Follow renamed nodes, then drop route legs, turn and turn point the map does not have.
+    """The overlay to store for a dive at ``site_id``, checked against its map.
 
-    Legs stay in swim order and may repeat: an out-and-back swims a leg twice. The annotation
-    moves to the map's revision only when every leg and the turn survived; otherwise it keeps
-    the revision it was drawn against, so the dive still shows as needing a look.
+    One that is the same as ``stored`` stays as it is, whatever its map did since: it follows
+    the map when it is shown. One with ``parts`` keeps those as sent, at the revision they were
+    drawn on.
+
+    An old one keeps its route, turn, path and revision while those are not changed. After a
+    change it moves to the map's revision, with renamed nodes followed, when the map has every leg
+    and the turn; on an older revision it otherwise stays as sent, also with legs that are not on
+    the map any more. Legs stay in swim order and may repeat: an out-and-back swims a leg twice.
+
+    Fields of ``stored`` that this version does not know are kept.
+
+    A ``stored`` one that cannot be read stays when ``annotation`` is None: the owner was given
+    None for it, so that is not a wish to remove it.
+
+    Parameters
+    ----------
+    stored, stored_site
+        The overlay and the site of the dive before this change.
 
     Raises
     ------
     AnnotationError
-        The map does not exist, or it is not a map of ``site_id``.
+        The map does not exist, it is not a map of ``site_id``, or the overlay lies on the
+        locator map of another site.
     """
+    before = _read_overlay(stored)
     if annotation is None:
-        return None
+        return stored if stored and before is None else None
+    if before == annotation and stored_site == site_id:
+        return stored
+    if annotation.map_id == LOCATOR:
+        site = store.sites.get(site_id) if site_id else None
+        moved = before is not None and stored_site != site_id
+        cleaned = _on_locator(annotation, site, before.locator if before else None, moved)
+        return _with_unknown(cleaned, stored)
     record = store.maps.get(annotation.map_id)
     if record is None:
         raise AnnotationError("Map not found")
     if record.site_id != site_id:
         raise AnnotationError(f"Map {record.id} is not a map of the dive's site")
+    if before == annotation:
+        return stored
+    if annotation.parts is not None:
+        revision = min(annotation.revision, record.revision)
+        cleaned = annotation.model_copy(update={"revision": revision})
+    elif before is not None and _same_route(annotation, before):
+        cleaned = annotation.model_copy(update={"revision": before.revision})
+    else:
+        cleaned = _old_overlay(annotation, record)
+    if cleaned.turn_at is not None and cleaned.turn_at >= len(cleaned.path):
+        cleaned = cleaned.model_copy(update={"turn_at": None})
+    return _with_unknown(cleaned, stored)
+
+
+def _on_locator(
+    annotation: DiveMapAnnotation, site: SiteRecord | None, kept: MapOrigin | None, moved: bool
+) -> DiveMapAnnotation:
+    """An overlay on the locator map of ``site``.
+
+    ``kept`` is the origin it was drawn with, ``moved`` says that this was at another site.
+    """
+    origin = annotation.locator or kept
+    if origin is not None and origin == kept and not moved:
+        return annotation.model_copy(update={"locator": origin})
+    if origin is None:
+        raise AnnotationError("An overlay on the locator map needs its position")
+    if site is None or not overlays.at_site(origin, site):
+        raise AnnotationError(
+            "This dive is drawn on the map of another site. Remove the drawing or keep the site"
+        )
+    return annotation
+
+
+def _same_route(annotation: DiveMapAnnotation, before: DiveMapAnnotation) -> bool:
+    fields = {"map_id", "route", "turn", "path", "turn_at", "parts", "turned"}
+    return annotation.model_dump(include=fields) == before.model_dump(include=fields)
+
+
+def _old_overlay(annotation: DiveMapAnnotation, record: SiteMapRecord) -> DiveMapAnnotation:
+    """An overlay without parts, on the revision of the map where all of it is there."""
     current = renamed(record)
     node_ids = {n.id for n in record.nodes}
     edge_keys = {frozenset((e.from_, e.to)) for e in record.edges}
@@ -848,20 +1007,49 @@ def clean_annotation(
     route = [leg for leg in legs if frozenset((leg.from_, leg.to)) in edge_keys]
     turn = current(annotation.turn) if annotation.turn is not None else None
     kept_turn = turn if turn in node_ids else None
-    intact = len(route) == len(legs) and kept_turn == turn
-    cleaned = annotation.model_copy(
-        update={
-            "revision": record.revision if intact else min(annotation.revision, record.revision),
-            "route": route,
-            "turn": kept_turn,
-            "turn_at": (
-                annotation.turn_at
-                if annotation.turn_at is not None and annotation.turn_at < len(annotation.path)
-                else None
-            ),
-        }
+    whole = len(route) == len(legs) and kept_turn == turn
+    if annotation.revision < record.revision and (not whole or annotation.path or annotation.pins):
+        return annotation
+    return annotation.model_copy(
+        update={"revision": record.revision, "route": route, "turn": kept_turn}
     )
-    return cleaned.model_dump(by_alias=True, mode="json")
+
+
+def _read_overlay(stored: dict[str, Any] | None) -> DiveMapAnnotation | None:
+    try:
+        return DiveMapAnnotation.model_validate(stored) if stored else None
+    except ValueError:
+        return None
+
+
+def _with_unknown(cleaned: DiveMapAnnotation, stored: dict[str, Any] | None) -> dict[str, Any]:
+    """The overlay as stored, with what a later version wrote into the one before it."""
+    data = cleaned.model_dump(by_alias=True, mode="json")
+    if not stored or stored.get("map_id") != cleaned.map_id:
+        return data
+    _keep_unknown(data, stored, DiveMapAnnotation)
+    for field, model in (("parts", OverlayPart), ("pins", DiveMapPin)):
+        before = {old.get("id"): old for old in _dicts(stored.get(field))}
+        for new in data.get(field) or ():
+            if (old := before.get(new["id"])) is None:
+                continue
+            _keep_unknown(new, old, model)
+            spots = {(p.get("x"), p.get("y")): p for p in _dicts(old.get("points"))}
+            for point in new.get("points") or ():
+                _keep_unknown(point, spots.get((point["x"], point["y"])) or {}, OverlayPoint)
+            legs = {(leg.get("at"), leg.get("kind")): leg for leg in _dicts(old.get("legs"))}
+            for leg in new.get("legs") or ():
+                _keep_unknown(leg, legs.get((leg["at"], leg["kind"])) or {}, OverlayLeg)
+    return data
+
+
+def _dicts(value: Any) -> list[dict[str, Any]]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _keep_unknown(new: dict[str, Any], old: dict[str, Any], model: type[ApiModel]) -> None:
+    known = {field.alias or name for name, field in model.model_fields.items()}
+    new.update({key: value for key, value in old.items() if key not in known})
 
 
 def tank_out(tank: TankRecord) -> TankOut:
@@ -959,12 +1147,18 @@ def apply_dive_in(store: Store, dive: DiveRecord | None, data: DiveIn) -> DiveRe
         raise ValueError(f"Unknown site {data.site_id!r}")
     site = store.sites.get(data.site_id) if data.site_id else None
     payload["country"] = site.country if site else payload.get("country")
-    payload["map_annotation"] = clean_annotation(store, data.map_annotation, data.site_id)
+    payload["map_annotation"] = clean_annotation(
+        store,
+        data.map_annotation,
+        data.site_id,
+        dive.map_annotation if dive else None,
+        dive.site if dive else None,
+    )
     payload["media"] = dive.media if dive else []
     payload["profiles"] = list(dive.profiles) if dive else []
     if data.profile is not None:
         samples = [s.model_dump(exclude_none=True) for s in data.profile]
-        name = f"manual_{data.number:05d}.json"
+        name = _manual_profile_name(store, dive, data.number)
         relative = store.save_profile(name, {"source": "manual", "samples": samples})
         payload["profiles"] = [relative]
     record = DiveRecord.model_validate(payload)
@@ -972,17 +1166,39 @@ def apply_dive_in(store: Store, dive: DiveRecord | None, data: DiveIn) -> DiveRe
     return record
 
 
-def setup_dive_counts(store: Store) -> dict[str, int]:
+def _manual_profile_name(store: Store, dive: DiveRecord | None, number: int) -> str:
+    """The dive's own ``manual_<number>`` file, else a name no file has yet.
+
+    A renumbered dive keeps its profile path, so the name of a number can be another dive's.
+    """
+    stem = f"manual_{number:05d}"
+    own = re.compile(rf"profiles/({stem}(_\d+)?\.json)")
+    if dive is not None:
+        others = {
+            path
+            for other in store.dives.values()
+            if other.number != dive.number
+            for path in other.profiles
+        }
+        for path in dive.profiles:
+            found = own.fullmatch(path)
+            if found and path not in others:
+                return found[1]
+    return free_profile_name(store, stem)
+
+
+def setup_dive_counts(store: Store, owner: bool) -> dict[str, int]:
+    """Dives per gear setup, over the dives the viewer may see."""
     counts: dict[str, int] = {}
     for dive in store.dives.values():
-        if dive.gear_setup:
+        if dive.gear_setup and viewable(dive, owner):
             counts[dive.gear_setup] = counts.get(dive.gear_setup, 0) + 1
     return counts
 
 
-def item_dive_counts(store: Store) -> dict[str, int]:
-    """Dives per gear item, via the setups the item is part of."""
-    per_setup = setup_dive_counts(store)
+def item_dive_counts(store: Store, owner: bool) -> dict[str, int]:
+    """Dives per gear item the viewer may see, via the setups the item is part of."""
+    per_setup = setup_dive_counts(store, owner)
     counts: dict[str, int] = {}
     for setup in store.gear_setups.values():
         for item_id in setup.items:

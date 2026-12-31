@@ -12,10 +12,12 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import uuid4
 
 from divelog_server.importers.shearwater import ShearwaterDive, gas_of
 from divelog_server.services.storage import get_storage
 from divelog_server.store.files import read_json
+from divelog_server.store.log_repo import ChangedError, Seen
 from divelog_server.store.models import DiveRecord
 from divelog_server.store.store import Store
 
@@ -376,7 +378,7 @@ async def apply(
     match: Match,
     *,
     import_id: str,
-    profile_name: str | Callable[[int], str],
+    profile_name: Callable[[int], str],
     dry_run: bool,
     planned: int,
     content_type: str = "application/xml",
@@ -388,7 +390,8 @@ async def apply(
 
     ``have`` only stores the raw logs. ``attach`` writes the profile, adds it, the dive numbers
     and ``flags`` to the matched dive. ``new`` creates a draft dive with the next free number.
-    A dry run writes nothing.
+    A dry run writes nothing. An attach changes the dive as stored at that moment, under its
+    lock, and no profile file that exists is written over.
 
     Parameters
     ----------
@@ -404,9 +407,9 @@ async def apply(
         The result of ``classify``.
     import_id : str
         The import the dive is written under.
-    profile_name : str or callable
-        The profile file name, or a function giving it for the number of the log dive the
-        profile belongs to.
+    profile_name : callable
+        Gives a free profile file name for the number of the log dive the profile belongs to;
+        called when the profile is written.
     dry_run : bool
         Only report the dive number.
     planned : int
@@ -425,6 +428,11 @@ async def apply(
     -------
     int
         The matched dive's number, or the new dive's (``planned`` on a dry run).
+
+    Raises
+    ------
+    KeyError
+        The matched dive was deleted or renumbered during the import.
     """
     if dry_run:
         return match.dive.number if match.dive is not None else planned
@@ -434,47 +442,86 @@ async def apply(
         await storage.put(key, data, content_type)
     if match.status == "have" and match.dive is not None:
         return match.dive.number
-    name_for = profile_name if callable(profile_name) else lambda _number: str(profile_name)
     payload = dive.profile()
     numbers = computer_numbers(dive)
     numbered = "+".join(str(n) for n in numbers)
     if match.dive is not None:
-        target = match.dive
-        payload["log_dive_no"] = target.number
-        relative = store.save_profile(name_for(target.number), payload)
-        if relative not in target.profiles:
-            target.profiles.append(relative)
-        target.computer.extend(n for n in numbers if n not in target.computer)
-        target.flags.extend(flag for flag in flags if flag not in target.flags)
-        target.import_id = import_id
-        if fill_empty:
-            _fill_empty(target, dive)
-        await store.save_dive(target, f"Attach {label} #{numbered} to dive #{target.number}")
-        return target.number
 
-    number = store.next_dive_number()
-    payload["log_dive_no"] = number
+        def attach(target: DiveRecord) -> DiveRecord:
+            payload["log_dive_no"] = target.number
+            relative = store.save_profile(profile_name(target.number), payload)
+            target.profiles.append(relative)
+            target.computer.extend(n for n in numbers if n not in target.computer)
+            target.flags.extend(flag for flag in flags if flag not in target.flags)
+            target.import_id = import_id
+            if fill_empty:
+                _fill_empty(target, dive)
+            return target
+
+        message = f"Attach {label} #{numbered} to dive #{match.dive.number}"
+        try:
+            found = Seen(match.dive, -1)
+            saved = await store.update_dive(match.dive.number, attach, message, seen=found)
+        except ChangedError:
+            raise KeyError(match.dive.number) from None
+        return saved.number
+
     gas, o2, he = gas_of(dive)
-    record = DiveRecord(
-        number=number,
-        date=dive.start.date(),
-        time_in=dive.time_in,
-        time_out=dive.time_out,
-        duration_min=max(dive.duration_min, 1),
-        max_depth_m=dive.max_depth_m,
-        avg_depth_m=dive.avg_depth_m,
-        water_temp_c=min(dive.temp_c, default=None),
-        gas=gas,
-        o2_pct=o2,
-        he_pct=he,
-        computer=numbers,
-        profiles=[store.save_profile(name_for(number), payload)],
-        flags=list(flags),
-        visibility="draft",
-        import_id=import_id,
+
+    def build() -> DiveRecord:
+        number = store.next_dive_number()
+        payload["log_dive_no"] = number
+        return DiveRecord(
+            number=number,
+            date=dive.start.date(),
+            time_in=dive.time_in,
+            time_out=dive.time_out,
+            duration_min=max(dive.duration_min, 1),
+            max_depth_m=dive.max_depth_m,
+            avg_depth_m=dive.avg_depth_m,
+            water_temp_c=dive.min_temp_c,
+            gas=gas,
+            o2_pct=o2,
+            he_pct=he,
+            computer=numbers,
+            profiles=[store.save_profile(profile_name(number), payload)],
+            flags=list(flags),
+            visibility="draft",
+            import_id=import_id,
+        )
+
+    record = await store.add_dive(
+        build, lambda added: f"Import {label} #{numbered} as draft dive #{added.number}"
     )
-    await store.save_dive(record, f"Import {label} #{numbered} as draft dive #{number}")
-    return number
+    return record.number
+
+
+def free_profile_name(store: Store, stem: str, suffix: str = "") -> str:
+    """A profile file name that no file has yet: ``<stem>.json``, else one with a suffix.
+
+    A dive keeps its profile path when it is renumbered, so a name after a dive number or a
+    computer's can be taken by another dive.
+
+    Parameters
+    ----------
+    store : Store
+        The log.
+    stem : str
+        The wanted name without ``.json``.
+    suffix : str
+        Tried as ``<stem>_<suffix>`` before plain counting.
+
+    Returns
+    -------
+    str
+        The file name, without the ``profiles/`` folder.
+    """
+    base = f"{stem}_{suffix}" if suffix else stem
+    candidates = [stem, *([base] if suffix else []), *(f"{base}_{k}" for k in range(2, 100))]
+    for candidate in candidates:
+        if not (store.root / "profiles" / f"{candidate}.json").exists():
+            return f"{candidate}.json"
+    return f"{base}_{uuid4().hex[:6]}.json"
 
 
 def _fill_empty(target: DiveRecord, dive: ShearwaterDive) -> None:
@@ -484,7 +531,7 @@ def _fill_empty(target: DiveRecord, dive: ShearwaterDive) -> None:
     if target.avg_depth_m is None:
         target.avg_depth_m = dive.avg_depth_m
     if target.water_temp_c is None:
-        target.water_temp_c = min(dive.temp_c, default=None)
+        target.water_temp_c = dive.min_temp_c
 
 
 def import_month() -> str:

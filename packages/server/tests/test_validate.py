@@ -419,6 +419,18 @@ def test_retired_ids_are_not_reused_and_renames_resolve(commons: Path) -> None:
     ]
 
 
+def test_a_kind_of_object_from_a_newer_version_is_a_warning(commons: Path) -> None:
+    path = commons / "maps" / "drawn" / f"{SITE}-1.json"
+    payload = read_json(path)
+    payload["nodes"][0] |= {"type": "object", "object_kind": "hoverboard"}
+    write_json(path, payload)
+    node = payload["nodes"][0]["id"]
+    found = validate_commons(commons)
+    assert not errors(found)
+    message = f"node {node!r}: unknown object_kind 'hoverboard'"
+    assert message in [p.message for p in warnings(found)]
+
+
 def test_rename_chains_resolve_to_the_last_name(commons: Path) -> None:
     path = commons / "maps" / "drawn" / f"{SITE}-1.json"
     write_json(path, {**read_json(path), "renamed_nodes": {"old-b": "mid-b", "mid-b": "b"}})

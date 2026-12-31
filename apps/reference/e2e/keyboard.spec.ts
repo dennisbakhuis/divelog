@@ -157,17 +157,23 @@ test.describe('keyboard only, signed in', () => {
     actions += 1;
     await expect(page).toHaveURL(/\/admin\/sites\/nld-keyboard-quarry\/maps$/);
     await expect(page.getByRole('tab', { name: /^Maps/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByText('new · not saved yet')).toBeVisible();
+    const editor = page.getByRole('dialog', { name: 'Map editor' });
+    await expect(editor.getByRole('application')).toBeVisible();
 
+    // The empty map is open; closing it leads to the start from OpenStreetMap.
+    await editor.getByRole('button', { name: 'Close', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    actions += 1;
+    await expect(editor).toHaveCount(0);
     await page.getByRole('button', { name: 'Start from OpenStreetMap' }).focus();
     await page.keyboard.press('Enter');
     actions += 1;
-    await expect(page.locator('.editor .line.shoreline')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Save map', exact: true }).focus();
+    await expect(editor.locator('.line.shoreline')).toHaveCount(1);
+    await editor.getByRole('button', { name: 'Save', exact: true }).focus();
     await page.keyboard.press('Enter');
     actions += 1;
-    await expect(page.getByText('Map saved').first()).toBeVisible();
-    expect(actions).toBeLessThanOrEqual(5);
+    await expect(editor.getByRole('status')).toHaveText('Saved');
+    expect(actions).toBeLessThanOrEqual(6);
   });
 
   test('the site workspace tabs move with the arrow keys', async ({ page }) => {
@@ -198,11 +204,14 @@ test.describe('keyboard only, signed in', () => {
     await page.goto('/admin/sites/nl-example-quarry/maps');
     await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: 'Blank stick map' }).click();
-    const canvas = page.getByRole('group', { name: 'Drawing canvas' });
-    await canvas.focus();
+    const editor = page.getByRole('dialog', { name: 'Map editor' });
+    await editor.getByRole('application').focus();
     await page.keyboard.press('?');
-    await expect(page.getByRole('switch', { name: 'Enable single-key shortcuts' })).toBeVisible();
+    const letters = editor.getByRole('checkbox', { name: 'Letters without Cmd' });
+    await expect(letters).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(letters).toHaveCount(0);
+    await expect(editor).toBeVisible();
   });
 });
 

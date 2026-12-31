@@ -13,6 +13,45 @@ the reference app image from this repository or your own SvelteKit site that mou
 The reference app assumes it is reached over HTTPS. Served over plain HTTP, set `ORIGIN` (for
 example `http://dives.lan:3000`), or SvelteKit's cross-site check refuses writes from the editor.
 
+## Who is the visitor
+
+Sign-in requests and signatures are limited per visitor address, so each part has to know the
+proxy in front of it:
+
+- The reference app sends the server the address it sees itself, and ignores what a visitor puts
+  in `X-Forwarded-For`. Behind a TLS proxy set `ADDRESS_HEADER: X-Forwarded-For` and `XFF_DEPTH`
+  (the number of proxies in front, usually `1`) on the app. Without them all visitors share one
+  limit, and the app logs a warning. With them a request that does not come through the proxy
+  fails.
+- The server believes the proxies named in `FORWARDED_ALLOW_IPS` or `TRUSTED_PROXY_IPS`. When a
+  proxy on the local network is in neither, it logs a warning and counts by the last address that
+  proxy forwards, unchecked.
+
+An IPv6 visitor is a whole /64. All visitors together get at most ten sign-in mails at once and
+then one per two minutes; they all go to `OWNER_EMAIL`.
+
+## How long a sign-in lasts
+
+A device stays signed in until it has not been used for `SESSION_DAYS` (90), and a year after
+signing in at the latest (`SESSION_MAX_DAYS`, 365). The end moves at most once a day. Both take 1
+to 3650 days, and the shorter one wins. A dive or a map being edited when the sign-in ends is kept:
+sign in from another tab and save again.
+
+"Sign out everywhere" in the editor, in the Menu on a phone and behind the arrow next to "Sign out"
+on a wide screen, ends the sign-in of every device and every sign-in link that is out
+(`POST /api/v1/auth/logout-everywhere`). Links that ask a buddy to sign a dive keep working.
+Sessions that ended and links that expired leave `STATE_DIR` with the next change to its file.
+
+## What the server refuses
+
+- A body over 256 KB (413). With the owner's session the admin API takes 4 MB, and the upload and
+  import routes `MAX_UPLOAD_BYTES` (20 MB by default) for the whole request plus 1 MB for its
+  envelope; a proxy in front of the server has to let that much through. Two uploads are received
+  at a time, and more wait their turn.
+- An admin write or a sign-out sent by a page of another origin (403), also from another hostname
+  of the same domain. `Sec-Fetch-Site` decides, else `Origin` has to be `SITE_URL` or the host of
+  the request. A program that sends neither header, such as curl, passes with a valid session.
+
 ## Volumes
 
 | Path in the server container | What | Backed up by |
@@ -20,7 +59,7 @@ example `http://dives.lan:3000`), or SvelteKit's cross-site check refuses writes
 | `/data/repo` | git checkout of the personal log (`DATA_ROOT`) | the git remote |
 | `/data/commons` | read-only git checkout of `divelog-sites` (`COMMONS_ROOT`), optional | upstream |
 | `/data/media` | media store when `STORAGE_BACKEND=local` (`MEDIA_ROOT`): uploads, scans, WebP variants, `tiles/` | your file backup, or use S3 |
-| `/data/state` | sessions, magic-link tokens, invites to sign a dive, lazily rendered variants (`STATE_DIR`) | nothing; losing it signs you out and ends open sign links |
+| `/data/state` | sessions, magic-link tokens, invites to sign a dive, lazily rendered variants, uploads in progress (`tmp/`), the git server's key when none was given (`STATE_DIR`) | nothing; losing it signs you out and ends open sign links |
 
 The container runs as uid 1001 and treats `/data/repo` and `/data/commons` as git safe
 directories, so a checkout owned by another user on the host still works.
@@ -30,7 +69,7 @@ directories, so a checkout owned by another user on the host still works.
 ```yaml
 services:
   divelog-server:
-    image: ghcr.io/<owner>/divelog-server:0.8.0
+    image: ghcr.io/<owner>/divelog-server:0.9.0
     restart: unless-stopped
     environment:
       SITE_NAME: Jane's dive log
@@ -60,7 +99,7 @@ services:
       - deploy_key
 
   web:
-    image: ghcr.io/<owner>/divelog-reference:0.8.0
+    image: ghcr.io/<owner>/divelog-reference:0.9.0
     restart: unless-stopped
     depends_on: [divelog-server]
     environment:
@@ -68,6 +107,9 @@ services:
       DIVELOG_SITE_NAME: Jane's dive log
       DIVELOG_OWNER_NAME: Jane
       DIVELOG_SITE_URL: https://dives.example.org
+      # The visitor's address, from the TLS proxy in front of this port.
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: "1"
     ports:
       - "3000:3000"
 
@@ -80,9 +122,52 @@ secrets:
 ```
 
 `FORWARDED_ALLOW_IPS: "*"` is safe only while port 8000 is not published, as above: the only
-client is the web container, whose `X-Forwarded-*` headers carry the visitor's host and scheme.
-Every server variable, with its default, is listed in
+client is the web container, whose `X-Forwarded-*` headers carry the visitor's address, host and
+scheme. Every server variable, with its default, is listed in
 [`packages/server/.env.example`](../packages/server/.env.example).
+
+### Memory for photos
+
+A photo takes far more memory while it is processed than its file has bytes. `PHOTO_MEMORY_MB`
+says how much one photo may take on top of the server itself; photos are processed one at a time.
+A photo that needs more is stored a little smaller (2800 or 2400 pixels long instead of 3200) when
+it then fits, and else refused with the advice to save it as JPEG or make it smaller. The default
+of 62 is for a container limited to 256 MB in which the server itself takes up to 198 MB. With a
+larger limit, raise it by the same amount.
+
+About how large a photo may be, in megapixels:
+
+| `PHOTO_MEMORY_MB` | Container | JPEG | Progressive JPEG | PNG | HEIC of a phone | HEIC in one piece | WebP |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 62 (default) | 256 MB | 179 | 12 | 54 | 77 | 5 | 54 |
+| 190 | 384 MB | 179 | 49 | 179 | 179 | 27 | 179 |
+| 318 | 512 MB | 179 | 87 | 179 | 179 | 49 | 179 |
+
+More than 179 megapixels is always refused, and a file over `MAX_UPLOAD_BYTES` too. Phones store a
+HEIC photo as a grid of small tiles, which are read a row at a time; some programs write it in one
+piece. With the default, HEIC over 51 megapixels and WebP over 5 are stored smaller than 3200
+pixels. A progressive JPEG without colour subsampling may have about half of what the table says,
+a lossless WebP 4 megapixels by default, a GIF 6 and a PNG with real transparency 30. A file with
+more than 8 MB beside its picture, such as metadata or a colour profile, is refused, and a colour
+profile over 1 MB is left out.
+
+Where the container has a memory limit, the server also looks at what is left of it before each
+photo. With too little left it waits a few seconds, then stores the photo smaller or refuses it,
+and logs `photo refused: it needs … MB and the container has … MB left`. Seeing that often means
+the limit is too low for the size of the log. It keeps 10 MB free, so with the server at 198 MB of
+256 MB a progressive JPEG of 12 megapixels only just fits, and may be refused while other uploads
+are busy. The process also gets a limit of its own while a photo is worked on, so a photo that takes
+more than expected fails by itself.
+
+The sizes of a photo in the commons are made when a visitor first asks for one. Those photos do not
+wait for memory: the visitor gets a 503, and the photo is tried again after a minute. An upload goes
+before them. An upload of which nothing arrives for 30 seconds ends with a 408.
+
+Uploads and working files go to `tmp/` in `STATE_DIR`, up to about 110 MB for a short time. The
+server makes that folder at the start, for its own user only, and empties it of what a crash left.
+`/tmp` may therefore be a `tmpfs`, and the container `read_only`. Keep `STATE_DIR` itself on disk: in
+memory those files would count as memory of the container. With a full disk an upload is refused
+(507) and nothing of it is stored.
 
 ## First start
 
@@ -91,7 +176,7 @@ git clone git@example.org:jane/divelog-data.git
 git clone https://github.com/<owner>/divelog-sites.git      # optional
 docker compose run --rm divelog-server divelog validate /data/repo
 docker compose up -d
-curl -s localhost:3000/api/v1/version   # {"version": ..., "format": 1, "api": 1}
+curl -s https://dives.example.org/api/v1/version   # {"version": ..., "format": 1, "api": 1}
 ```
 
 An empty log repository needs only a `divelog.yaml` (see [FORMAT.md](FORMAT.md)); dives
@@ -114,7 +199,28 @@ docker compose exec divelog-server divelog sites status /data/repo
 
 Every admin edit is written to the log checkout and committed; with `GIT_ENABLED=true` the
 server pushes with the deploy key mounted at `GIT_SSH_KEY_PATH` (`/run/secrets/deploy_key`).
-Give that key write access to the log repository only. The git remote is the backup of the
+Give that key write access to the log repository only.
+
+Over SSH the server has to know the key of the git server, or somebody in between could pose as
+it and receive the private log. Mount a `known_hosts` file at `/etc/ssh/ssh_known_hosts`, or
+anywhere else and name it in `GIT_SSH_KNOWN_HOSTS`; then no other key is accepted, for the log
+and for a commons over SSH. Make the file with `ssh-keyscan git.example.org > known_hosts` and
+compare the result with the fingerprints the git host publishes
+(`ssh-keygen -lf known_hosts`):
+
+```yaml
+    volumes:
+      - ./known_hosts:/etc/ssh/ssh_known_hosts:ro
+```
+
+Without such a file the first key seen is kept in `/data/state/known_hosts` and has to stay the
+same; delete that file when the git host changes its key.
+
+When a push or a pull brings in commits you made elsewhere, the server reads the changed files
+before anything else is written. A rebase that was cut off when the server stopped is undone at the
+next start and a pull is finished; the files as they were stay under `refs/divelog/saved`, and the
+server log says so. A dive file that cannot be read is never written over: repair it in another checkout, push,
+and pull from the admin bar. The git remote is the backup of the
 log; the commons is upstream's. Media in `/data/media` is not in git: back it up with your
 usual file backup or set `STORAGE_BACKEND=s3` with the `S3_*` variables.
 
@@ -161,6 +267,9 @@ CLI and copy or upload the result:
 docker compose run --rm divelog-server divelog tiles --dry-run
 divelog tiles --log ./divelog-data --media ./media --upload   # needs pmtiles on PATH
 ```
+
+Run it again after you made a site `region_only`: until then visitors get no tiles for the area
+that site was in, because the edges of the area give its position away.
 
 `divelog --help` lists the other tools: `validate [--base <ref>] [--strict]`, `schema
 export|openapi`, `sites split|status|access`, `import shearwater-pnf`, `sitemap-osm`,

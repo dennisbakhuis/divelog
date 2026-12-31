@@ -14,6 +14,7 @@ export type Slot = 'right' | 'left' | 'above' | 'below' | 'centre';
 /** Importance, most important first: the order in which labels claim space. */
 export const PRIORITY = {
   entry: 0,
+  wreck: 0.4,
   feature: 1,
   object: 2,
   measure: 3,
@@ -27,12 +28,19 @@ export type LabelCandidate = {
   options: { slot: Slot; box: LabelBox }[];
   /** A label that only shows under another one (a depth under a name) and goes when it goes. */
   parent?: string;
+  /** Someone put it where it is: it gets its first spot, whatever is there. */
+  fixed?: boolean;
+  /** Too important to drop: without a free spot it may lie over symbols, never over a label. */
+  must?: boolean;
   /** For a label with a parent: its options, made from the box the parent got. */
   follow?: (parent: LabelBox) => { slot: Slot; box: LabelBox }[];
 };
 
-/** Something labels must not cover, such as a symbol; `owner` may touch it (its own label). */
-export type Obstacle = LabelBox & { owner?: string };
+/**
+ * Something labels must not cover, such as a symbol; `owner` may touch it (its own label). Not
+ * even a label that has to be there may cover a `hard` one, such as the zoom buttons.
+ */
+export type Obstacle = LabelBox & { owner?: string; hard?: boolean };
 
 /**
  * A line labels should rather not cross, such as the dive route: a spot that crosses one costs its
@@ -79,6 +87,23 @@ export function around(
     { slot: 'above', box: { x: at.x - w / 2, y: at.y - gap - h, w, h } },
     { slot: 'below', box: { x: at.x - w / 2, y: at.y + gap, w, h } },
   ];
+}
+
+/**
+ * Four more spots over and under a symbol of radius `gap`, along its left or right side: room for
+ * a long name beside the edge of the view or another symbol.
+ */
+export function alongside(
+  at: Point,
+  w: number,
+  h: number,
+  gap: number,
+): { slot: Slot; box: LabelBox }[] {
+  return around(at, w, h, gap)
+    .slice(2)
+    .flatMap(({ slot, box }) =>
+      [at.x - gap, at.x + gap - w].map((x) => ({ slot, box: { ...box, x } })),
+    );
 }
 
 /** One spot centred on the anchor, as for a label along a line or inside an area. */
@@ -159,11 +184,17 @@ export function crosses(a: Point, b: Point, box: LabelBox): boolean {
   return true;
 }
 
+/** Far more labels than a screen can hold; the least important of a longer list are dropped. */
+export const MAX_LABELS = 1500;
+/** Labels times segments beyond which crossing lines is no longer weighed: it takes too long. */
+export const MAX_CROSSING_CHECKS = 5_000_000;
+
 /**
  * Greedy placement: candidates claim space by priority (ties keep their order). Each takes, of its
  * spots inside the frame that touch neither an obstacle nor a label placed before it, the one that
  * crosses the fewest segments (by weight), the earlier spot on a tie. A candidate with no free spot
- * is dropped, and so is every label that follows it.
+ * is dropped, and so is every label that follows it; one that `must` be there takes the spot that
+ * hides the fewest symbols.
  */
 export function placeLabels(
   candidates: LabelCandidate[],
@@ -172,11 +203,16 @@ export function placeLabels(
 ): Map<string, PlacedLabel> {
   const order = candidates
     .map((c, i) => ({ c, i }))
-    .sort((a, b) => a.c.priority - b.c.priority || a.i - b.i)
-    .map(({ c }) => c);
+    .sort(
+      (a, b) =>
+        Number(!!b.c.fixed) - Number(!!a.c.fixed) || a.c.priority - b.c.priority || a.i - b.i,
+    )
+    .map(({ c }) => c)
+    .slice(0, MAX_LABELS);
   const placed = new Map<string, PlacedLabel>();
   const taken: PlacedLabel[] = [];
-  const lines = segments.map((s) => ({
+  const weighed = order.length * segments.length <= MAX_CROSSING_CHECKS;
+  const lines = (weighed ? segments : []).map((s) => ({
     ...s,
     bounds: {
       x: Math.min(s.a.x, s.b.x),
@@ -196,13 +232,16 @@ export function placeLabels(
     }
     return sum;
   };
-  const free = (box: LabelBox, id: string, parent?: string) =>
+  const open = (box: LabelBox, parent?: string) =>
     (!frame || inside(box, frame)) &&
-    !taken.some((t) => t.id !== parent && overlaps(box, t.box, pad)) &&
-    !obstacles.some(
+    !taken.some((t) => t.id !== parent && overlaps(box, t.box, pad));
+  const under = (box: LabelBox, id: string, parent?: string) =>
+    obstacles.filter(
       (o) =>
         (o.owner === undefined || (o.owner !== id && o.owner !== parent)) && overlaps(box, o, 0),
     );
+  const free = (box: LabelBox, id: string, parent?: string) =>
+    open(box, parent) && !under(box, id, parent).length;
   for (const c of order) {
     let options = c.options;
     if (c.parent !== undefined) {
@@ -210,15 +249,27 @@ export function placeLabels(
       if (!host) continue;
       options = c.follow ? c.follow(host.box) : options;
     }
-    let pick: (typeof options)[number] | undefined;
+    let pick: (typeof options)[number] | undefined = c.fixed ? options[0] : undefined;
     let least = Infinity;
-    for (const o of options) {
+    for (const o of c.fixed ? [] : options) {
       if (!free(o.box, c.id, c.parent)) continue;
       const price = lines.length ? cost(o.box, c.id) : 0;
       if (price < least) {
         pick = o;
         least = price;
         if (price === 0) break;
+      }
+    }
+    if (!pick && c.must) {
+      for (const o of options) {
+        if (!open(o.box, c.parent)) continue;
+        const hidden = under(o.box, c.id, c.parent);
+        if (hidden.some((h) => h.hard)) continue;
+        const price = hidden.length + cost(o.box, c.id) / 100;
+        if (price < least) {
+          pick = o;
+          least = price;
+        }
       }
     }
     if (!pick) continue;

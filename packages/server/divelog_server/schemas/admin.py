@@ -74,12 +74,20 @@ class DiveTemplateOut(ApiModel):
     trip_for_date: TripOut | None = None
 
 
+class SignCount(ApiModel):
+    """How many of the buddies asked to sign a dive did; a buddy who signed counts as asked."""
+
+    signed: int
+    asked: int
+
+
 class AdminDiveRow(AdminDiveListItem):
     """A row of the paged dive list: the list row plus what its secondary links need."""
 
     time_in: str | None
     site_id: str | None
     trip: TripRef | None
+    signatures: SignCount | None = None
 
 
 class AdminDivePage(ApiModel):

@@ -3,7 +3,7 @@
  * (dev) or Caddy (prod) proxies /api/* to the backend on the same origin,
  * so the session cookie rides along without any CORS.
  */
-import { DEFAULT_CONFIG } from '#lib/core/dive/config.js';
+import { apiPath, DEFAULT_CONFIG } from '#lib/core/dive/config.js';
 
 let apiBase = DEFAULT_CONFIG.apiBase;
 
@@ -54,9 +54,12 @@ export class AdminApiError extends Error {
   }
 }
 
+/** A 413 without a message of the server comes from a proxy in front of it. */
+const TOO_LARGE = 'The file is too large to upload.';
+
 async function handle<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    let detail = response.statusText;
+    let detail = response.status === 413 ? TOO_LARGE : response.statusText;
     let fieldErrors: Record<string, string> = {};
     try {
       const body = (await response.json()) as { detail?: unknown };
@@ -68,7 +71,7 @@ async function handle<T>(response: Response): Promise<T> {
         fieldErrors = parseFieldErrors(body.detail);
       }
     } catch {
-      // keep status text
+      // keep the text for the status
     }
     throw new AdminApiError(response.status, detail, fieldErrors);
   }
@@ -76,17 +79,27 @@ async function handle<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** A path under the owner API, relative to the API base: `adminApi('dives', 650)`. */
+/** A path under the owner API from raw parts, encoded here: `adminApi('dives', 650)`. */
 export function adminApi(...segments: (string | number)[]): string {
-  return ['', 'admin', ...segments].join('/');
+  return apiPath('admin', ...segments);
 }
 
-export async function adminJson<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+/** How long a save may stay without an answer: Safari itself waits minutes. */
+export const SAVE_TIMEOUT_MS = 30_000;
+
+/** `timeout` (ms) gives up on a server that does not answer, with a `TimeoutError`. */
+export async function adminJson<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  timeout?: number,
+): Promise<T> {
   const response = await fetch(`${apiBase}${path}`, {
     method,
     headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
+    signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout),
   });
   return handle<T>(response);
 }

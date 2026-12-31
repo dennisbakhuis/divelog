@@ -5,7 +5,8 @@ from typing import Any, Literal
 from pydantic import Field, computed_field, field_validator
 
 from divelog_server.schemas.base import ApiModel
-from divelog_server.schemas.sitemap import DiveMapAnnotation, SiteMap
+from divelog_server.schemas.overlay import OverlayHelp
+from divelog_server.schemas.sitemap import DiveMapAnnotation, SiteMap, Sparse
 from divelog_server.services.markdown import render
 from divelog_server.store.manifest import normalise_licence
 from divelog_server.store.models import (
@@ -45,8 +46,15 @@ class TankOut(TankIn):
 AttachmentKind = Literal["photo", "scan", "map", "avatar", "video", "export"]
 
 
-class SiteMapOut(SiteMap):
-    """A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first."""
+class SiteMapOut(Sparse, SiteMap):
+    """A drawn map as stored; ``revision`` counts saves, ``changelog`` says why, newest first.
+
+    ``from_commons`` marks a shared map: it cannot be changed here, only copied. Visitors get
+    no ``underlay``, and no ``origin`` when the site is ``region_only``. ``retired_nodes`` and
+    ``renamed_nodes`` name the ids a new station may not get; the owner's alone, for the editor.
+    """
+
+    LEFT_OUT = frozenset({"retired_nodes", "renamed_nodes"})
 
     id: str
     site_id: str
@@ -54,15 +62,30 @@ class SiteMapOut(SiteMap):
     revision: int
     changelog: list[ChangeEntry] = Field(default_factory=list)
     updated_at: datetime | None
+    from_commons: bool = False
+    retired_nodes: list[str] | None = None
+    renamed_nodes: dict[str, str] | None = None
 
 
 class SiteMapIn(ApiModel):
+    """A drawing to save.
+
+    ``renamed_nodes`` (old id to new) names the stations that got another id with this change,
+    so that the overlays of the dives follow; it adds to the ones the map has.
+    """
+
     data: SiteMap
     note: str = Field(default="", max_length=200)
+    renamed_nodes: dict[str, str] = Field(default_factory=dict, max_length=2000)
 
 
-class MapRef(ApiModel):
-    """One map a site page can show, from any of the three collections."""
+class MapRef(Sparse):
+    """One map a site page can show, from any of the three collections.
+
+    ``needs_look`` counts the dives whose overlay on a drawn map needs a look; the owner's alone.
+    """
+
+    LEFT_OUT = frozenset({"needs_look"})
 
     ref: str
     collection: Literal["seed", "drawn", "reference"]
@@ -72,6 +95,7 @@ class MapRef(ApiModel):
     credit: str | None = None
     warning: str | None = None
     drawn: SiteMapOut | None = None
+    needs_look: int | None = None
 
 
 class AttachmentOut(ApiModel):
@@ -182,7 +206,7 @@ class PersonIn(ApiModel):
     email: str | None = Field(default=None, max_length=200)
     display: Display = "alias-or-first"
     notes: str | None = None
-    bio_md: str = ""
+    bio_md: str | None = None
 
 
 class Attribution(ApiModel):
@@ -571,7 +595,15 @@ class DivePrivate(ApiModel):
     area_raw: str | None
 
 
-class DiveOut(ApiModel):
+class DiveOut(Sparse):
+    """A dive as its page shows it.
+
+    ``overlay`` says how ``map_annotation`` stands on its map. When the map was drawn anew since,
+    ``map`` is the old one, which the overlay belongs on.
+    """
+
+    LEFT_OUT = frozenset({"overlay"})
+
     number: int
     title: str
     date: date
@@ -626,6 +658,7 @@ class DiveOut(ApiModel):
     annotation_stale: bool = False
     annotation_dropped_legs: int = 0
     map: SiteMapOut | None = None
+    overlay: OverlayHelp | None = None
     prev_number: int | None = None
     next_number: int | None = None
     prev_site_name: str | None = None
@@ -658,8 +691,13 @@ class DiveAdminOut(DiveOut):
     """One entry per entry of ``people_ids``, in that order; ``buddy_notes`` holds every note."""
 
 
-class AdminDiveListItem(ApiModel):
-    """One row of the editor's dive list: what the table shows, filters and sorts on."""
+class AdminDiveListItem(Sparse):
+    """One row of the editor's dive list: what the table shows, filters and sorts on.
+
+    ``needs_look`` is there when the map changed and the dive's overlay needs a look.
+    """
+
+    LEFT_OUT = frozenset({"needs_look"})
 
     number: int
     date: date
@@ -670,6 +708,13 @@ class AdminDiveListItem(ApiModel):
     tags: list[str]
     attachments: int
     visibility: str
+    needs_look: bool | None = None
+
+
+class DiveOverlayIn(ApiModel):
+    """The overlay of a dive on its own; None takes it away."""
+
+    map_annotation: DiveMapAnnotation | None
 
 
 class DiveIn(ApiModel):
@@ -744,13 +789,16 @@ class DivePatch(ApiModel):
     cover_attachment_id: str | None = None
 
 
-class SiteDiveRoute(ApiModel):
+class SiteDiveRoute(Sparse):
     """One logged dive's route on one of the site's drawn maps."""
+
+    LEFT_OUT = frozenset({"overlay"})
 
     number: int
     date: date
     title: str
     annotation: DiveMapAnnotation
+    overlay: OverlayHelp | None = None
 
 
 class TagStat(ApiModel):
@@ -949,6 +997,33 @@ class ImportDiveOut(ApiModel):
     parts: list[ImportPartOut] = Field(default_factory=list)
 
 
+class ImportMatchDive(ApiModel):
+    """One side of a possible match; ``time_in`` is ``HH:MM``."""
+
+    number: int | None
+    date: date
+    time_in: str | None
+    duration_min: float | None
+    max_depth_m: float | None
+    site: str | None
+
+
+class ImportMatchOut(ApiModel):
+    """A dive in the file that may be a logged one, for the owner to decide.
+
+    ``index`` names the dive in the ``choices`` of the request. ``agrees`` says what the two
+    share: only the number, or only the start. ``choice`` is what this run did with it, and
+    ``can_attach`` is false when the file has no profile or the logged dive already has one.
+    """
+
+    index: int
+    agrees: Literal["number", "start"]
+    in_file: ImportMatchDive
+    logged: ImportMatchDive
+    can_attach: bool
+    choice: Literal["new", "attach", "skip"]
+
+
 class ImportResult(ApiModel):
     """What an import did, or with ``dry_run`` what it would do; nothing is written then.
 
@@ -956,7 +1031,8 @@ class ImportResult(ApiModel):
     get), ``updated`` the dives a profile was attached to, ``skipped`` the dives already
     complete. ``dives_in_file`` counts the dives read, ``first_date``/``last_date`` span them.
     On a dry run ``import_id`` is empty and ``sites`` lists the sites that would be created.
-    A dive computer export lists its dives in ``dives``, oldest first.
+    A dive computer export lists its dives in ``dives``, oldest first. A Subsurface file lists
+    in ``matches`` the dives that agree with a logged one in number or start only.
     """
 
     import_id: str
@@ -971,6 +1047,7 @@ class ImportResult(ApiModel):
     first_date: date | None = None
     last_date: date | None = None
     dives: list[ImportDiveOut] = Field(default_factory=list)
+    matches: list[ImportMatchOut] = Field(default_factory=list)
 
 
 class ImportRecordOut(ApiModel):

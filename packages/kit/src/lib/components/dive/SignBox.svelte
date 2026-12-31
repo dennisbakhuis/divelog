@@ -1,5 +1,6 @@
 <script lang="ts">
   import { adminJson, AdminApiError } from '#lib/core/admin/client.js';
+  import { apiPath } from '#lib/core/dive/config.js';
   import { signedOn } from '#lib/core/dive/buddy-notes.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { SIGNATURE_LIMITS } from '#lib/core/dive/signature.js';
@@ -13,6 +14,7 @@
     signer,
     state: linkState,
     note = null,
+    mapHref = null,
     onsigned,
   }: {
     /** The sign token from the mailed link. */
@@ -22,6 +24,8 @@
     state: 'open' | 'used';
     /** The buddy's note, once signed. */
     note?: BuddyNote | null;
+    /** Where the dive's map is on the page, when it has one. */
+    mapHref?: string | null;
     /** Called with the stored note after a successful signing. */
     onsigned?: (note: BuddyNote) => void;
   } = $props();
@@ -75,7 +79,7 @@
     };
     try {
       const out = await adminJson<{ note: BuddyNote }>(
-        `/dive/sign/${encodeURIComponent(token)}`,
+        apiPath('dive', 'sign', token),
         'POST',
         body,
       );
@@ -95,7 +99,7 @@
   {#if signed}
     <h2 id="dl-sign-box-title" class="title">Thank you, {signer.first_name}</h2>
     <p class="line" role="status">
-      {signed.public
+      {signed.public && signer.public_name
         ? 'Your note is on the dive page.'
         : `Your note is kept for ${owner}; visitors of the dive page do not see it.`}
     </p>
@@ -115,6 +119,7 @@
     <h2 id="dl-sign-box-title" class="title">
       Hi {signer.first_name}, {owner} logged this dive with you. Sign it:
     </h2>
+    {#if mapHref}<a class="to-map" href={mapHref}>See the map of the dive</a>{/if}
     <form class="form" onsubmit={submit} novalidate>
       <Field
         label="Comment"
@@ -124,6 +129,7 @@
         {#snippet children(c)}
           <textarea
             {...c}
+            class="dl-textarea"
             bind:this={commentEl}
             bind:value={comment}
             rows="2"
@@ -141,9 +147,22 @@
         disabled={busy}
       />
       <label class="check">
-        <input type="checkbox" bind:checked={shown} disabled={busy} />
+        <input
+          type="checkbox"
+          bind:checked={shown}
+          disabled={busy}
+          aria-describedby="dl-sign-about"
+        />
         Show my note on the dive page
       </label>
+      <p class="line about" id="dl-sign-about">
+        {#if signer.public_name}
+          Visitors only see “{signer.public_name}”, never your last name. That name has a page with
+          links to your dives with {owner}. Want to change or hide something later? Ask {owner}.
+        {:else}
+          Visitors do not see your name, nor your note. Want to change that? Ask {owner}.
+        {/if}
+      </p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <button type="submit" class="dl-btn dl-btn-solid sign" disabled={busy}>
         {busy ? 'Signing…' : 'Sign the dive'}
@@ -169,6 +188,12 @@
   .line {
     margin: 0;
     color: var(--dl-color-text-muted);
+  }
+  .to-map {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 44px;
   }
   .form {
     display: flex;

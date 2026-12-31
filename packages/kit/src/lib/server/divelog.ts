@@ -50,8 +50,15 @@ export function createDivelog({
   backendUrl: BackendUrl;
   config: DivelogConfig;
 }): Divelog {
-  const client = createApi({ backendUrl });
   const urls = createUrls(config);
+  const client = createApi({
+    backendUrl,
+    signIn: (pathname) => {
+      const { base, login } = urls.admin;
+      const inEditor = pathname === base || pathname.startsWith(`${base}/`);
+      return inEditor && !pathname.startsWith(login()) ? login(pathname) : null;
+    },
+  });
   let cached: Promise<ServerVersion | null> | null = null;
 
   function serverVersion(fetchFn: Fetch = fetch): Promise<ServerVersion | null> {

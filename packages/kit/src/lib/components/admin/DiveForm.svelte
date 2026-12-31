@@ -1,11 +1,18 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import { beforeNavigate, goto, refreshAll } from '$app/navigation';
   import { resumeNavigation } from '#lib/components/dive/follow.js';
   import { page } from '$app/state';
-  import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
+  import { LOCATOR_MAP } from '#lib/core/dive/overlay.js';
+  import {
+    adminApi,
+    adminJson,
+    adminUpload,
+    AdminApiError,
+    SAVE_TIMEOUT_MS,
+  } from '#lib/core/admin/client.js';
   import {
     TEMPLATE_GROUPS,
     TEMPLATE_FIELDS,
@@ -41,6 +48,9 @@
   } from '#lib/core/admin/dive-input.js';
   import { draftNeighbours } from '#lib/core/admin/dive-list.js';
   import { slugify } from '#lib/core/admin/slug.js';
+  import { diaryName } from '#lib/core/admin/diary.js';
+  import { apiPath } from '#lib/core/dive/config.js';
+  import { PHOTO_TYPES, startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
   import type { SiteDraft } from '#lib/core/admin/site-create.js';
   import { DEFAULT_SITE_TYPE, waterDefault } from '#lib/core/dive/site-types.js';
   import type {
@@ -51,6 +61,7 @@
     DiveTemplateOut,
     GearSetup,
     MarkdownPreviewOut,
+    PersonDetail,
     PersonPrivate,
     Region,
     SignRequestsIn,
@@ -58,13 +69,19 @@
     Site,
     Trip,
   } from '#lib/core/dive/types.js';
-  import { buddyRows, signRequestsMessage } from '#lib/core/dive/buddy-notes.js';
+  import {
+    buddyRows,
+    listNames,
+    signRequestsMessage,
+    type BuddyRow,
+  } from '#lib/core/dive/buddy-notes.js';
   import { readFlag, writeFlag } from '#lib/core/admin/remembered-flag.js';
   import type { NewDiveParams } from '#lib/core/dive/config.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { toast } from '#lib/components/stores/toast.svelte.js';
   import { confirmDialog } from '#lib/core/ui/confirm.js';
   import { announce } from '#lib/core/ui/announce.js';
+  import { landOn, reveal, watchFocus } from '#lib/core/ui/focus.js';
   import type { ComboOption } from '#lib/core/ui/combobox.js';
   import Combobox from '#lib/components/ui/Combobox.svelte';
   import Dialog from '#lib/components/ui/Dialog.svelte';
@@ -72,11 +89,17 @@
   import Field from '#lib/components/ui/Field.svelte';
   import DiveRouteEditor from './DiveRouteEditor.svelte';
   import AnnotationStale from './AnnotationStale.svelte';
+  import {
+    divePhotos,
+    oldMapOf,
+    sitePlace,
+    tankLabels,
+  } from '#lib/components/overlay/dive-info.js';
   import CommonsSearch from './CommonsSearch.svelte';
   import SiteCreate from './SiteCreate.svelte';
-  import BuddyNotesPanel from './BuddyNotesPanel.svelte';
-  import { legLabel } from '#lib/core/dive/sharing.js';
-  import type { DiveMapAnnotation, MapEdgeRef } from '#lib/core/dive/sitemap.js';
+  import BuddyNotesPanel, { openForNewRequest } from './BuddyNotesPanel.svelte';
+  import DiaryEditor from './DiaryEditor.svelte';
+  import type { DiveMapAnnotation } from '#lib/core/dive/sitemap.js';
   import { getDivelog } from '#lib/core/dive/context.js';
 
   const { config, urls } = getDivelog();
@@ -139,19 +162,25 @@
   let form = $state(structuredClone(initial));
   let computerText = $state(initial.computer.join(', '));
   let saved = $state(formSnapshot(initial, initial.computer.join(', ')));
+  /** The overlay as the server has it. */
+  let storedOverlay = $state.raw(initial.map_annotation);
   let busy = $state(false);
   let error = $state('');
   let fieldErrors = $state<Record<string, string>>({});
   let savedAt = $state<Date | null>(null);
   let restoredAt = $state<string | null>(null);
+  /** The stored dive the changes in the form started from. */
+  let startedFrom = untrack(() => saved);
+  /** Restored changes started from an older version of the dive than the one stored now. */
+  let outdated = $state(false);
+  /** A new dive was sent and no answer came: it may be in the log all the same. */
+  let unanswered = false;
   let leaving = false;
 
   type Queued = { file: File; kind: Attachment['kind']; public: boolean };
   let queue = $state<Queued[]>([]);
   let queueKind = $state<Attachment['kind']>('photo');
-  let queuePublic = $state(true);
-
-  const dirty = $derived(formSnapshot(form, computerText) !== saved || queue.length > 0);
+  let queuePublic = $derived(startsPublic(queueKind));
 
   // ── Buddies signing: the checkbox by Save, the notes and requests of a saved dive ──
 
@@ -164,15 +193,17 @@
   let signRequests = $derived(dive?.sign_requests ?? []);
   const buddyList = $derived(buddyRows(form.people_ids, people, storedNotes, signRequests));
   const canAsk = $derived(form.people_ids.length > 0 && form.visibility !== 'draft');
-  const noEmail = $derived(buddyList.filter((row) => !row.email));
+  const noEmail = $derived(buddyList.filter((row) => row.state === 'no_email'));
 
+  // The remembered box is for new dives: on a stored one, correcting any field would otherwise
+  // mail the buddies of a dive of years ago.
   onMount(() => {
-    askBuddies = readFlag(ASK_KEY);
+    if (isNew) askBuddies = readFlag(ASK_KEY);
   });
 
   function rememberAsk(value: boolean) {
     askBuddies = value;
-    writeFlag(ASK_KEY, value);
+    if (isNew) writeFlag(ASK_KEY, value);
   }
 
   function firstNameOf(slug: string): string {
@@ -189,6 +220,10 @@
         body,
       );
       signRequests = result.sign_requests;
+      if (result.sent.length) {
+        openForNewRequest(number);
+        notesOpen = true;
+      }
       toast.show(signRequestsMessage(result, firstNameOf));
     } catch (err) {
       toast.show({
@@ -196,6 +231,226 @@
         message: `Asking buddies to sign failed: ${err instanceof AdminApiError ? err.message : 'no answer'}`,
       });
     }
+  }
+
+  // ── An e-mail address for a buddy who has none, without leaving the dive ──
+
+  /** Where the address is typed: the Buddy notes panel, or the hint by the Save button. */
+  type AddressPlace = 'notes' | 'ask';
+  type AddressEntry = { value: string; error: string; busy: boolean; place: AddressPlace };
+
+  /** What was typed and not saved yet, by person id. */
+  let addresses = $state<Record<string, AddressEntry>>({});
+  /** The buddies whose address field is open by the Save button. */
+  let addingAddress = $state<string[]>([]);
+  /** The address saves under way, by person id. */
+  const addressSaves: Partial<Record<string, Promise<boolean>>> = {};
+  let askBox = $state<HTMLInputElement>();
+
+  const addressId = (place: AddressPlace, id: string) => `dl-dive-${place}-email-${id}`;
+  const addAddressId = (id: string) => `dl-dive-add-email-${id}`;
+
+  function setAddress(id: string, change: Partial<AddressEntry>) {
+    const blank: AddressEntry = { value: '', error: '', busy: false, place: 'notes' };
+    addresses[id] = Object.assign(blank, addresses[id], change);
+  }
+
+  function forgetAddress(id: string) {
+    delete addresses[id];
+    addingAddress = addingAddress.filter((other) => other !== id);
+  }
+
+  /** Where the buddy has an address field now: the place it was typed in, if that still shows. */
+  function placeOf(row: BuddyRow): AddressPlace | null {
+    const shown: AddressPlace[] = [];
+    if (dive && !row.email && row.state !== 'signed') shown.push('notes');
+    if (canAsk && askBuddies && row.state === 'no_email' && addingAddress.includes(row.id))
+      shown.push('ask');
+    return shown.find((place) => place === addresses[row.id]?.place) ?? shown[0] ?? null;
+  }
+
+  /** The addresses typed and not saved; they belong to the person, not to the dive's backup. */
+  const typedAddresses = $derived(
+    buddyList.flatMap((row) => {
+      const place = addresses[row.id]?.value.trim() ? placeOf(row) : null;
+      return place ? [{ row, place }] : [];
+    }),
+  );
+
+  const dirty = $derived(
+    formSnapshot(form, computerText) !== saved || queue.length > 0 || typedAddresses.length > 0,
+  );
+
+  /** Open the field by the Save button; Safari shows the keyboard only for a focus in the tap. */
+  function typeAddress(id: string) {
+    flushSync(() => (addingAddress = [...addingAddress, id]));
+    document.getElementById(addressId('ask', id))?.focus();
+  }
+
+  /**
+   * Store the address with the person's other fields as they are now. The API replaces the
+   * whole person, and the people this form holds are as old as the page and lack the bio; only
+   * the owner's view of the person page has every field.
+   */
+  async function storeAddress(row: BuddyRow, email: string): Promise<PersonPrivate> {
+    const { person } = await adminJson<PersonDetail>(
+      apiPath('dive', 'people', row.slug),
+      'GET',
+      undefined,
+      SAVE_TIMEOUT_MS,
+    );
+    const current = person.private;
+    if (!current)
+      throw new AdminApiError(
+        401,
+        'You are signed out. Sign in from another tab, then save the address again.',
+      );
+    if (current.id !== row.id)
+      throw new AdminApiError(409, `${row.name} was changed elsewhere. Reload the page first.`);
+    return adminJson<PersonPrivate>(
+      adminApi('people', row.id),
+      'PUT',
+      {
+        first_name: current.first_name,
+        last_name: current.last_name,
+        alias: current.alias,
+        aliases: current.aliases,
+        email,
+        display: current.display,
+        notes: current.notes,
+        bio_md: person.bio_md ?? '',
+      },
+      SAVE_TIMEOUT_MS,
+    );
+  }
+
+  /** Save what was typed; a save already under way answers for both. */
+  function saveAddress(row: BuddyRow, place: AddressPlace, withDive = false): Promise<boolean> {
+    const running = addressSaves[row.id];
+    if (running) return running;
+    const save = sendAddress(row, place, withDive).finally(() => {
+      delete addressSaves[row.id];
+    });
+    addressSaves[row.id] = save;
+    return save;
+  }
+
+  /** `withDive`: the dive is saved next, so the focus stays and the mails may still follow. */
+  async function sendAddress(
+    row: BuddyRow,
+    place: AddressPlace,
+    withDive: boolean,
+  ): Promise<boolean> {
+    const inputId = addressId(place, row.id);
+    const input = document.getElementById(inputId) as HTMLInputElement | null;
+    const email = input?.value.trim() ?? '';
+    if (!email || !input?.checkValidity()) {
+      setAddress(row.id, {
+        error: email ? 'This is not an e-mail address' : 'Type an e-mail address',
+      });
+      input?.focus();
+      return false;
+    }
+    const free = watchFocus(input.closest('.address'));
+    setAddress(row.id, { error: '', busy: true });
+    try {
+      const person = await storeAddress(row, email);
+      // The server derives the slug again, and requests are named by it.
+      signRequests = signRequests.map((r) =>
+        r.person === row.slug ? { ...r, person: person.slug } : r,
+      );
+      people = people.map((p) => (p.id === person.id ? person : p));
+      forgetAddress(row.id);
+      toast.show({
+        kind: 'success',
+        message: `E-mail address of ${row.name} saved${withDive ? '' : '; no mail was sent'}`,
+      });
+      await tick();
+      if (free() && !withDive) focusAfterAddress(row, place);
+      return true;
+    } catch (err) {
+      const refused = err instanceof AdminApiError;
+      setAddress(row.id, {
+        busy: false,
+        error: refused
+          ? (err.fieldErrors.email ?? err.message)
+          : 'No connection. The address is not saved; try again.',
+      });
+      await tick();
+      if (free()) document.getElementById(inputId)?.focus();
+      return false;
+    }
+  }
+
+  /** Wait for a buddy who is being added, so the dive is not saved without them. */
+  async function finishAddingPerson(): Promise<boolean> {
+    if (!personSave) return true;
+    error = '';
+    busy = true;
+    try {
+      const problem = await personSave;
+      if (!problem) return true;
+      error = `Dive not saved: ${problem}`;
+      announce(error, { assertive: true });
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** What was started beside the dive goes first: a new buddy, then the typed addresses. */
+  async function finishBuddies(): Promise<boolean> {
+    return (await finishAddingPerson()) && (await saveTypedAddresses());
+  }
+
+  /** Save every typed address before the dive; one that fails is shown and stops the save. */
+  async function saveTypedAddresses(): Promise<boolean> {
+    error = '';
+    if (!typedAddresses.length) return true;
+    // The buddy can leave the dive, or the field be cancelled, while another address is saved.
+    const wanted = (id: string) => typedAddresses.some((typed) => typed.row.id === id);
+    busy = true;
+    try {
+      for (const { row, place } of typedAddresses) {
+        if (!wanted(row.id) || (await saveAddress(row, place, true)) || !wanted(row.id)) continue;
+        if (place === 'notes') notesOpen = true;
+        error = `Dive not saved: check the e-mail address for ${row.name}.`;
+        await tick();
+        const input = document.getElementById(addressId(place, row.id));
+        input?.focus();
+        const field = input?.closest('.dl-field');
+        // Only a field in the panel can lie behind the save bar; one in the bar moves along.
+        const cover = place === 'notes' ? formEl?.querySelector('.save-bar') : null;
+        if (field) reveal(field, cover);
+        announce(`Dive not saved. ${row.name}: ${addresses[row.id]?.error ?? ''}`, {
+          assertive: true,
+        });
+        return false;
+      }
+      return true;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** The field is gone: on to the buddy's Ask button, the next address, or the tick box. */
+  function focusAfterAddress(row: BuddyRow, place: AddressPlace) {
+    if (place === 'ask') {
+      const id = noEmail[0]?.id;
+      const next =
+        id &&
+        (document.getElementById(addAddressId(id)) ??
+          document.getElementById(addressId('ask', id)));
+      (next || askBox)?.focus({ preventScroll: true });
+      return;
+    }
+    const item = [...(formEl?.querySelectorAll<HTMLElement>('[data-buddy]') ?? [])].find(
+      (el) => el.dataset.buddy === row.id,
+    );
+    const next =
+      item?.querySelector<HTMLElement>('.actions button:not(:disabled)') ??
+      item?.querySelector<HTMLElement>('a');
+    next?.focus({ preventScroll: true });
   }
 
   function setNotePublic(person: string, value: boolean) {
@@ -226,7 +481,7 @@
     untrack(() => {
       if (!isNew || next === numberFrom) return;
       if (Number(form.number) === numberFrom) {
-        const clean = !dirty;
+        const clean = formSnapshot(form, computerText) === saved;
         form.number = next;
         if (clean) saved = formSnapshot(form, computerText);
       }
@@ -234,6 +489,15 @@
     });
   });
 
+  let routeEditor = $state<ReturnType<typeof DiveRouteEditor>>();
+  /** After the section took the state it was left in, which may be closed. */
+  const showKept = () => void tick().then(() => (open.map = true));
+
+  /** The editor is part of "On the map": in a closed section it would open unseen. */
+  function drawOnMap() {
+    open.map = true;
+    routeEditor?.draw();
+  }
   let open = $state<Record<DiveSection, boolean>>({
     essentials: true,
     gas: true,
@@ -376,8 +640,18 @@
     });
   });
 
-  /** Typing in a derived field takes it over; emptying it hands it back to the derivation. */
-  function takeOver(e: Event & { currentTarget: HTMLInputElement }): boolean {
+  // A draft that is only opened is not changed: what it derives at once belongs to it.
+  untrack(() => {
+    if (isNew) return;
+    if (durationAuto && derivedDuration !== null) form.duration_min = derivedDuration;
+    if (intervalAuto && derivedInterval !== null) form.surface_interval = derivedInterval;
+    if (waterAuto && derivedWater !== null) form.water_temp_c = derivedWater;
+    if (tripAuto && derivedTrip !== null) form.trip_id = derivedTrip;
+    saved = formSnapshot(form, computerText);
+  });
+
+  /** A derived field that is left empty follows its derivation again. */
+  function leftEmpty(e: Event & { currentTarget: HTMLInputElement }): boolean {
     return e.currentTarget.value.trim() === '';
   }
 
@@ -493,28 +767,37 @@
   );
 
   let addingPerson = $state(false);
+  /** The person being added now: resolves to '' once on the dive, else to what went wrong. */
+  let personSave: Promise<string> | null = null;
 
-  async function addPerson(name: string, close: () => void) {
+  function addPerson(name: string, close: () => void) {
     const text = name.trim();
     if (!text || addingPerson) return;
-    const [first, ...rest] = text.split(/\s+/);
     addingPerson = true;
+    personSave = sendPerson(text, close).finally(() => {
+      addingPerson = false;
+      personSave = null;
+    });
+  }
+
+  async function sendPerson(text: string, close: () => void): Promise<string> {
+    const [first, ...rest] = text.split(/\s+/);
     try {
-      const person = await adminJson<PersonPrivate>(adminApi('people'), 'POST', {
-        first_name: first,
-        last_name: rest.join(' ') || null,
-      });
+      const person = await adminJson<PersonPrivate>(
+        adminApi('people'),
+        'POST',
+        { first_name: first, last_name: rest.join(' ') || null },
+        SAVE_TIMEOUT_MS,
+      );
       if (!people.some((p) => p.id === person.id)) people = [...people, person];
       if (!form.people_ids.includes(person.id)) form.people_ids = [...form.people_ids, person.id];
       close();
       announce(`${person.name} added`);
+      return '';
     } catch (err) {
-      toast.show({
-        kind: 'error',
-        message: err instanceof AdminApiError ? err.message : 'Could not add the person',
-      });
-    } finally {
-      addingPerson = false;
+      const reason = err instanceof AdminApiError ? err.message : '';
+      toast.show({ kind: 'error', message: reason || 'Could not add the person' });
+      return `${text} could not be added${reason ? ` (${reason})` : ''}. Add them again, or save without them.`;
     }
   }
 
@@ -559,7 +842,35 @@
     if (setup && setupHasTemplate(setup) && !form.tanks.length && !form.suit) useSetup();
   }
 
-  // ── Story preview ──
+  // ── Diary ──
+
+  const diaryFacts = $derived({
+    site: sites.find((s) => s.id === form.site_id)?.name ?? null,
+    buddies: form.people_ids.flatMap((id) => {
+      const person = people.find((p) => p.id === id);
+      return (person && diaryName(person)) ?? [];
+    }),
+    duration: form.duration_min,
+    depth: form.max_depth_m,
+    water: form.water_temp_c,
+    visibility: form.visibility_m,
+  });
+
+  /**
+   * `#map`, `#story` and `#buddy-notes` (in the mail about a signature) in the address open
+   * their section; the browser does so only on a reload.
+   */
+  onMount(() => {
+    // `location` still names the page before this one when the form is reached by a link.
+    const section = (page.url.hash || location.hash).slice(1);
+    if (section === 'buddy-notes') notesOpen = true;
+    else if (section === 'map' || section === 'story') open[section] = true;
+    else return;
+    void tick().then(() => {
+      const el = document.getElementById(section);
+      if (el) landOn(el);
+    });
+  });
 
   let previewing = $state(false);
   let previewHtml = $state('');
@@ -588,6 +899,8 @@
 
   function markSaved(snapshot = formSnapshot(form, computerText)) {
     saved = snapshot;
+    startedFrom = snapshot;
+    storedOverlay = JSON.parse(snapshot).map_annotation;
     clearBackup(storageKey);
     restoredAt = null;
   }
@@ -595,7 +908,7 @@
   /** Keep what was typed but not saved in the session backup, at once. */
   function flushBackup(): boolean {
     if (leaving || formSnapshot(form, computerText) === saved) return false;
-    writeBackup(storageKey, form, computerText);
+    writeBackup(storageKey, form, computerText, undefined, startedFrom);
     return true;
   }
 
@@ -633,6 +946,7 @@
 
   async function persist(after: After = 'stay'): Promise<boolean> {
     unplaced = [];
+    if (!(await finishBuddies())) return false;
     if (form.tanks.some(isBlankTank)) form.tanks = form.tanks.filter((t) => !isBlankTank(t));
     const missing = validateEssentials(form);
     if (Object.keys(missing).length) {
@@ -651,6 +965,7 @@
           adminApi('dives', dive.number),
           'PUT',
           savePayload(form, computerText, dive, openedNotes),
+          SAVE_TIMEOUT_MS,
         );
         number = Number(form.number);
       } else {
@@ -658,6 +973,7 @@
           adminApi('dives'),
           'POST',
           savePayload(form, computerText, null),
+          SAVE_TIMEOUT_MS,
         );
         number = created.number;
       }
@@ -697,7 +1013,15 @@
         error = 'The server did not accept some fields.';
         await showErrors(err.fieldErrors);
       } else {
-        error = err instanceof AdminApiError ? err.message : 'Save failed';
+        if (!(err instanceof AdminApiError)) unanswered = !dive;
+        error =
+          err instanceof AdminApiError
+            ? err.status === 401
+              ? 'You are signed out. Your changes are kept in this browser. Sign in from another tab, then come back here and save.'
+              : unanswered && err.status === 409 && /already exists/i.test(err.message)
+                ? `${err.message}. Your earlier save probably did arrive: look in the log before you change the number.`
+                : err.message
+            : 'No connection. Your changes are kept in this browser; try again later.';
         announce(`Save failed: ${error}`, { assertive: true });
       }
       return false;
@@ -709,10 +1033,11 @@
   async function uploadQueued(number: number, files: Queued[]) {
     for (const q of files) {
       try {
-        await adminUpload(adminApi('dives', number, 'attachments'), q.file, {
-          kind: q.kind,
-          public: String(q.kind === 'scan' ? false : q.public),
-        });
+        await adminUpload(
+          adminApi('dives', number, 'attachments'),
+          q.file,
+          uploadFields(q.kind, q.public),
+        );
       } catch (err) {
         toast.show({
           kind: 'error',
@@ -729,28 +1054,21 @@
 
   /** Save as a draft; a save that does not go through keeps the visibility it had. */
   async function saveAsDraft() {
+    // Before the visibility changes: a draft has no address field by the Save button.
+    if (!(await finishBuddies())) return;
     const before = form.visibility;
     form.visibility = 'draft';
     if (!(await persist())) form.visibility = before;
   }
 
-  async function repin(annotation: DiveMapAnnotation, dropped: MapEdgeRef[]) {
-    const map = siteMaps.find((m) => m.id === annotation.map_id);
-    const pending = formSnapshot(form, computerText) !== saved;
+  /** The editor stored the overlay on its own: the rest of the form stays as it was. */
+  function overlaySaved(annotation: DiveMapAnnotation | null) {
+    const stored = (snapshot: string) =>
+      JSON.stringify({ ...JSON.parse(snapshot), map_annotation: annotation });
     form.map_annotation = annotation;
-    if (!dive) return;
-    if (pending) {
-      announce(`Route re-pinned to map revision ${annotation.revision}; save the dive to keep it`);
-      return;
-    }
-    const legs = dropped.map((leg) => legLabel(leg, map)).join(', ');
-    if (await persist())
-      toast.show({
-        kind: 'success',
-        message: `Route re-pinned to map revision ${annotation.revision}${
-          legs ? `; dropped ${legs}` : ''
-        }`,
-      });
+    storedOverlay = annotation;
+    saved = stored(saved);
+    startedFrom = stored(startedFrom);
   }
 
   async function remove() {
@@ -810,6 +1128,8 @@
       form = backup.form;
       computerText = backup.computerText;
       restoredAt = backup.savedAt;
+      startedFrom = backup.base ?? saved;
+      outdated = !isNew && startedFrom !== saved;
     } else if (backup) clearBackup(storageKey);
   });
 
@@ -817,7 +1137,10 @@
     const snapshot = formSnapshot(form, computerText);
     const key = storageKey;
     if (snapshot === saved) return;
-    const timer = setTimeout(() => writeBackup(key, form, computerText), 400);
+    const timer = setTimeout(
+      () => writeBackup(key, form, computerText, undefined, startedFrom),
+      400,
+    );
     return () => clearTimeout(timer);
   });
 
@@ -830,6 +1153,7 @@
     computerText = initial.computer.join(', ');
     useAutoFlags(initialAuto);
     saved = formSnapshot(form, computerText);
+    startedFrom = saved;
     clearBackup(storageKey);
     restoredAt = null;
     announce('Restored changes discarded');
@@ -935,12 +1259,24 @@
 
   let refreshing = $state(false);
 
+  async function freshSite(id: string) {
+    const fresh = await adminJson<Site>(adminApi('sites', id));
+    sites = sites.map((s) => (s.id === fresh.id ? fresh : s));
+    return fresh;
+  }
+
+  // The list of sites may be older than the map the dive is drawn on.
+  onMount(() => {
+    const on = form.map_annotation?.map_id;
+    if (site && on && on !== LOCATOR_MAP && !siteMaps.some((m) => m.id === on))
+      void freshSite(site.id).catch(() => {});
+  });
+
   async function refreshMaps() {
     if (!site) return;
     refreshing = true;
     try {
-      const fresh = await adminJson<Site>(adminApi('sites', site.id));
-      sites = sites.map((s) => (s.id === fresh.id ? fresh : s));
+      const fresh = await freshSite(site.id);
       const drawn = fresh.maps.filter((m) => m.collection === 'drawn' && m.drawn).length;
       announce(drawn ? `${drawn} drawn map${drawn === 1 ? '' : 's'}` : 'Still no drawn map');
     } catch (err) {
@@ -982,7 +1318,7 @@
 
   const VISIBILITY_HELP = {
     public: 'Shown on the public log and counted in the statistics.',
-    private: 'Counted in the statistics, but not shown on its own page or in lists.',
+    private: 'Counted in your own statistics only, and not shown to visitors.',
     draft: 'Not shown and not counted: for dives still to be completed.',
   } as const;
 
@@ -1000,10 +1336,11 @@
 {#if restoredAt}
   <div class="notice" role="status">
     <span>
-      Unsaved changes from {new Date(restoredAt).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
+      Unsaved changes from {new Date(restoredAt).toLocaleString([], {
+        dateStyle: 'medium',
+        timeStyle: 'short',
       })} were restored.
+      {#if outdated}The dive was saved elsewhere since then; saving these replaces that.{/if}
     </span>
 
     <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={discardRestored}>
@@ -1089,7 +1426,8 @@
             step="1"
             inputmode="numeric"
             bind:value={form.duration_min}
-            oninput={(e) => (durationAuto = takeOver(e))}
+            oninputcapture={() => (durationAuto = false)}
+            onchange={(e) => (durationAuto = leftEmpty(e))}
           />
         {/snippet}
         {#snippet extra()}
@@ -1176,6 +1514,10 @@
                 View {site.name}<span class="dl-visually-hidden">(new tab)</span>
                 <Icon name="external" />
               </a>
+              <!-- Unseen but in its place while "On the map" is open and shows the same button. -->
+              <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm draw" onclick={drawOnMap}>
+                Draw on the map
+              </button>
             {/if}
           </div>
         {/snippet}
@@ -1516,8 +1858,11 @@
               type="text"
               autocomplete="off"
               bind:value={form.surface_interval}
-              oninput={(e) => (intervalAuto = takeOver(e))}
-              onchange={() => (form.surface_interval = normalizeInterval(form.surface_interval))}
+              oninputcapture={() => (intervalAuto = false)}
+              onchange={(e) => {
+                intervalAuto = leftEmpty(e);
+                form.surface_interval = normalizeInterval(form.surface_interval);
+              }}
             />
           {/snippet}
           {#snippet extra()}
@@ -1550,6 +1895,14 @@
             />
           {/snippet}
         </Field>
+        <Field
+          label="Computer records"
+          id={fieldId('computer')}
+          error={err('computer')}
+          hint="Perdix dive numbers, e.g. 457, 458"
+        >
+          {#snippet children(c)}<input {...c} type="text" bind:value={computerText} />{/snippet}
+        </Field>
       </div>
     </div>
   </Disclosure>
@@ -1576,7 +1929,8 @@
             type="number"
             step="0.5"
             bind:value={form.water_temp_c}
-            oninput={(e) => (waterAuto = takeOver(e))}
+            oninputcapture={() => (waterAuto = false)}
+            onchange={(e) => (waterAuto = leftEmpty(e))}
           />
         {/snippet}
       </Field>
@@ -1670,15 +2024,24 @@
   >
     <div class="stack on-map" id="map" data-section="map">
       {#if site}
-        <AnnotationStale annotation={form.map_annotation} maps={siteMaps} {busy} onRepin={repin} />
-
-        {#if siteMaps.length || form.map_annotation}
-          <DiveRouteEditor
-            maps={siteMaps}
-            value={form.map_annotation}
-            onChange={(a) => (form.map_annotation = a)}
-          />
-        {/if}
+        <AnnotationStale help={dive?.overlay ?? null} />
+        <DiveRouteEditor
+          bind:this={routeEditor}
+          maps={siteMaps}
+          value={form.map_annotation}
+          onChange={(a) => (form.map_annotation = a)}
+          siteId={site.id}
+          place={sitePlace(site)}
+          number={dive?.number ?? null}
+          saved={storedOverlay}
+          help={dive?.overlay ?? null}
+          oldMap={dive ? oldMapOf(dive) : null}
+          photos={divePhotos(dive?.attachments ?? [])}
+          tanks={tankLabels(form.tanks)}
+          viewHref={dive ? `${urls.dive(dive.number)}#dive-map` : undefined}
+          onSaved={overlaySaved}
+          onKept={showKept}
+        />
         <div class="row">
           {#if !siteMaps.length}
             <p class="muted">No drawn map for {site.name} yet.</p>
@@ -1703,7 +2066,10 @@
           <span class="muted">after drawing one in another tab</span>
         </div>
       {:else}
-        <p class="muted">Pick a site first to mark the route on one of its maps.</p>
+        <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" disabled>
+          Draw on the map
+        </button>
+        <p class="muted">Pick a site first to draw the route on one of its maps.</p>
       {/if}
     </div>
   </Disclosure>
@@ -1715,7 +2081,7 @@
     count={filledCount(form, 'story') || null}
     class="section"
   >
-    <div class="stack" data-section="story">
+    <div class="stack" id="story" data-section="story">
       <div class="grid">
         <Field label="Title" id={fieldId('title')} error={err('title')} class="wide">
           {#snippet children(c)}
@@ -1728,11 +2094,14 @@
             />
           {/snippet}
         </Field>
+        <Field label="Guide" id={fieldId('guide')} error={err('guide')}>
+          {#snippet children(c)}<input {...c} type="text" bind:value={form.guide} />{/snippet}
+        </Field>
         <Field label="Course / purpose" id={fieldId('course')} error={err('course')} class="wide">
           {#snippet children(c)}<input {...c} type="text" bind:value={form.course} />{/snippet}
         </Field>
       </div>
-      <Field label="Story (markdown)" id={fieldId('body_md')} error={err('body_md')}>
+      <Field label="Diary" id={fieldId('body_md')} error={err('body_md')}>
         {#snippet children(c)}
           {#if previewing}
             <div class="preview dl-prose" aria-live="polite">
@@ -1742,10 +2111,14 @@
                 {@html previewHtml}
               {/if}
             </div>
-            <textarea {...c} hidden rows="8" bind:value={form.body_md}></textarea>
-          {:else}
-            <textarea {...c} rows="8" bind:value={form.body_md}></textarea>
           {/if}
+          <DiaryEditor
+            bind:value={form.body_md}
+            control={c}
+            facts={diaryFacts}
+            profile={dive?.profile}
+            hidden={previewing}
+          />
         {/snippet}
         {#snippet extra()}
           <button
@@ -1817,9 +2190,6 @@
   >
     <div class="grid" data-section="private">
       <p class="muted wide">Kept in the log, never shown on the public pages.</p>
-      <Field label="Guide" id={fieldId('guide')} error={err('guide')}>
-        {#snippet children(c)}<input {...c} type="text" bind:value={form.guide} />{/snippet}
-      </Field>
       <Field label="Operator / centre" id={fieldId('operator')} error={err('operator')}>
         {#snippet children(c)}<input {...c} type="text" bind:value={form.operator} />{/snippet}
       </Field>
@@ -1831,14 +2201,6 @@
       </Field>
       <Field label="Sketch on the page" id={fieldId('sketch')} error={err('sketch')}>
         {#snippet children(c)}<input {...c} type="text" bind:value={form.sketch} />{/snippet}
-      </Field>
-      <Field
-        label="Computer records"
-        id={fieldId('computer')}
-        error={err('computer')}
-        hint="Perdix dive numbers, e.g. 457, 458"
-      >
-        {#snippet children(c)}<input {...c} type="text" bind:value={computerText} />{/snippet}
       </Field>
     </div>
   </Disclosure>
@@ -1881,17 +2243,80 @@
     </div>
   </Disclosure>
 
+  {#snippet addressField(row: BuddyRow, place: AddressPlace)}
+    {const entry = $derived(addresses[row.id])}
+    <div class="address">
+      <Field
+        label="E-mail address for {row.name}"
+        id={addressId(place, row.id)}
+        error={entry?.error}
+      >
+        {#snippet children(c)}
+          <input
+            {...c}
+            type="email"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            value={entry?.value ?? ''}
+            readonly={entry?.busy || busy}
+            oninput={(e) => setAddress(row.id, { value: e.currentTarget.value, error: '', place })}
+            onkeydown={(e) => {
+              if (e.key !== 'Enter' || e.isComposing) return;
+              e.preventDefault();
+              void saveAddress(row, place);
+            }}
+          />
+        {/snippet}
+      </Field>
+      <div class="address-actions">
+        <button
+          type="button"
+          class="dl-btn dl-btn-ghost dl-btn-sm"
+          disabled={entry?.busy}
+          onclick={() => saveAddress(row, place)}
+        >
+          {entry?.busy ? 'Saving…' : 'Save address'}
+          <span class="dl-visually-hidden">for {row.name}</span>
+        </button>
+        {#if place === 'ask'}
+          <button
+            type="button"
+            class="dl-btn dl-btn-ghost dl-btn-sm"
+            disabled={entry?.busy}
+            onclick={async () => {
+              forgetAddress(row.id);
+              await tick();
+              document.getElementById(addAddressId(row.id))?.focus({ preventScroll: true });
+            }}
+          >
+            Cancel
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/snippet}
+
   {#if dive && buddyList.length}
-    <BuddyNotesPanel
-      number={dive.number}
-      rows={buddyList}
-      choices={form.buddy_notes}
-      draft={isDraft}
-      bind:open={notesOpen}
-      onpublic={setNotePublic}
-      onrequests={(next) => (signRequests = next)}
-      ondeleted={forgetNote}
-    />
+    <div id="buddy-notes">
+      <BuddyNotesPanel
+        number={dive.number}
+        rows={buddyList}
+        choices={form.buddy_notes}
+        draft={isDraft}
+        savedPeople={dive.people_ids}
+        bind:open={notesOpen}
+        onpublic={setNotePublic}
+        onrequests={(next) => {
+          signRequests = next;
+          // A reload after a save may still be on its way with the old requests: this one wins.
+          void refreshAll();
+        }}
+        ondeleted={forgetNote}
+      >
+        {#snippet address(row)}{@render addressField(row, 'notes')}{/snippet}
+      </BuddyNotesPanel>
+    </div>
   {/if}
 
   {#if attachments}
@@ -1917,7 +2342,7 @@
             <input
               type="file"
               multiple
-              accept={queueKind === 'photo' ? 'image/*' : undefined}
+              accept={queueKind === 'photo' ? PHOTO_TYPES : undefined}
               class="dl-visually-hidden"
               onchange={queueFiles}
             />
@@ -1927,7 +2352,7 @@
               <span class="dl-btn dl-btn-ghost dl-btn-sm">Take a photo</span>
               <input
                 type="file"
-                accept="image/*"
+                accept={PHOTO_TYPES}
                 capture="environment"
                 class="dl-visually-hidden"
                 onchange={queueFiles}
@@ -1990,6 +2415,7 @@
       <label class="check ask">
         <input
           type="checkbox"
+          bind:this={askBox}
           bind:checked={askBuddies}
           onchange={(e) => rememberAsk(e.currentTarget.checked)}
           aria-describedby={askBuddies && noEmail.length ? 'dl-dive-ask-hint' : undefined}
@@ -1998,13 +2424,24 @@
       </label>
       {#if askBuddies && noEmail.length}
         <span class="ask-hint" id="dl-dive-ask-hint">
-          No e-mail address for {#each noEmail as row, i (row.id)}{i
-              ? i === noEmail.length - 1
-                ? ' and '
-                : ', '
-              : ''}<a href={urls.admin.person(encodeURIComponent(row.id))}>{row.name}</a>{/each}, so
-          not asked.
+          No e-mail address for {listNames(noEmail.map((row) => row.name))}, so not asked.
         </span>
+        <div class="ask-addresses">
+          {#each noEmail as row (row.id)}
+            {#if addingAddress.includes(row.id)}
+              {@render addressField(row, 'ask')}
+            {:else}
+              <button
+                type="button"
+                class="dl-btn dl-btn-ghost dl-btn-sm"
+                id={addAddressId(row.id)}
+                onclick={() => typeAddress(row.id)}
+              >
+                Add address for {row.name}
+              </button>
+            {/if}
+          {/each}
+        </div>
       {/if}
     {/if}
     <span class="status" role="status">
@@ -2299,6 +2736,9 @@
     align-items: center;
     gap: var(--dl-space-2);
   }
+  :global(form:has(details[open] #map)) .draw {
+    visibility: hidden;
+  }
   .save-bar {
     display: flex;
     gap: var(--dl-space-2);
@@ -2333,11 +2773,45 @@
     .save-bar .ask {
       min-height: var(--dl-tap-min, 44px);
     }
+    /* A stuck bar does not scroll, so a field in it could stay behind the keyboard. */
+    .save-bar:has(.ask-addresses :focus) {
+      position: static;
+    }
   }
   .ask-hint {
     flex-basis: 100%;
     font-size: var(--dl-text-label);
     color: var(--dl-color-text-muted);
+  }
+  .ask-addresses {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dl-space-2);
+  }
+  .address {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--dl-space-2);
+    max-width: 32rem;
+  }
+  .ask-addresses .address {
+    flex: 1 1 100%;
+  }
+  .address > :global(.dl-field) {
+    flex: 1 1 14rem;
+  }
+  /* Above the input: what is under it can lie behind a phone's keyboard. */
+  .address :global(.dl-field-error) {
+    order: -1;
+  }
+  #buddy-notes {
+    scroll-margin-top: calc(var(--dl-admin-bar-h, 0px) + 8px);
+  }
+  .address-actions {
+    display: flex;
+    gap: var(--dl-space-2);
   }
   .unsaved,
   .saved {

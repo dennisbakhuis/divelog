@@ -1,9 +1,21 @@
 <script lang="ts">
   import MapGlyph from './MapGlyph.svelte';
-  import { legendFor, legendKey, type SiteMap } from '#lib/core/dive/sitemap.js';
+  import MarkFlag from './MarkFlag.svelte';
+  import { diveLegend, legendFor, legendKey, type SiteMap } from '#lib/core/dive/sitemap.js';
+  import type { OverlayView } from '#lib/core/dive/overlay-view.js';
 
-  let { map }: { map: SiteMap } = $props();
-  const entries = $derived(legendFor(map));
+  let {
+    map,
+    dive = null,
+  }: {
+    map: SiteMap;
+    /** The dive drawn on it: the key then names its kinds of legs and marks too. */
+    dive?: Pick<OverlayView, 'pieces' | 'shown'> | null;
+  } = $props();
+  const entries = $derived([
+    ...(dive ? diveLegend(dive.pieces, dive.shown.pins) : []),
+    ...legendFor(map),
+  ]);
 </script>
 
 {#if entries.length}
@@ -24,6 +36,13 @@
               <line class="edge {entry.style}" x1="-11" y1="0" x2="11" y2="0" />
             {:else if entry.kind === 'line'}
               <path class="line {entry.line}" d="M-11 4 Q-4 -6 2 0 T11 -3" />
+            {:else if entry.kind === 'leg'}
+              <line class="leg {entry.leg}" x1="-10" y1="0" x2="10" y2="0" />
+              {#if entry.leg === 'scooter'}
+                <line class="leg core" x1="-10" y1="0" x2="10" y2="0" />
+              {/if}
+            {:else if entry.kind === 'mark'}
+              <g transform="translate(0 12)"><MarkFlag kind={entry.mark} k={0.75} /></g>
             {:else}
               <rect class="area {entry.area}" x="-9" y="-7" width="18" height="14" rx="2" />
             {/if}
@@ -70,6 +89,21 @@
   }
   .sample.depth {
     color: var(--dl-color-accent);
+  }
+  .leg {
+    stroke: var(--dl-color-accent2);
+    stroke-width: 4px;
+    stroke-linecap: round;
+  }
+  .leg.scooter {
+    stroke-width: 7px;
+  }
+  .leg.surface {
+    stroke-dasharray: 1 8;
+  }
+  .leg.core {
+    stroke: var(--map-bg);
+    stroke-width: 2.5px;
   }
   .edge {
     stroke: var(--dl-color-accent);
@@ -127,13 +161,13 @@
     stroke-dasharray: 2 3;
   }
   .area.sand {
-    fill: color-mix(in srgb, var(--dl-color-text) 10%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-text) 35%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-sand) 26%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-sand) 80%, transparent);
     stroke-dasharray: 1 3;
   }
   .area.shallows {
-    fill: color-mix(in srgb, var(--dl-color-accent) 14%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-accent) 50%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-accent) 24%, transparent);
+    stroke: color-mix(in srgb, var(--dl-color-accent) 70%, transparent);
   }
   .area.wall {
     fill: color-mix(in srgb, var(--dl-color-text) 8%, transparent);
@@ -145,12 +179,13 @@
     stroke: var(--dl-color-text);
   }
   .area.reeds {
-    fill: color-mix(in srgb, var(--dl-color-success) 16%, transparent);
+    fill: color-mix(in srgb, var(--dl-color-success) 22%, transparent);
     stroke: color-mix(in srgb, var(--dl-color-success) 70%, transparent);
     stroke-dasharray: 4 2;
   }
   .area.other {
-    fill: color-mix(in srgb, var(--dl-color-text) 8%, transparent);
-    stroke: color-mix(in srgb, var(--dl-color-text) 40%, transparent);
+    fill: color-mix(in srgb, var(--dl-tag-night) 26%, transparent);
+    stroke: var(--dl-tag-night);
+    stroke-dasharray: 6 2 1 2;
   }
 </style>

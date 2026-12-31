@@ -81,6 +81,20 @@ describe('DiveTable rows', () => {
     expect(target.querySelector('.cover')?.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('has the section in the name of the link when it is seen there', () => {
+    for (const over of [
+      { section: 'Main line' },
+      { section: 'Main line', title: 'Wakulla' },
+      { title: 'Wakulla' },
+    ]) {
+      const row = table({ dives: [dive(over)] }).querySelector('.row-link')!;
+      const seen = row.textContent!.replace(/\s*·\s*/g, ' · ').trim();
+      expect(row.getAttribute('aria-label')).toBe(`Dive #650, ${seen}, 8 Feb 2026`);
+      destroy?.();
+      destroy = undefined;
+    }
+  });
+
   it('leaves the trip to the month header when grouped by month', () => {
     const target = table({ dives: [dive()], groupBy: 'month' });
     expect(target.querySelector('.month')?.textContent).toContain('February 2026');

@@ -1,9 +1,13 @@
 """Owner-written Markdown rendered to sanitised HTML for the ``*_html`` fields of the API.
 
 ``markdown-it-py`` with raw HTML disabled does the rendering; ``nh3`` then removes everything
-outside a small allowlist, so no text an author types can inject markup or script. Headings are
-shifted one level down (``#`` becomes ``h2``) because the page title is the only ``h1``.
+outside a small allowlist, so no text an author types can inject markup or script. An image is
+shown only from ``/media/``, so a page never makes a visitor's browser call another host.
+Headings are shifted one level down (``#`` becomes ``h2``) because the page title is the only
+``h1``.
 """
+
+from urllib.parse import unquote
 
 import nh3
 from markdown_it import MarkdownIt
@@ -54,14 +58,30 @@ def _shift_headings(state: StateCore) -> None:
             token.tag = f"h{level}"
 
 
-def _image_scheme_filter(element: str, attribute: str, value: str) -> str | None:
-    if element == "img" and attribute == "src" and value.lower().startswith("mailto:"):
+def is_own_image(url: str) -> bool:
+    """Whether an image address is a file this server serves under ``/media/``."""
+    return url.startswith("/media/") and ".." not in unquote(url)
+
+
+def _image_filter(element: str, attribute: str, value: str) -> str | None:
+    if element == "img" and attribute == "src" and not is_own_image(value):
         return None
     return value
 
 
 _md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 _md.core.ruler.push("shift_headings", _shift_headings)
+
+
+def foreign_images(text: str) -> list[str]:
+    """The addresses of the images in ``text`` that :func:`render` does not show."""
+    sources = [
+        str(child.attrs.get("src", ""))
+        for token in _md.parse(text)
+        for child in token.children or []
+        if child.type == "image"
+    ]
+    return [source for source in sources if not is_own_image(source)]
 
 
 def render(text: str | None) -> str | None:
@@ -87,5 +107,5 @@ def render(text: str | None) -> str | None:
         attributes=ATTRIBUTES,
         url_schemes=URL_SCHEMES,
         link_rel="noopener",
-        attribute_filter=_image_scheme_filter,
+        attribute_filter=_image_filter,
     ).strip()

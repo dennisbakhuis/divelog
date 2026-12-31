@@ -144,7 +144,7 @@ describe('public loaders', () => {
     };
     const signPage = {
       state: 'open',
-      signer: { slug: 'alex', first_name: 'Alex' },
+      signer: { slug: 'alex', first_name: 'Alex', public_name: 'Alex' },
       expires_at: '2026-11-01T10:00:00Z',
       note: null,
       dive: privateDive,
@@ -164,7 +164,7 @@ describe('public loaders', () => {
         state: 'open',
         number: 9,
         token: 't0k',
-        signer: { slug: 'alex', first_name: 'Alex' },
+        signer: { slug: 'alex', first_name: 'Alex', public_name: 'Alex' },
         expires_at: '2026-11-01T10:00:00Z',
         note: null,
       });
@@ -184,14 +184,13 @@ describe('public loaders', () => {
       expect(event.setHeaders).not.toHaveBeenCalled();
     });
 
-    it('loads the page as usual when the token belongs to another dive', async () => {
-      const divelog = fakeDivelog({
-        [signUrl('t0k')]: signPage,
-        [`${API}/dives/7`]: { ...privateDive, number: 7, visibility: 'public' },
-      });
-      const data = await diveRoute.load(divelog, ['7'], fakeEvent('/dive/7?sign=t0k'));
-      expect(data.dive.number).toBe(7);
-      expect(data.signing).toBeNull();
+    it('follows a dive that got another number after the mail went out', async () => {
+      const divelog = fakeDivelog({ [signUrl('t0k')]: signPage });
+      notFound(divelog);
+      expect(
+        await thrown(diveRoute.load(divelog, ['7'], fakeEvent('/dive/7?sign=t0k'))),
+      ).toMatchObject({ status: 303, location: '/dive/9?sign=t0k' });
+      expect(divelog.apiOrError).not.toHaveBeenCalled();
     });
 
     it('marks an expired or unknown token on a public dive', async () => {
@@ -204,12 +203,25 @@ describe('public loaders', () => {
       expect(data.signing).toEqual({ state: 'expired', number: 7 });
     });
 
-    it('404s an expired token on a private dive', async () => {
+    it('says that the link expired when a visitor cannot see the dive', async () => {
       const divelog = fakeDivelog({ [signUrl('old')]: new ApiError(410, 'gone') });
       notFound(divelog);
       expect(
         await thrown(diveRoute.load(divelog, ['9'], fakeEvent('/dive/9?sign=old'))),
-      ).toMatchObject({ status: 404 });
+      ).toMatchObject({
+        status: 410,
+        body: {
+          message: `This sign link has expired; ask ${divelog.config.ownerName} for a new one.`,
+        },
+      });
+    });
+
+    it('keeps the error of a backend that is down on a dead link', async () => {
+      const divelog = fakeDivelog({ [signUrl('old')]: new ApiError(410, 'gone') });
+      divelog.apiOrError = vi.fn(async () => error(502, 'down')) as typeof divelog.apiOrError;
+      expect(
+        await thrown(diveRoute.load(divelog, ['9'], fakeEvent('/dive/9?sign=old'))),
+      ).toMatchObject({ status: 502 });
     });
 
     it('loads the page without a box when the sign page fails otherwise', async () => {
@@ -241,25 +253,22 @@ describe('public loaders', () => {
       expect(divelog.api).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the other dive private: a token for dive 9 shows nothing of 9 on dive 7', async () => {
-      const seven = { ...privateDive, number: 7, title: 'Seven', visibility: 'public' };
-      const divelog = fakeDivelog({ [signUrl('t0k')]: signPage, [`${API}/dives/7`]: seven });
+    it.each([
+      ['public', { ...privateDive, number: 7, title: 'Seven', visibility: 'public' }],
+      ['private or missing', null],
+    ])('tells nothing of a %s dive 7 to the holder of a link to dive 9', async (_name, seven) => {
+      const divelog = fakeDivelog({
+        [signUrl('t0k')]: signPage,
+        ...(seven ? { [`${API}/dives/7`]: seven } : {}),
+      });
+      if (!seven) notFound(divelog);
       const event = fakeEvent('/dive/7?sign=t0k');
-      const data = await diveRoute.load(divelog, ['7'], event);
-      expect(JSON.stringify(data)).not.toContain('"number":9');
-      expect(data).toMatchObject({ dive: seven, editHref: '/admin/dives/7', signing: null });
+      const answer = await thrown(diveRoute.load(divelog, ['7'], event));
+      expect(answer).toMatchObject({ status: 303, location: '/dive/9?sign=t0k' });
       expect(event.setHeaders).toHaveBeenCalledWith({
         'cache-control': 'private, no-store',
         'x-robots-tag': 'noindex, nofollow',
       });
-    });
-
-    it('404s a token for another dive when the dive in the address is private', async () => {
-      const divelog = fakeDivelog({ [signUrl('t0k')]: signPage });
-      notFound(divelog);
-      expect(
-        await thrown(diveRoute.load(divelog, ['7'], fakeEvent('/dive/7?sign=t0k'))),
-      ).toMatchObject({ status: 404 });
     });
 
     it.each([
@@ -440,7 +449,7 @@ describe('public loaders', () => {
     const kim = await personRoute.load(divelog, ['kim'], fakeEvent());
     expect(kim.editHref).toBe('/admin/people/kim%20one');
     expect(kim.map.dots).toHaveLength(1);
-    expect(kim.meta?.description).toBe('1 dives together, 2 countries.');
+    expect(kim.meta?.description).toBe('1 dive with Kim.');
     const anon = await personRoute.load(divelog, ['anon'], fakeEvent());
     expect(anon.editHref).toBe('/admin/people');
   });

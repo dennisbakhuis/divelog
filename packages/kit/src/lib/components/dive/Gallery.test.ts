@@ -63,3 +63,20 @@ describe('Gallery lightbox', () => {
     target.remove();
   });
 });
+
+describe('Gallery thumbnails', () => {
+  it('counts a photo that has neither caption nor file name', () => {
+    const target = document.createElement('div');
+    const nameless = { ...photo('b', ''), original_name: '' };
+    const app = mount(Gallery, {
+      target,
+      props: { items: [photo('a', 'The halocline'), nameless], kind: 'photo' },
+    });
+    flushSync();
+    const labels = [...target.querySelectorAll('button.thumb')].map((b) =>
+      b.getAttribute('aria-label'),
+    );
+    expect(labels).toEqual(['Open photo The halocline', 'Open photo 2 of 2']);
+    unmount(app);
+  });
+});

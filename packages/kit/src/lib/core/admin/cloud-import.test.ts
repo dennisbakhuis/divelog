@@ -83,6 +83,7 @@ function result(dives: ImportDive[], overrides: Partial<ImportResult> = {}): Imp
     first_date: '2026-08-06',
     last_date: '2026-08-08',
     dives,
+    matches: [],
     ...overrides,
   };
 }
@@ -365,12 +366,12 @@ describe('the selection and the empty state', () => {
 });
 
 describe('cloudErrorMessage', () => {
-  it('passes the server message on and names a too-large upload', () => {
+  it('passes the server message on', () => {
     expect(cloudErrorMessage(new AdminApiError(400, 'Could not read export: not a ZIP'), 'x')).toBe(
       'Could not read export: not a ZIP',
     );
-    expect(cloudErrorMessage(new AdminApiError(413, 'Payload Too Large'), 'x')).toBe(
-      'The export is too large to upload.',
+    expect(cloudErrorMessage(new AdminApiError(413, 'This file is over 20 MB.'), 'x')).toBe(
+      'This file is over 20 MB.',
     );
     expect(cloudErrorMessage(new AdminApiError(500, ''), 'Import failed')).toBe('Import failed');
     expect(cloudErrorMessage(new TypeError('Load failed'), 'Could not read the file')).toBe(

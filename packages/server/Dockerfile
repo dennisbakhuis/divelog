@@ -7,15 +7,15 @@
 #   uv export --package divelog-server --frozen --no-emit-workspace --no-header \
 #     -o packages/server/requirements-dev.lock
 #
-# The base image is pinned by index digest (python:3.13-slim, trixie, 27 December 2026, with
+# The base image is pinned by index digest (python:3.14-slim, trixie, 29 December 2026, with
 # ca-certificates 20250419+deb13u1, which refuses the forged eMudhra chains probed in
 # docs/DEPLOY.md) and ca-certificates is installed explicitly so a rebuild takes the suite's
 # current trust store. botocore falls back to its own cacert.pem when certifi is absent (the
 # runtime image has no certifi), and that bundle only changes with a botocore release, so
 # AWS_CA_BUNDLE points boto3 at the OS store. Bump the digest with
-#   docker buildx imagetools inspect python:3.13-slim
+#   docker buildx imagetools inspect python:3.14-slim
 
-FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS base
 
 WORKDIR /app
 

@@ -11,6 +11,8 @@ import {
   formatTime,
   gasLabel,
   isProvenance,
+  joinProvenance,
+  splitProvenance,
   modeLabel,
   ordinal,
   pluralize,
@@ -106,6 +108,25 @@ describe('siteLocation', () => {
       'Zeelandbrug, Zierikzee, Zeeland',
     );
     expect(siteLocation('Ressel', null)).toBe('Ressel');
+  });
+});
+
+describe('splitProvenance', () => {
+  const line = 'from dive computer (record #638); never logged on paper';
+
+  it('keeps the line about the source apart from the story, and puts it back', () => {
+    for (const story of ['Dark.', 'Dark.\n', 'One.\n\nTwo.\n\n']) {
+      const body = joinProvenance(story, line);
+      expect(splitProvenance(body)).toEqual({ story, provenance: line });
+    }
+    expect(splitProvenance(line)).toEqual({ story: '', provenance: line });
+    expect(joinProvenance('', line)).toBe(line);
+  });
+
+  it('leaves any other text alone', () => {
+    expect(splitProvenance('Dark.')).toEqual({ story: 'Dark.', provenance: null });
+    expect(splitProvenance(null)).toEqual({ story: '', provenance: null });
+    expect(joinProvenance('Dark.\n', null)).toBe('Dark.\n');
   });
 });
 

@@ -3,7 +3,7 @@
  * only: the loaders project the world map, so page components import just
  * the data types from here.
  */
-import { error, type RequestEvent } from '@sveltejs/kit';
+import { error, isHttpError, redirect, type RequestEvent } from '@sveltejs/kit';
 import type {
   BuddyNote,
   Dive,
@@ -21,8 +21,8 @@ import type {
   TripDetail,
   TripSummary,
 } from '#lib/core/dive/types.js';
-import { formatDateRange } from '#lib/core/dive/format.js';
-import { titleSuffix } from '#lib/core/dive/config.js';
+import { formatDateRange, pluralize } from '#lib/core/dive/format.js';
+import { apiPath, titleSuffix } from '#lib/core/dive/config.js';
 import {
   landPath,
   MAP_HEIGHT,
@@ -183,7 +183,7 @@ async function signPageOf(
   try {
     return await divelog.api<SignPage>(
       event.fetch,
-      divelog.urls.api(`/dive/sign/${encodeURIComponent(token)}`),
+      divelog.urls.api(apiPath('dive', 'sign', token)),
     );
   } catch (err) {
     if (err instanceof ApiError && (err.status === 410 || err.status === 404)) return 'gone';
@@ -209,13 +209,23 @@ export const diveRoute = defineRoute({
       });
       const page = await signPageOf(divelog, event, token);
       if (page === 'gone') signing = { state: 'expired', number };
-      else if (page && page.dive.number === number) {
+      else if (page) {
+        // The dive got another number after the mail went out: the link follows it.
+        if (page.dive.number !== number)
+          redirect(303, divelog.urls.dive(page.dive.number, { sign: token }));
         const { dive, ...rest } = page;
         return { dive, editHref, signing: { ...rest, number, token } };
       }
     }
-    const dive = await divelog.apiOrError<Dive>(event, divelog.urls.api(`/dive/dives/${number}`));
-    return { dive, editHref, signing };
+    try {
+      const dive = await divelog.apiOrError<Dive>(event, divelog.urls.api(`/dive/dives/${number}`));
+      return { dive, editHref, signing };
+    } catch (err) {
+      // The same answer for a private dive and for none: the link does not tell which it is.
+      if (signing?.state === 'expired' && isHttpError(err, 404))
+        error(410, `This sign link has expired; ask ${divelog.config.ownerName} for a new one.`);
+      throw err;
+    }
   },
   meta: ({ dive }, divelog) => ({
     title: `Dive #${dive.number}${dive.title ? ` — ${dive.title}` : ''} — ${titleSuffix(divelog.config)}`,
@@ -247,7 +257,7 @@ export const siteRoute = defineRoute({
   load: async (divelog, [slug], event) => {
     const data = await divelog.apiOrError<SiteDetail>(
       event,
-      divelog.urls.api(`/dive/sites/${slug}`),
+      divelog.urls.api(apiPath('dive', 'sites', slug)),
     );
     const point =
       data.site.lat !== null && data.site.lon !== null
@@ -256,7 +266,7 @@ export const siteRoute = defineRoute({
     return {
       ...data,
       map: { landPath, spherePath, width: MAP_WIDTH, height: MAP_HEIGHT, point },
-      editHref: divelog.urls.admin.site(encodeURIComponent(data.site.id)),
+      editHref: divelog.urls.admin.site(data.site.id),
     };
   },
   meta: ({ site, dives }, divelog) => ({
@@ -272,9 +282,9 @@ export const siteMapRedirect = defineRedirect({
   to: async (divelog, [slug], event) => {
     const { site } = await divelog.apiOrError<{ site: Site }>(
       event,
-      divelog.urls.api(`/dive/sites/${slug}`),
+      divelog.urls.api(apiPath('dive', 'sites', slug)),
     );
-    return divelog.urls.admin.siteMaps(encodeURIComponent(site.id));
+    return divelog.urls.admin.siteMaps(site.id);
   },
 });
 
@@ -294,11 +304,14 @@ export const regionRoute = defineRoute({
   page: 'region',
   pattern: /^regions\/([^/]+)$/,
   load: async (divelog, [id], event) => {
-    const region = await divelog.apiOrError<Region>(event, divelog.urls.api(`/dive/regions/${id}`));
+    const region = await divelog.apiOrError<Region>(
+      event,
+      divelog.urls.api(apiPath('dive', 'regions', id)),
+    );
     return {
       region,
       map: await regionMap(region.id, region.name, region.map_sites),
-      editHref: divelog.urls.admin.region(encodeURIComponent(region.id)),
+      editHref: divelog.urls.admin.region(region.id),
     };
   },
   meta: ({ region }, divelog) => ({
@@ -322,7 +335,7 @@ export const tripRoute = defineRoute({
   load: async (divelog, [slug], event) => {
     const data = await divelog.apiOrError<TripDetail>(
       event,
-      divelog.urls.api(`/dive/trips/${slug}`),
+      divelog.urls.api(apiPath('dive', 'trips', slug)),
     );
     const { trip } = data;
     return {
@@ -356,7 +369,7 @@ export const personRoute = defineRoute({
   load: async (divelog, [slug], event) => {
     const data = await divelog.apiOrError<PersonDetail>(
       event,
-      divelog.urls.api(`/dive/people/${slug}`),
+      divelog.urls.api(apiPath('dive', 'people', slug)),
     );
     return {
       ...data,
@@ -368,13 +381,13 @@ export const personRoute = defineRoute({
         dots: worldDots(data.map_sites),
       },
       editHref: data.person.private
-        ? divelog.urls.admin.person(encodeURIComponent(data.person.private.id))
+        ? divelog.urls.admin.person(data.person.private.id)
         : divelog.urls.admin.people(),
     };
   },
   meta: ({ person, dives }, divelog) => ({
     title: `Diving with ${person.name} — ${titleSuffix(divelog.config)}`,
-    description: `${dives.length} dives together, ${person.stats.countries} countries.`,
+    description: `${pluralize(dives.length, 'dive')} with ${person.name}.`,
   }),
 });
 

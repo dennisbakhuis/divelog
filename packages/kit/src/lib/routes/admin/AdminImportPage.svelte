@@ -38,8 +38,9 @@
     type CloudSplits,
   } from '#lib/core/admin/cloud-import.js';
   import { getDivelog } from '#lib/core/dive/context.js';
-  import type { ImportResult } from '#lib/core/dive/types.js';
+  import type { ImportMatch, ImportResult } from '#lib/core/dive/types.js';
   import { announce } from '#lib/core/ui/announce.js';
+  import ImportMatches from '#lib/components/admin/ImportMatches.svelte';
   import ImportSites from '#lib/components/admin/ImportSites.svelte';
   import Disclosure from '#lib/components/ui/Disclosure.svelte';
   import Field from '#lib/components/ui/Field.svelte';
@@ -64,6 +65,9 @@
   let result = $state<ImportResult | null>(null);
   let error = $state('');
   let outcome = $state<HTMLElement>();
+
+  /** What the owner chose for the dives that may be logged ones, by their place in the file. */
+  let matchChoices = $state<Record<number, ImportMatch['choice']>>({});
 
   let cloud = $state<CloudPreview | null>(null);
   let ticked = $state<number[]>([]);
@@ -148,6 +152,9 @@
   function send(format: Format, files: File[], dryRun: boolean): Promise<ImportResult> {
     const fields: Record<string, string> = dryRun ? { dry_run: 'true' } : {};
     if (format === 'cloud') return sendCloud(files[0], dryRun, offsetMin);
+    const chosen = Object.entries(matchChoices);
+    if (format === 'subsurface' && chosen.length)
+      fields.choices = chosen.map((entry) => entry.join(':')).join(',');
     return format === 'subsurface'
       ? adminUpload<ImportResult>('/admin/import/subsurface', files[0], fields)
       : adminUploadMany<ImportResult>('/admin/import/shearwater', files, fields);
@@ -180,6 +187,24 @@
             ? err.message
             : 'Could not read the file';
       pending = null;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Another choice changes the numbers of the drafts, so the dry run is done again. */
+  async function decide(index: number, choice: ImportMatch['choice']) {
+    if (!pending || busy) return;
+    const before = matchChoices;
+    matchChoices = { ...before, [index]: choice };
+    busy = true;
+    error = '';
+    try {
+      preview = await send(pending.format, pending.files, true);
+      announce(`Preview changed: ${importLines(preview).join('; ')}`);
+    } catch (err) {
+      matchChoices = before;
+      error = err instanceof AdminApiError ? err.message : 'Could not read the file';
     } finally {
       busy = false;
     }
@@ -218,6 +243,7 @@
   }
 
   function resetCloud() {
+    matchChoices = {};
     clearTimeout(offsetTimer);
     clearTimeout(splitTimer);
     runs++;
@@ -285,9 +311,9 @@
 <p class="muted">
   Pick the Shearwater Cloud export, or Perdix XML files, or a Subsurface file. A dive that starts
   within ten minutes of a logged dive, or that the log knows by its computer number, gets its
-  profile attached to that dive. Anything else becomes a <strong>draft</strong> dive with the numbers
-  filled in, for you to give a site, buddies and a story. You see what would happen before anything is
-  written.
+  profile attached to that dive. For a Subsurface file the dive number must agree too; when only one
+  of them does, you choose. Anything else becomes a <strong>draft</strong> dive with the numbers filled
+  in, for you to give a site, buddies and a story. You see what would happen before anything is written.
 </p>
 
 <div class="drops">
@@ -376,6 +402,7 @@
         </p>
       {/if}
     {/if}
+    <ImportMatches matches={preview.matches ?? []} disabled={busy} onchoose={decide} />
     <ImportSites sites={preview.sites ?? []} />
     <div class="actions">
       <button
@@ -639,7 +666,7 @@
               {row.updated.length}<span class="count-label">&nbsp;updated</span>
             </td>
             <td class="download">
-              <a href={row.url}>
+              <a href={row.url} download={row.original_name}>
                 download<span class="dl-visually-hidden"> {row.original_name}</span>
               </a>
             </td>

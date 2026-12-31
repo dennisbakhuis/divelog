@@ -1,9 +1,7 @@
 /**
  * The site-sharing features as the pages show them: the commons attribution a licence asks
- * for, where a site or map comes from, the admin's origin filter, repo-status notices and the
- * pin of a dive's route against the current revision of its map.
+ * for, where a site or map comes from, the admin's origin filter and repo-status notices.
  */
-import { fitAnnotation, type DiveMapAnnotation, type MapEdgeRef, type SiteMap } from './sitemap.js';
 import type { Attribution, CommonsSiteHit, ImportSite, MapRef, SiteOrigin } from './types.js';
 
 /** The commons' name when the API gives none: the shared repository of dive sites. */
@@ -20,7 +18,13 @@ export function shortRef(ref: string | null | undefined): string | null {
 
 /** Whether `value` is an http(s) URL worth linking. */
 export function isUrl(value: string | null | undefined): value is string {
-  return !!value && /^https?:\/\/\S+$/i.test(value);
+  if (!value || !/^https?:\/\/\S+$/i.test(value)) return false;
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The name to credit for a commons source: its last path segment when it is a URL. */
@@ -51,6 +55,11 @@ export function mapFromCommons(
   if (origin === 'log' || map.collection === 'reference') return false;
   const name = map.ref.includes(':') ? map.ref.slice(map.ref.indexOf(':') + 1) : map.ref;
   return !isPersonalMapId(name);
+}
+
+/** Who drew a map of the commons, for where its drawing is shown outside the page. */
+export function mapCredit(attribution: Attribution | null): string {
+  return `Map © ${sourceName(attribution?.source)} contributors, CC BY-SA 4.0`;
 }
 
 /** The admin's origin filter over the site list. */
@@ -84,64 +93,6 @@ export const ORIGIN_LABEL: Record<SiteOrigin, string> = {
 export function noticeSiteId(notice: string): string | null {
   const m = /^site ([a-z]{3}-[a-z0-9-]+)\b/.exec(notice);
   return m ? m[1] : null;
-}
-
-/** How a dive's route stands against the current revision of the map it was drawn on. */
-export type AnnotationHealth = {
-  /** The route was drawn on an older revision of the map, or legs no longer resolve. */
-  stale: boolean;
-  /** The map revision the route was drawn on. */
-  from: number;
-  /** The map's current revision. */
-  to: number;
-  /** Legs whose line is not on the map any more, in swim order. */
-  dropped: MapEdgeRef[];
-};
-
-const legKey = (leg: MapEdgeRef) => [leg.from, leg.to].sort().join('|');
-
-/** Compare an annotation with the map it points at. */
-export function annotationHealth(
-  annotation: DiveMapAnnotation,
-  map: SiteMap & { revision: number },
-): AnnotationHealth {
-  const edges = new Set(map.edges.map((e) => legKey(e)));
-  const dropped = annotation.route.filter((leg) => !edges.has(legKey(leg)));
-  return {
-    stale: annotation.revision < map.revision || dropped.length > 0,
-    from: annotation.revision,
-    to: map.revision,
-    dropped,
-  };
-}
-
-/** The editor's notice for a stale route. */
-export function staleMessage(health: AnnotationHealth): string {
-  const legs = health.dropped.length;
-  const what =
-    health.from !== health.to
-      ? `The map changed since this route was drawn (map revision ${health.from} → ${health.to})`
-      : 'Part of this route is no longer on the map';
-  if (!legs) return `${what}; every leg still resolves.`;
-  return `${what}; ${legs} ${legs === 1 ? 'leg no longer resolves' : 'legs no longer resolve'}.`;
-}
-
-/**
- * The annotation pinned to the map's current revision, without the legs, turn point and track
- * points that no longer resolve; `dropped` lists the legs taken out.
- */
-export function repinAnnotation(
-  annotation: DiveMapAnnotation,
-  map: SiteMap & { revision: number },
-): { annotation: DiveMapAnnotation; dropped: MapEdgeRef[] } {
-  const { dropped } = annotationHealth(annotation, map);
-  return { annotation: { ...fitAnnotation(map, annotation), revision: map.revision }, dropped };
-}
-
-/** A leg as the editor lists it: `a → b`. */
-export function legLabel(leg: MapEdgeRef, map?: SiteMap): string {
-  const name = (id: string) => map?.nodes.find((n) => n.id === id)?.label || id;
-  return `${name(leg.from)} → ${name(leg.to)}`;
 }
 
 const MATCHED_BY: Record<NonNullable<ImportSite['matched_by']>, string> = {

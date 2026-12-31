@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRawSnippet } from 'svelte';
 import BuddyNotesPanel from './BuddyNotesPanel.svelte';
 import type { BuddyRow } from '#lib/core/dive/buddy-notes.js';
 import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
@@ -22,6 +23,8 @@ let destroy: (() => void) | undefined;
 afterEach(() => {
   destroy?.();
   vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 function mountPanel(rows: BuddyRow[], extra: Record<string, unknown> = {}) {
@@ -29,6 +32,10 @@ function mountPanel(rows: BuddyRow[], extra: Record<string, unknown> = {}) {
     number: 7,
     rows,
     choices: [],
+    savedPeople: rows.map((r) => r.id),
+    address: createRawSnippet((of: () => BuddyRow) => ({
+      render: () => `<span class="address">address of ${of().slug}</span>`,
+    })),
     open: true,
     onpublic: vi.fn(),
     onrequests: vi.fn(),
@@ -87,11 +94,12 @@ describe('BuddyNotesPanel', () => {
       'asked on 1 October 2025, expired on 8 October 2025',
       'asked on 20 October; the link no longer signs',
     ]);
-    const add = [...target.querySelectorAll('a')].find((a) =>
-      a.textContent?.startsWith('Add an e-mail address'),
-    )!;
-    expect(add.getAttribute('href')).toBe('/admin/people/robin');
-    expect(add.textContent).toBe('Add an e-mail address for Robin');
+    expect([...target.querySelectorAll('.address')].map((a) => a.textContent)).toEqual([
+      'address of robin',
+    ]);
+    expect(target.querySelectorAll('li')[1].querySelector('a')!.getAttribute('href')).toBe(
+      '/admin/people/robin',
+    );
   });
 
   it('offers Resend on an expired request but not on a draft', () => {
@@ -301,6 +309,314 @@ describe('BuddyNotesPanel', () => {
         kind: 'info',
         message: 'Nobody new to ask; Kim signed already',
       });
+    });
+  });
+});
+
+describe('BuddyNotesPanel asking', () => {
+  const asked = (slug: string, name: string, overrides: Partial<BuddyRow> = {}) =>
+    row({
+      id: `${slug}_id`,
+      slug,
+      name,
+      email: `${slug}@example.com`,
+      state: 'open',
+      request: {
+        person: slug,
+        state: 'open',
+        sent_at: '2026-10-25T10:00:00Z',
+        expires_at: '2099-11-01T10:00:00Z',
+        signed_at: null,
+      },
+      ...overrides,
+    });
+  const signedRow = row({
+    id: 'sam_id',
+    slug: 'sam',
+    name: 'Sam',
+    state: 'signed',
+    note: {
+      person: 'sam',
+      comment: 'Hi',
+      strokes: null,
+      signed_at: '2026-10-27T10:00:00Z',
+      public: true,
+    },
+  });
+  const find = (target: HTMLElement, text: string) =>
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+  const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const notices = (target: HTMLElement) =>
+    [...target.querySelectorAll('.notice')].map((p) => p.textContent?.replace(/\s+/g, ' ').trim());
+  let show: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    show = vi.spyOn(toast, 'show');
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('asks one buddy, keeping the focus in the row', async () => {
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      answer({ sent: ['kim'], skipped: [], sign_requests: [] }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const { target, props } = mountPanel([row({})]);
+    const ask = find(target, 'Ask Kim to sign')!;
+    ask.focus();
+    ask.click();
+    await settle();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][0]).toBe('/api/v1/admin/dives/7/sign-requests');
+    expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({
+      people: ['kim'],
+      resend: false,
+    });
+    expect(props.onrequests).toHaveBeenCalledWith([]);
+    expect(show).toHaveBeenCalledWith({ kind: 'success', message: 'Sent to Kim' });
+    expect(target.querySelector('li')!.contains(document.activeElement)).toBe(true);
+  });
+
+  it('offers no asking on a draft and says why', () => {
+    const { target } = mountPanel([row({}), asked('alex', 'Alex'), asked('robin', 'Robin')], {
+      draft: true,
+    });
+    expect(find(target, 'Ask Kim to sign')).toBeUndefined();
+    expect(target.textContent).not.toContain('a new link');
+    expect(notices(target)).toEqual([
+      'This dive is saved as a draft. Publish it before you ask buddies to sign.',
+    ]);
+  });
+
+  it('asks only buddies on the saved dive', () => {
+    const { target } = mountPanel([row({})], { savedPeople: ['someone_else'] });
+    expect(find(target, 'Ask Kim to sign')).toBeUndefined();
+    expect(notices(target)).toEqual([
+      'Save the dive before you ask Kim: only buddies on the saved dive can be asked.',
+      'You took a buddy off this dive. Save it to make that final; until then a link they got keeps working.',
+    ]);
+  });
+
+  it('sends everybody who was asked a new link in one request, after a confirmation', async () => {
+    const confirm = vi.spyOn(confirmModule, 'confirmDialog').mockResolvedValue(true);
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      answer({ sent: ['alex', 'robin'], skipped: [], sign_requests: [] }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const { target } = mountPanel([
+      row({}),
+      asked('alex', 'Alex'),
+      asked('robin', 'Robin', { state: 'expired' }),
+      signedRow,
+    ]);
+    const all = find(target, 'Send 2 buddies a new link')!;
+    all.focus();
+    all.click();
+    await settle();
+    expect(confirm.mock.calls[0][0].title).toBe('Send Alex and Robin a new link?');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({
+      people: ['alex', 'robin'],
+      resend: true,
+    });
+    expect(show).toHaveBeenCalledWith({
+      kind: 'success',
+      message: 'New link sent to Alex and Robin',
+    });
+    expect(document.activeElement).toBe(all);
+  });
+
+  it('leaves a buddy who is not on the saved dive out of the links', async () => {
+    vi.spyOn(confirmModule, 'confirmDialog').mockResolvedValue(true);
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      answer({ sent: ['alex', 'robin'], skipped: [], sign_requests: [] }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const { target } = mountPanel(
+      [asked('alex', 'Alex'), asked('robin', 'Robin'), asked('kim', 'Kim')],
+      { savedPeople: ['alex_id', 'robin_id'] },
+    );
+    expect(find(target, 'Copy link for Alex')).toBeDefined();
+    expect(find(target, 'Copy link for Kim')).toBeUndefined();
+    find(target, 'Send 2 buddies a new link')!.click();
+    await settle();
+    expect(JSON.parse(fetch.mock.calls[0][1].body as string).people).toEqual(['alex', 'robin']);
+  });
+
+  it.each([
+    ['Resend to Alex', 'Resend to Alex'],
+    ['Copy link for Alex', 'Copy link for Alex'],
+    ['Withdraw the request to Alex', 'Withdraw the request to Alex'],
+  ])('puts the focus on "%s" on an iPhone, which leaves it on the page frame', async (used, on) => {
+    vi.spyOn(confirmModule, 'confirmDialog').mockResolvedValue(true);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        answer({
+          sent: ['alex'],
+          skipped: [],
+          url: 'https://x/1',
+          expires_at: '',
+          sign_requests: [],
+        }),
+      ),
+    );
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    const { target } = mountPanel([asked('alex', 'Alex')]);
+    target.tabIndex = -1;
+    target.focus();
+    find(target, used)!.click();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(find(target, on));
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  it('leaves the focus where the owner went meanwhile', async () => {
+    let done: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (done = resolve))),
+    );
+    const { target } = mountPanel([asked('alex', 'Alex')]);
+    const field = document.body.appendChild(document.createElement('input'));
+    find(target, 'Resend to Alex')!.click();
+    field.focus();
+    done(answer({ sent: ['alex'], skipped: [], sign_requests: [] }));
+    await settle();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it('gives the focus back without scrolling the page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => answer({ sent: ['alex'], skipped: [], sign_requests: [] })),
+    );
+    const { target } = mountPanel([asked('alex', 'Alex')]);
+    const resend = find(target, 'Resend to Alex')!;
+    const focus = vi.spyOn(resend, 'focus');
+    resend.click();
+    await settle();
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  });
+
+  it('sends nothing when the confirmation is cancelled', async () => {
+    vi.spyOn(confirmModule, 'confirmDialog').mockResolvedValue(false);
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const { target } = mountPanel([asked('alex', 'Alex'), asked('robin', 'Robin')]);
+    find(target, 'Send 2 buddies a new link')!.click();
+    await settle();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('has no button for all with one buddy left, or for one without an address', () => {
+    const { target } = mountPanel([
+      asked('alex', 'Alex'),
+      asked('robin', 'Robin', { email: null }),
+      signedRow,
+    ]);
+    expect(target.textContent).not.toContain('a new link');
+    expect(find(target, 'Resend to Robin')!.disabled).toBe(true);
+    expect(target.querySelector('.address')!.textContent).toBe('address of robin');
+  });
+
+  it('tells who got a mail when some could not be sent', async () => {
+    vi.spyOn(confirmModule, 'confirmDialog').mockResolvedValue(true);
+    const rows = [asked('alex', 'Alex'), asked('robin', 'Robin')];
+    const after = [
+      { ...rows[0].request!, sent_at: '2026-10-28T10:00:00Z' },
+      { ...rows[1].request! },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) =>
+        init.method === 'POST'
+          ? answer({ detail: 'Mail to Robin could not be sent; sent to alex' }, 502)
+          : answer({ sign_requests: after }),
+      ),
+    );
+    const { target, props } = mountPanel(rows);
+    find(target, 'Send 2 buddies a new link')!.click();
+    await settle();
+    expect(props.onrequests).toHaveBeenCalledWith(after);
+    expect(show).toHaveBeenCalledWith({
+      kind: 'error',
+      message:
+        'The mail to Robin could not be sent; the earlier link stays as it was; Alex got a mail',
+    });
+  });
+
+  it('warns that a mail may be out when the server does not answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Load failed');
+      }),
+    );
+    const { target } = mountPanel([row({})]);
+    find(target, 'Ask Kim to sign')!.click();
+    await settle();
+    expect(show).toHaveBeenCalledWith({
+      kind: 'error',
+      message:
+        'Asking: no answer from the server. A mail may have been sent, so look at the dates before you try again.',
+    });
+    expect(find(target, 'Ask Kim to sign')!.disabled).toBe(false);
+  });
+
+  describe('open at the start', () => {
+    const details = (target: HTMLElement) => target.querySelector('details')!;
+    const toggle = async (target: HTMLElement, open: boolean) => {
+      details(target).open = open;
+      details(target).dispatchEvent(new Event('toggle'));
+      await settle();
+    };
+
+    it('tells how it stands in the heading', () => {
+      const { target } = mountPanel([asked('alex', 'Alex'), signedRow], { open: false });
+      expect(target.querySelector('summary')!.textContent?.replace(/\s+/g, ' ')).toContain(
+        '1 of 2 signed',
+      );
+    });
+
+    it('opens while a request waits for an answer, also when it was remembered closed', () => {
+      localStorage.setItem('dl-disclosure:dive-form-buddy-notes', '0');
+      const { target } = mountPanel([asked('alex', 'Alex')], { open: false });
+      expect(details(target).open).toBe(true);
+    });
+
+    it('stays closed on this dive once closed, and opens on another', async () => {
+      const first = mountPanel([asked('alex', 'Alex')], { open: false });
+      await toggle(first.target, false);
+      expect(localStorage.getItem('dl-disclosure:dive-form-buddy-notes')).toBeNull();
+      first.destroy();
+      const again = mountPanel([asked('alex', 'Alex')], { open: false });
+      expect(details(again.target).open).toBe(false);
+      again.destroy();
+      const other = mountPanel([asked('alex', 'Alex')], { open: false, number: 8 });
+      expect(details(other.target).open).toBe(true);
+    });
+
+    it('opens for a first request, also when it was closed before anyone was asked', async () => {
+      const first = mountPanel([row({})]);
+      await toggle(first.target, false);
+      first.destroy();
+      const again = mountPanel([asked('kim', 'Kim')], { open: false });
+      expect(details(again.target).open).toBe(true);
+    });
+
+    it('keeps the remembered state when nobody has to answer', async () => {
+      const first = mountPanel([signedRow], { open: false });
+      expect(details(first.target).open).toBe(false);
+      await toggle(first.target, true);
+      expect(localStorage.getItem('dl-disclosure:dive-form-buddy-notes')).toBe('1');
+      first.destroy();
+      const again = mountPanel([row({})], { open: false });
+      expect(details(again.target).open).toBe(true);
     });
   });
 });

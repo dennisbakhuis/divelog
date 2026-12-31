@@ -187,7 +187,9 @@ test.describe('logging a dive', () => {
     expect(await publicLabel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('row');
 
     await page.getByLabel('Max depth (m)').fill('16.5');
-    await expect(ask).toBeChecked();
+    // Remembered for new dives only: correcting an old one asks nobody by itself.
+    await expect(ask).not.toBeChecked();
+    await ask.check();
     const again = page.waitForResponse((r) => /\/admin\/dives\/\d+\/sign-requests$/.test(r.url()));
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     expect(((await (await again).json()) as { sent: string[] }).sent).toEqual([]);

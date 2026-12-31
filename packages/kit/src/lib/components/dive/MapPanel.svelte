@@ -1,11 +1,16 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import MapLegend from './MapLegend.svelte';
+  import MapList from './MapList.svelte';
+  import MapSheet from './MapSheet.svelte';
   import SiteMapView from './SiteMapView.svelte';
   import SiteAttribution from './SiteAttribution.svelte';
   import type { Attribution, MapRef, SiteDiveRoute, SiteOrigin } from '#lib/core/dive/types.js';
-  import { mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { mapCredit, mapFromCommons } from '#lib/core/dive/sharing.js';
+  import { overlayShapes } from '#lib/core/map/sheet.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { defaultTitle, mapSummary, normalizeSiteMap, routeKeys } from '#lib/core/dive/sitemap.js';
+  import { overlayView } from '#lib/core/dive/overlay-view.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import Tabs from '#lib/components/ui/Tabs.svelte';
 
@@ -19,6 +24,7 @@
     routes = [],
     origin = 'log',
     attribution = null,
+    editHref = null,
   }: {
     maps: MapRef[];
     siteName: string;
@@ -29,34 +35,78 @@
     /** Where the site comes from; maps taken from the commons get an attribution line. */
     origin?: SiteOrigin;
     attribution?: Attribution | null;
+    /** The owner's page that edits the maps of this site; "Edit map" under a drawn map. */
+    editHref?: string | null;
   } = $props();
 
   let current = $state(0);
+  let panel = $state<HTMLElement>();
+
+  // The map editor links to the map that was drawn, which need not be the first.
+  onMount(() => {
+    const linked = maps.findIndex((m) => m.drawn && location.hash === `#map-${m.drawn.id}`);
+    if (linked < 0) return;
+    current = linked;
+    panel?.scrollIntoView({ block: 'start' });
+  });
   const active = $derived(maps[Math.min(current, maps.length - 1)]);
-  const drawn = $derived(active?.drawn ? normalizeSiteMap(active.drawn) : null);
+  const drawn = $derived(
+    active?.drawn ? { ...active.drawn, ...normalizeSiteMap(active.drawn) } : null,
+  );
   const fromCommons = $derived(!!active && mapFromCommons(active, origin));
 
   // Which dive's route to overlay: every dive together (the lines ever dived), one dive, or none.
   let shown = $state<'all' | 'none' | number>('all');
-  const dived = $derived(
-    active?.drawn ? routes.filter((r) => r.annotation.map_id === active.drawn?.id) : [],
-  );
+  const dived = $derived.by(() => {
+    if (!drawn) return [];
+    return routes
+      .filter((r) => r.annotation.map_id === drawn.id)
+      .map((r) => {
+        // Drawn on a map that was drawn anew since: it belongs on that one, not on this.
+        const elsewhere = !!r.overlay?.old_map;
+        const view = elsewhere ? null : overlayView(drawn, r.annotation, r.overlay?.was);
+        return { ...r, view };
+      });
+  });
   const selected = $derived(
     typeof shown === 'number' ? dived.find((r) => r.number === shown) : undefined,
   );
   const routeSet = $derived.by(() => {
     if (!dived.length || shown === 'none') return null;
-    if (selected) return routeKeys(selected.annotation);
-    return new Set(dived.flatMap((r) => [...routeKeys(r.annotation)]));
+    if (selected) return selected.view ? routeKeys(selected.view.shown) : null;
+    return new Set(dived.flatMap((r) => (r.view ? [...routeKeys(r.view.shown)] : [])));
   });
   // Every dive together overlays the free-drawn tracks too, not just the legs on the line.
   const tracks = $derived(
     selected || shown === 'none'
       ? []
       : dived
-          .map((r) => ({ path: r.annotation.path ?? [], turn: r.annotation.turn_at ?? null }))
+          .flatMap(({ view }) =>
+            view
+              ? [
+                  { path: view.shown.path, turn: view.shown.turn_at },
+                  ...view.pieces.map((piece) => ({ path: piece.points, turn: null })),
+                ]
+              : [],
+          )
           .filter((t) => t.path.length > 1),
   );
+
+  /** The sheet to print or save: the map, with the one dive that is shown on it. */
+  function sheet() {
+    const map = drawn!;
+    return {
+      map,
+      title: active.title || defaultTitle(map.kind),
+      subtitle: [
+        siteName,
+        selected ? `Dive #${selected.number}, ${formatDate(selected.date)}` : mapSummary(map),
+      ].join(' · '),
+      overlay: selected?.view ? overlayShapes(map, selected.view) : [],
+      note: selected?.view?.shown.note,
+      credit: fromCommons ? mapCredit(attribution) : undefined,
+    };
+  }
 
   const LABEL: Record<MapRef['collection'], string> = {
     drawn: 'Drawn',
@@ -66,7 +116,12 @@
 </script>
 
 {#if maps.length}
-  <section class="panel dl-card">
+  <!-- The id a link asks for: the router goes to the top when it finds none. -->
+  <section
+    class="panel dl-card"
+    id={active?.drawn ? `map-${active.drawn.id}` : undefined}
+    bind:this={panel}
+  >
     <Tabs
       tabs={maps.map((m) => ({ id: m.ref, label: m.title, class: m.public ? '' : 'private' }))}
       bind:active={
@@ -143,22 +198,41 @@
             </a>{/if}
         </div>
       {/if}
+      {#if owner && editHref}
+        <a
+          class="dl-btn dl-btn-ghost dl-btn-sm edit"
+          href="{editHref}?edit={encodeURIComponent(drawn.id)}"
+        >
+          Edit map
+        </a>
+      {/if}
       <SiteMapView
         map={drawn}
         title="{active.title} of {siteName}"
         route={routeSet}
-        legs={selected?.annotation.route ?? []}
-        path={selected?.annotation.path ?? []}
-        pathTurn={selected?.annotation.turn_at ?? null}
+        legs={selected?.view?.shown.route ?? []}
+        legPhase={selected?.view?.phases ?? null}
+        pieces={selected?.view?.pieces ?? []}
+        turnAt={selected?.view?.turnAt ?? null}
+        endAt={selected?.view?.endAt ?? null}
+        path={selected?.view?.shown.path ?? []}
+        pathTurn={selected?.view?.shown.turn_at ?? null}
         {tracks}
-        turn={selected?.annotation.turn ?? null}
-        pins={selected?.annotation.pins ?? []}
+        turn={selected?.view?.shown.turn ?? null}
+        pins={selected?.view?.shown.pins ?? []}
       />
+      {#if selected && !selected.view}
+        <p class="muted prose">
+          This dive was drawn on an older map. Open the dive to see its route on that one.
+        </p>
+      {/if}
       {#if selected?.annotation.note}<p class="muted prose">{selected.annotation.note}</p>{/if}
       <div class="foot">
-        <MapLegend map={drawn} />
+        <MapLegend map={drawn} dive={selected?.view ?? null} />
         <span class="muted dl-num">{defaultTitle(drawn.kind)} · {mapSummary(drawn)}</span>
       </div>
+      <MapSheet source={sheet} />
+      <MapList map={drawn} dive={selected?.view?.placed ?? null} />
       {#if drawn.notes}<p class="muted prose">{drawn.notes}</p>{/if}
     {:else if active.url}
       <figure class={['image', { reference: active.collection === 'reference' }]}>
@@ -171,7 +245,12 @@
 {/snippet}
 
 <style>
+  .edit {
+    align-self: flex-start;
+    min-height: var(--dl-tap-min, 44px);
+  }
   .panel {
+    scroll-margin-top: calc(var(--dl-header-h, 0px) + 16px);
     padding: 12px;
     background: var(--dl-color-bg-elevated);
     display: flex;

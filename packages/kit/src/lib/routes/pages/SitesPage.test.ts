@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const location = vi.hoisted(() => ({
   url: new URL('http://localhost/dive/sites'),
   state: {} as Record<string, unknown>,
 }));
-const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
+// As SvelteKit does: a shallow `goto` changes the address bar, not `page.url`.
+const navigation = vi.hoisted(() => ({
+  goto: vi.fn(async (to: string) => window.history.replaceState({}, '', to)),
+}));
 const navigating = vi.hoisted(() => ({ to: null as object | null }));
 
 vi.mock('$app/state', () => ({ page: location, navigating }));
@@ -24,7 +27,9 @@ afterEach(() => {
   navigation.goto.mockClear();
   navigating.to = null;
   location.url = new URL('http://localhost/dive/sites');
+  window.history.replaceState({}, '', '/dive/sites');
 });
+beforeEach(() => window.history.replaceState({}, '', '/dive/sites'));
 
 function sites(list: Site[]) {
   const rendered = render(SitesPage, {
@@ -78,6 +83,8 @@ describe('SitesPage undived sites', () => {
     input.click();
     flushSync();
     expect(names(target)).toHaveLength(3);
+    await settle();
+    expect(window.location.search).toBe('');
   });
 
   it('leaves the address alone while another page is loading', async () => {

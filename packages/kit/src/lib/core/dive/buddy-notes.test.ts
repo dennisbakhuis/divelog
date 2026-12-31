@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buddyRows, listNames, signRequestsMessage, signedOn } from './buddy-notes.js';
+import {
+  buddyRows,
+  listNames,
+  mailFailedMessage,
+  notesStanding,
+  signRequestsMessage,
+  signedOn,
+} from './buddy-notes.js';
 import type { BuddyNote, SignRequest } from './types.js';
 
 describe('signedOn', () => {
@@ -82,6 +89,56 @@ describe('buddyRows', () => {
   });
 });
 
+describe('buddyRows after an address is added or taken away', () => {
+  const request = (state: SignRequest['state'], sent_at: string | null = null) =>
+    ({ person: 'kim', state, sent_at, expires_at: null, signed_at: null }) as SignRequest;
+  const stateOf = (email: string | null, r: SignRequest) =>
+    buddyRows(['kim'], [{ id: 'kim', slug: 'kim', first_name: 'Kim', email }], [], [r])[0].state;
+
+  it('goes by the person for a buddy never asked, by the request for one who was', () => {
+    expect(stateOf('kim@example.com', request('no_email'))).toBe('none');
+    expect(stateOf(null, request('none'))).toBe('no_email');
+    expect(stateOf(null, request('open', '2026-10-25T10:00:00Z'))).toBe('open');
+  });
+});
+
+describe('notesStanding', () => {
+  const standing = (...states: SignRequest['state'][]) =>
+    notesStanding(states.map((state) => ({ state }) as never));
+
+  it('counts who signed, and says so when nobody was asked', () => {
+    expect(standing('signed', 'open')).toBe('1 of 2 signed');
+    expect(standing('expired', 'none', 'no_email')).toBe('0 of 1 signed');
+    expect(standing('signed')).toBe('1 of 1 signed');
+    expect(standing('none', 'no_email')).toBe('nobody asked yet');
+  });
+});
+
+describe('mailFailedMessage', () => {
+  const names: Record<string, string> = { kim: 'Kim', alex: 'Alex', sam: 'Sam' };
+  const request = (person: string, sent_at: string | null, state = 'open') =>
+    ({ person, state, sent_at, expires_at: null, signed_at: null }) as SignRequest;
+  const nameOf = (slug: string) => names[slug];
+
+  it('tells who got a mail, who did not and who signed meanwhile', () => {
+    const before = ['kim', 'alex', 'sam'].map((p) => request(p, '2026-10-25T10:00:00Z'));
+    const after = [
+      request('kim', '2026-10-28T10:00:00Z'),
+      before[1],
+      request('sam', '2026-10-25T10:00:00Z', 'signed'),
+    ];
+    expect(mailFailedMessage(['kim', 'alex', 'sam'], before, after, nameOf)).toBe(
+      'The mail to Alex could not be sent; the earlier link stays as it was; Kim got a mail; Sam signed already',
+    );
+  });
+
+  it('speaks of no earlier link when there was none', () => {
+    expect(mailFailedMessage(['kim'], [], [request('kim', null, 'none')], nameOf)).toBe(
+      'The mail to Kim could not be sent',
+    );
+  });
+});
+
 describe('listNames', () => {
   it('joins names the English way', () => {
     expect(listNames([])).toBe('');
@@ -121,6 +178,29 @@ describe('signRequestsMessage', () => {
     expect(signRequestsMessage({ sent: [], skipped: [] }, nameOf).message).toBe(
       'Nobody new to ask',
     );
+  });
+
+  it('speaks of a new link when asking again', () => {
+    expect(signRequestsMessage({ sent: ['kim', 'alex'], skipped: [] }, nameOf, true)).toEqual({
+      kind: 'success',
+      message: 'New link sent to Kim and Alex',
+    });
+    expect(
+      signRequestsMessage(
+        {
+          sent: [],
+          skipped: [
+            { person: 'kim', reason: 'signed' },
+            { person: 'sam', reason: 'not_a_buddy' },
+          ],
+        },
+        nameOf,
+        true,
+      ),
+    ).toEqual({
+      kind: 'info',
+      message: 'Nobody got a new link; Kim signed already; Sam is not on the saved dive',
+    });
   });
 
   it('names the buddies without an e-mail address', () => {

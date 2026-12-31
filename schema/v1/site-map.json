@@ -73,6 +73,8 @@
         "depth": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -89,6 +91,34 @@
           "maxItems": 500,
           "title": "Points",
           "type": "array"
+        },
+        "label_dx": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Dx"
+        },
+        "label_dy": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Dy"
         }
       },
       "required": [
@@ -114,6 +144,8 @@
         "distance": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -163,7 +195,7 @@
       "type": "object"
     },
     "MapLine": {
-      "description": "An open or closed polyline: a shoreline, a depth contour, a dive path, a wall.",
+      "description": "An open or closed polyline: a shoreline, a depth contour, a dive path, a wall.\n\n``on`` holds, per point, the id of the object or station the point is tied to, or null; the\neditor moves the point along. ``points`` always has the place itself.",
       "properties": {
         "id": {
           "maxLength": 40,
@@ -193,6 +225,8 @@
         "depth": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -214,6 +248,58 @@
           "maxItems": 1000,
           "title": "Points",
           "type": "array"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 1000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On"
+        },
+        "label_dx": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Dx"
+        },
+        "label_dy": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Dy"
         }
       },
       "required": [
@@ -223,7 +309,7 @@
       "type": "object"
     },
     "MapNode": {
-      "description": "A station or object on a site map.",
+      "description": "A station or object on a site map.\n\n``turn`` is how many degrees an object is turned clockwise on the drawing (without it the\nsign stays upright) and ``size`` its longest side in metres.",
       "properties": {
         "id": {
           "maxLength": 40,
@@ -232,10 +318,14 @@
           "type": "string"
         },
         "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "X",
           "type": "number"
         },
         "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Y",
           "type": "number"
         },
@@ -270,6 +360,8 @@
         "depth": {
           "anyOf": [
             {
+              "maximum": 1000000,
+              "minimum": -1000000,
               "type": "number"
             },
             {
@@ -312,8 +404,77 @@
                 "hopper",
                 "truck",
                 "turtle",
+                "bicycle",
+                "motorbike",
+                "tractor",
+                "mobility",
+                "train",
+                "tank",
+                "icecream",
+                "sailboat",
+                "rowboat",
+                "speedboat",
+                "submarine",
+                "helicopter",
+                "raft",
+                "propeller",
+                "mast",
+                "funnel",
+                "engine",
+                "gun",
+                "hatch",
+                "buoy",
+                "rack",
+                "ring",
+                "bell",
+                "helmet",
+                "cylinder",
+                "scooter",
+                "bathtub",
+                "toilet",
+                "chair",
+                "table",
+                "phonebox",
+                "piano",
+                "computer",
+                "tent",
+                "barbecue",
+                "barrel",
+                "tyres",
+                "reefball",
+                "block",
+                "bricks",
+                "beams",
+                "poles",
+                "amphora",
+                "sticks",
+                "rocket",
+                "pyramid",
+                "pillar",
+                "roadsign",
+                "sign",
+                "chest",
+                "skeleton",
+                "gnome",
+                "boulder",
+                "coral",
+                "trunk",
+                "reeds",
+                "spring",
+                "shells",
+                "fish",
+                "pike",
+                "eel",
+                "crab",
+                "seal",
+                "ray",
+                "text",
                 "other"
               ],
+              "type": "string"
+            },
+            {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
               "type": "string"
             },
             {
@@ -326,6 +487,7 @@
         "left": {
           "anyOf": [
             {
+              "maximum": 1000000,
               "minimum": 0,
               "type": "number"
             },
@@ -339,6 +501,7 @@
         "right": {
           "anyOf": [
             {
+              "maximum": 1000000,
               "minimum": 0,
               "type": "number"
             },
@@ -361,6 +524,62 @@
           ],
           "default": null,
           "title": "Color"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 360,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        },
+        "label_dx": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Dx"
+        },
+        "label_dy": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label Dy"
         }
       },
       "required": [
@@ -397,10 +616,14 @@
     "MapPoint": {
       "properties": {
         "x": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "X",
           "type": "number"
         },
         "y": {
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Y",
           "type": "number"
         }
@@ -424,16 +647,21 @@
         "scale": {
           "default": 1,
           "exclusiveMinimum": 0,
+          "maximum": 1000000,
           "title": "Scale",
           "type": "number"
         },
         "dx": {
           "default": 0,
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Dx",
           "type": "number"
         },
         "dy": {
           "default": 0,
+          "maximum": 1000000,
+          "minimum": -1000000,
           "title": "Dy",
           "type": "number"
         },

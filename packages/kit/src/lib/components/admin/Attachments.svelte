@@ -3,6 +3,7 @@
   import { refreshAll } from '$app/navigation';
   import { adminApi, adminJson, adminUpload, AdminApiError } from '#lib/core/admin/client.js';
   import { fetchLicences } from '#lib/core/admin/lookups.js';
+  import { PHOTO_TYPES, startsPublic, uploadFields } from '#lib/core/admin/uploads.js';
   import type {
     Attachment,
     AttachmentPatch,
@@ -32,7 +33,8 @@
   const credits = $derived(!!site);
 
   let kind = $state<Attachment['kind']>('photo');
-  let makePublic = $state(true);
+  /** Follows the kind until it is ticked by hand; choosing another kind starts over. */
+  let makePublic = $derived(startsPublic(kind));
   let uploading = $state(0);
   let dragging = $state(false);
   let licences = $state<LicenceOut[]>([]);
@@ -48,15 +50,18 @@
 
   const nameOf = (a: Attachment) => a.original_name || a.kind;
 
+  function choose(e: Event & { currentTarget: HTMLInputElement }) {
+    const { files } = e.currentTarget;
+    if (files?.length) void upload(files);
+    e.currentTarget.value = '';
+  }
+
   async function upload(files: FileList | File[]) {
     const list = Array.from(files);
     uploading = list.length;
     for (const file of list) {
       try {
-        await adminUpload(base, file, {
-          kind,
-          public: String(kind === 'scan' ? false : makePublic),
-        });
+        await adminUpload(base, file, uploadFields(kind, makePublic));
       } catch (err) {
         toast.show({
           kind: 'error',
@@ -164,17 +169,22 @@
       <input
         type="file"
         multiple
-        accept={kind === 'photo' ? 'image/*' : undefined}
-        capture={kind === 'photo' ? 'environment' : undefined}
-        onchange={(e) => {
-          const f = e.currentTarget.files;
-          if (f?.length) void upload(f);
-          e.currentTarget.value = '';
-        }}
+        accept={kind === 'photo' ? PHOTO_TYPES : undefined}
+        onchange={choose}
       />
     </label>
+    {#if kind === 'photo'}
+      <label class="file">
+        <span class="dl-btn dl-btn-ghost dl-btn-sm">Take a photo</span>
+        <input type="file" accept={PHOTO_TYPES} capture="environment" onchange={choose} />
+      </label>
+    {/if}
     <span class="muted">
-      or drop them here. Photos get resized variants and stripped EXIF; scans keep full size.
+      or drop them here. Photos get resized variants and lose their EXIF data; the capture time is
+      kept and only you see it. Scans keep full size.
+      {#if kind === 'map'}
+        A map to trace over stays private unless you tick “public”.
+      {/if}
     </span>
   </div>
 

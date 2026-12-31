@@ -1,14 +1,16 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { goto, refreshAll } from '$app/navigation';
+  import { afterNavigate, goto, refreshAll } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { adminJson } from '#lib/core/admin/client.js';
+  import { AdminApiError, adminJson } from '#lib/core/admin/client.js';
   import type { RepoStatus } from '#lib/core/dive/types.js';
   import { escapeRegExp, titleSuffix } from '#lib/core/dive/config.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { shortRef } from '#lib/core/dive/sharing.js';
+  import { confirmDialog } from '#lib/core/ui/confirm.js';
   import type { Snippet } from 'svelte';
+  import { toast } from '#lib/components/stores/toast.svelte.js';
   import CommonsStatus from '#lib/components/shell/CommonsStatus.svelte';
   import Popover from '#lib/components/ui/Popover.svelte';
 
@@ -33,6 +35,7 @@
   let narrow = $state(false);
   let menuOpen = $state(false);
   let repoOpen = $state(false);
+  let signOutOpen = $state(false);
   let bar = $state<HTMLElement>();
 
   $effect(() => {
@@ -62,8 +65,15 @@
     try {
       repo = await adminJson<RepoStatus>(`/admin/repo/${action}`, 'POST');
       if (action === 'pull') await refreshAll();
-    } catch {
+    } catch (err) {
+      const reason = err instanceof AdminApiError ? err.message : 'no answer';
+      toast.show({
+        kind: 'error',
+        message: `${action === 'pull' ? 'Pull' : 'Push'} failed: ${reason}`,
+      });
       await refreshRepo();
+      // The log may have come in although the commons did not.
+      if (action === 'pull') await refreshAll();
     } finally {
       repoBusy = false;
     }
@@ -121,11 +131,44 @@
   );
   const attention = $derived(!!repo && repo.state !== 'clean' && repo.state !== 'disabled');
 
-  async function logout() {
-    await adminJson('/auth/logout', 'POST');
-    await refreshAll();
-    await goto(urls.admin.login());
+  let signingOut: 'here' | 'everywhere' | null = null;
+
+  /** To the login page first: a form with unsaved work may hold you back, still signed in. */
+  function logout(where: 'here' | 'everywhere') {
+    signingOut = where;
+    void goto(`${urls.admin.login()}?out`).catch(() => {});
   }
+
+  async function logoutEverywhere() {
+    signOutOpen = false;
+    const ok = await confirmDialog({
+      title: 'Sign out everywhere?',
+      body: 'Every phone, tablet and computer is signed out, this one too. Each has to sign in again with a new link by mail. Sign-in links you have not used yet stop working.',
+      confirmLabel: 'Sign out everywhere',
+      danger: true,
+    });
+    if (ok) logout('everywhere');
+  }
+
+  afterNavigate(async ({ to }) => {
+    const where = signingOut;
+    if (!where) return;
+    signingOut = null;
+    if (to?.url.pathname !== urls.admin.login()) return;
+    try {
+      await adminJson(where === 'everywhere' ? '/auth/logout-everywhere' : '/auth/logout', 'POST');
+    } catch (err) {
+      const reason = err instanceof AdminApiError ? err.message : 'no answer';
+      toast.show({
+        kind: 'error',
+        message:
+          where === 'everywhere'
+            ? `Could not sign out everywhere: ${reason}. Your devices may still be signed in.`
+            : 'Could not sign out; you are still signed in.',
+      });
+    }
+    await refreshAll();
+  });
 </script>
 
 <svelte:head>
@@ -193,6 +236,12 @@
   </span>
 {/snippet}
 
+{#snippet everywhere()}
+  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={logoutEverywhere}>
+    Sign out everywhere
+  </button>
+{/snippet}
+
 {#snippet cluster(inMenu: boolean)}
   {#if repo}
     {@render repoDetails(repo, inMenu)}
@@ -227,7 +276,27 @@
     {/if}
   {/if}
   <a href={urls.log()} class="muted">view site</a>
-  <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={logout}>Sign out</button>
+  <span class="anchor sign-out">
+    <button type="button" class="dl-btn dl-btn-ghost dl-btn-sm" onclick={() => logout('here')}>
+      Sign out
+    </button>
+    {#if inMenu}
+      {@render everywhere()}
+    {:else}
+      <Popover bind:open={signOutOpen} label="More ways to sign out" focus="first">
+        {#snippet trigger(props)}
+          <button
+            {...props}
+            class="dl-btn dl-btn-ghost dl-btn-sm more"
+            aria-label="More ways to sign out"
+          >
+            <span aria-hidden="true">▾</span>
+          </button>
+        {/snippet}
+        {@render everywhere()}
+      </Popover>
+    {/if}
+  </span>
 {/snippet}
 
 <div class="admin">
@@ -344,6 +413,15 @@
   .anchor {
     position: relative;
     display: inline-flex;
+  }
+  .sign-out .more {
+    min-width: 24px;
+    padding-inline: 0;
+  }
+  .menu-body .sign-out {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
   }
   .menu-anchor {
     display: none;
@@ -489,6 +567,9 @@
     .muted,
     .repo {
       min-height: var(--dl-tap-min, 44px);
+    }
+    .sign-out .more {
+      min-width: var(--dl-tap-min, 44px);
     }
   }
   @media (pointer: coarse) {

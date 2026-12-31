@@ -1,16 +1,47 @@
 import asyncio
 import mimetypes
+import shutil
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Any, Protocol
+from urllib.parse import quote
 
 from divelog_server.core.config import get_settings
 
+CHUNK_BYTES = 256 * 1024
+
+type Content = bytes | IO[bytes]
+
+
+@dataclass
+class StoredRange:
+    """A stretch of a stored file, read in chunks as it is sent; ``total`` is the file's size."""
+
+    start: int
+    length: int
+    total: int
+    chunks: AsyncIterator[bytes]
+
+
+class RangeOutsideFile(ValueError):
+    """A byte range that starts at or after the end of the file, which is ``total`` long."""
+
+    def __init__(self, total: int) -> None:
+        super().__init__(f"the file has {total} bytes")
+        self.total = total
+
 
 class Storage(Protocol):
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...
+    async def put(self, key: str, data: Content, content_type: str) -> None:
+        """Store ``data``; an open file is read from its start and never held in memory whole."""
+        ...
+
     async def get(self, key: str) -> bytes | None: ...
-    async def get_range(self, key: str, start: int, end: int) -> tuple[bytes, int] | None: ...
+    async def open_range(
+        self, key: str, start: int | None, end: int | None
+    ) -> StoredRange | None: ...
     async def delete(self, key: str) -> None: ...
     def local_path(self, key: str) -> Path | None: ...
 
@@ -27,10 +58,19 @@ class LocalStorage:
             raise ValueError("key escapes media root")
         return path
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(self, key: str, data: Content, content_type: str) -> None:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(path.write_bytes, data)
+        await asyncio.to_thread(self._write, path, data)
+
+    @staticmethod
+    def _write(path: Path, data: Content) -> None:
+        if isinstance(data, bytes):
+            path.write_bytes(data)
+            return
+        data.seek(0)
+        with path.open("wb") as file:
+            shutil.copyfileobj(data, file, CHUNK_BYTES)
 
     async def get(self, key: str) -> bytes | None:
         path = self._path(key)
@@ -38,18 +78,9 @@ class LocalStorage:
             return None
         return await asyncio.to_thread(path.read_bytes)
 
-    async def get_range(self, key: str, start: int, end: int) -> tuple[bytes, int] | None:
-        path = self._path(key)
-        if not path.is_file():
-            return None
-
-        def read() -> tuple[bytes, int]:
-            total = path.stat().st_size
-            with path.open("rb") as fh:
-                fh.seek(start)
-                return fh.read(end - start + 1), total
-
-        return await asyncio.to_thread(read)
+    async def open_range(self, key: str, start: int | None, end: int | None) -> StoredRange | None:
+        """Always None: a file here has a :meth:`local_path`, from which any range is served."""
+        return None
 
     async def delete(self, key: str) -> None:
         path = self._path(key)
@@ -79,7 +110,9 @@ class S3Storage:
             config=BotoConfig(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(self, key: str, data: Content, content_type: str) -> None:
+        if not isinstance(data, bytes):
+            data.seek(0)
         await asyncio.to_thread(
             partial(
                 self.client.put_object,
@@ -99,20 +132,46 @@ class S3Storage:
             return None
         return await asyncio.to_thread(obj["Body"].read)
 
-    async def get_range(self, key: str, start: int, end: int) -> tuple[bytes, int] | None:
+    async def open_range(self, key: str, start: int | None, end: int | None) -> StoredRange | None:
+        """The bytes ``start`` up to and including ``end``, read from the bucket as they are sent.
+
+        Without ``end`` the range runs to the end of the file, without ``start`` it is the last
+        ``end`` bytes, and without both it is the whole file. None when there is no such file.
+
+        Raises
+        ------
+        RangeOutsideFile
+            The range starts after the end of the file.
+        """
+        wanted: dict[str, Any] = {"Bucket": self.bucket, "Key": key}
+        if start is not None or end is not None:
+            wanted["Range"] = f"bytes={'' if start is None else start}-{'' if end is None else end}"
         try:
-            obj = await asyncio.to_thread(
-                partial(
-                    self.client.get_object,
-                    Bucket=self.bucket,
-                    Key=key,
-                    Range=f"bytes={start}-{end}",
-                )
-            )
+            obj = await asyncio.to_thread(partial(self.client.get_object, **wanted))
         except self.client.exceptions.NoSuchKey:
             return None
-        total = int(str(obj["ContentRange"]).rpartition("/")[2])
-        return await asyncio.to_thread(obj["Body"].read), total
+        except self.client.exceptions.ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "InvalidRange":
+                raise
+            head = await asyncio.to_thread(
+                partial(self.client.head_object, Bucket=self.bucket, Key=key)
+            )
+            raise RangeOutsideFile(int(head["ContentLength"])) from exc
+        length = int(obj["ContentLength"])
+        first, total = 0, length
+        if "ContentRange" in obj:
+            span, _, size = str(obj["ContentRange"]).removeprefix("bytes ").partition("/")
+            first, total = int(span.partition("-")[0]), int(size)
+        body = obj["Body"]
+
+        async def chunks() -> AsyncIterator[bytes]:
+            try:
+                while data := await asyncio.to_thread(body.read, CHUNK_BYTES):
+                    yield data
+            finally:
+                body.close()
+
+        return StoredRange(first, length, total, chunks())
 
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(partial(self.client.delete_object, Bucket=self.bucket, Key=key))
@@ -140,7 +199,48 @@ def reset_storage() -> None:
 
 
 def guess_content_type(key: str) -> str:
-    return mimetypes.guess_type(key)[0] or "application/octet-stream"
+    """The type by extension from Python's own list, so every computer answers the same."""
+    return FILE_TYPES.guess_type(key)[0] or DOWNLOAD_TYPE
+
+
+DOWNLOAD_TYPE = "application/octet-stream"
+FILE_TYPES = mimetypes.MimeTypes()
+TILES_PREFIX = "tiles/"
+INERT_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+)
+VIEWER_CSP = f"{INERT_CSP}; media-src 'self'; object-src 'self'"
+
+
+def file_headers(key: str, cache_control: str) -> dict[str, str]:
+    """The headers every file goes out with, whoever put it there: nothing in it can run.
+
+    Images, videos and PDFs open in the browser, map tiles are read by the maps, and any other
+    file is a download without a type of its own. The sandbox leaves out videos and PDFs,
+    because browsers refuse to open their own viewer in one.
+
+    Parameters
+    ----------
+    key
+        The storage key or path; its extension decides the type.
+    cache_control
+        The ``Cache-Control`` of the response.
+    """
+    kind = guess_content_type(key)
+    viewer = kind == "application/pdf" or kind.startswith("video/")
+    headers = {
+        "Content-Type": kind,
+        "Cache-Control": cache_control,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": VIEWER_CSP if viewer else f"{INERT_CSP}; sandbox",
+    }
+    tile = key.startswith(TILES_PREFIX) and kind in ("application/json", DOWNLOAD_TYPE)
+    if not (viewer or tile or kind.startswith("image/")):
+        name = quote(key.rpartition("/")[2], safe="")
+        headers["Content-Type"] = DOWNLOAD_TYPE
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{name}"
+    return headers
 
 
 REPO_PREFIX = "repo:"
@@ -169,11 +269,6 @@ def variant_key(key: str, name: str) -> str:
 VARIANT_NAMES = ("thumb", "w800", "w1600", "avatar")
 
 
-def media_base(key: str) -> str:
-    """The key without extension or variant suffix, shared by an original and its variants."""
-    folder, _, name = key.rpartition("/")
-    stem = name.rsplit(".", 1)[0] if "." in name else name
-    head, sep, variant = stem.rpartition("-")
-    if sep and variant in VARIANT_NAMES:
-        stem = head
-    return f"{folder}/{stem}" if folder else stem
+def media_keys(key: str) -> list[str]:
+    """The key of an original and those its variants have."""
+    return [key, *(variant_key(key, name) for name in VARIANT_NAMES)]

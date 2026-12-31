@@ -13,6 +13,8 @@ vi.mock('$app/navigation', () => ({
 
 import { goto } from '$app/navigation';
 import DiveDetailPage from './DiveDetailPage.svelte';
+import { emptySiteMap } from '#lib/core/dive/sitemap.js';
+import { fakeSite } from '#lib/testing/sharing.js';
 import type { DiveSigning } from '../public.js';
 import type { BuddyNote, Dive } from '#lib/core/dive/types.js';
 import { render, settle } from '#lib/components/ui/__fixtures__/test-utils.js';
@@ -101,7 +103,7 @@ const open: DiveSigning = {
   state: 'open',
   number: 9,
   token: 't0k',
-  signer: { slug: 'alex', first_name: 'Alex' },
+  signer: { slug: 'alex', first_name: 'Alex', public_name: 'Alex' },
   expires_at: '2026-11-01T10:00:00Z',
   note: null,
 };
@@ -234,6 +236,18 @@ describe('the dive page opened from a mailed sign link', () => {
     expect(signButton(target)).toBeUndefined();
   });
 
+  it('does not tell a hidden buddy that visitors see the note', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ note }), { status: 200 })),
+    );
+    const target = mountPage({ ...open, signer: { ...open.signer, public_name: null } });
+    draw(target);
+    signButton(target).click();
+    await settle();
+    expect(box(target)!.textContent).toContain('Your note is kept for Diver');
+  });
+
   it('asks for a comment or a drawing before sending anything', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -260,6 +274,41 @@ describe('the dive page opened from a mailed sign link', () => {
     expect(target.querySelector('[role="alert"]')!.textContent).toBe(
       'This dive is signed already.',
     );
+  });
+
+  it('leads from the sign box to the map and back, until the dive is signed', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const map = { ...emptySiteMap('sitemap'), id: 'm', title: 'The bay' };
+    const mapped = { ...publicDive(), map } as unknown as Dive;
+    const links = (target: HTMLElement) =>
+      [...target.querySelectorAll<HTMLAnchorElement>('.to-map, .to-sign')].map((a) => [
+        a.textContent?.trim(),
+        !!target.querySelector(a.getAttribute('href')!),
+      ]);
+    const prints = (target: HTMLElement) => target.textContent!.includes('Save as picture');
+    const signer = mountPage(open, mapped);
+    expect(links(signer)).toEqual([
+      ['See the map of the dive', true],
+      ['Back to signing the dive', true],
+    ]);
+    expect(
+      signer.querySelector('.to-sign')!.previousElementSibling!.querySelector('svg.sitemap'),
+      'right under the drawing',
+    ).not.toBeNull();
+    expect(prints(signer), 'no buttons to print between the map and the way back').toBe(false);
+    destroy?.();
+    expect(prints(mountPage(null, mapped))).toBe(true);
+    destroy?.();
+    expect(links(mountPage({ ...open, state: 'used', note }, mapped))).toEqual([]);
+    destroy?.();
+    expect(links(mountPage(open))).toEqual([]);
   });
 
   it('shows the signing day instead of the box once the link is used', () => {
@@ -379,10 +428,22 @@ describe('the sign page under hostile input', () => {
     expect(target.querySelector('[onerror]')).toBeNull();
   };
 
+  it('says which name visitors see, and that a last name never shows', () => {
+    const said = (public_name: string | null) => {
+      const text = box(mountPage({ ...open, signer: { ...open.signer, public_name } }))!;
+      const about = text.querySelector('#dl-sign-about')!.textContent.replace(/\s+/g, ' ').trim();
+      destroy?.();
+      return about;
+    };
+    expect(said('Lexie')).toMatch(/^Visitors only see “Lexie”, never your last name\./);
+    expect(said('Lexie')).toContain('links to your dives');
+    expect(said(null)).toMatch(/^Visitors do not see your name, nor your note\./);
+  });
+
   it('writes the signer name, the comment and the buddy name as text', () => {
     const hostileNote: BuddyNote = { ...note, comment: HOSTILE };
     const target = mountPage(
-      { ...open, signer: { slug: 'alex', first_name: HOSTILE } },
+      { ...open, signer: { slug: 'alex', first_name: HOSTILE, public_name: HOSTILE } },
       publicDive({
         buddies: [{ ...publicDive().buddies[0], name: HOSTILE }],
         buddy_notes: [hostileNote],
@@ -489,5 +550,99 @@ describe('the sign page under hostile input', () => {
     expect(
       section.querySelector('input[type="checkbox"]')!.closest('label')!.textContent,
     ).toContain('Show my note on the dive page');
+  });
+});
+
+describe('files and maps others wrote', () => {
+  it('keeps a file name inside the background address', () => {
+    const url = '/media/a");position:fixed;x:url("';
+    const target = mountPage(
+      null,
+      publicDive({
+        attachments: [
+          { id: 'p', kind: 'photo', mime: 'image/jpeg', url, variants: {}, public: true, sort: 0 },
+        ] as unknown as Dive['attachments'],
+      }),
+    );
+    const background = target.querySelector<HTMLElement>('.head-bg')!;
+    expect(background.style.position).toBe('');
+    expect(background.style.backgroundImage).toContain('%22');
+  });
+
+  it('shows a map with an empty line and an empty depth band', () => {
+    const map = {
+      ...emptySiteMap('sitemap'),
+      id: 'm',
+      revision: 1,
+      lines: [{ id: 'l', kind: 'line', label: 'Rope', depth: null, closed: false, points: [] }],
+      areas: [{ id: 'a', kind: 'depth', label: '', depth: 5, points: [] }],
+    } as unknown as Dive['map'];
+    const target = mountPage(null, publicDive({ map }));
+    expect(target.querySelector('#dive-map')).not.toBeNull();
+  });
+
+  it('leaves impossible points off the map of a dive', () => {
+    const station = { type: 'station', label: '', depth: null };
+    const map = {
+      ...emptySiteMap('stickmap'),
+      id: 'm',
+      revision: 1,
+      nodes: [
+        { id: 'a', x: 0, y: 0, ...station },
+        { id: 'b', x: 30, y: 0, ...station },
+        { id: 'c', x: 1e20, y: 0, ...station },
+      ],
+    } as unknown as Dive['map'];
+    const target = mountPage(null, publicDive({ map }));
+    expect(target.querySelector('#dive-map')!.innerHTML).not.toContain('100000000000000000000');
+  });
+
+  it('prints the map of the dive with its title, and credits a map of the commons', () => {
+    vi.stubGlobal('print', vi.fn());
+    const map = {
+      ...emptySiteMap('sitemap'),
+      id: 'm',
+      revision: 1,
+      title: 'Quarry',
+      nodes: [{ id: 'a', x: 0, y: 0, type: 'entry', label: 'Steps', depth: null }],
+    } as unknown as Dive['map'];
+    const target = mountPage(null, publicDive({ map }));
+    [...target.querySelectorAll('button')].find((b) => b.textContent === 'Print')!.click();
+    const sheet = document.querySelector('#dl-print-sheet')!;
+    expect(sheet.textContent).toContain('Quarry');
+    expect(sheet.textContent).toContain('Dive #9');
+    sheet.remove();
+  });
+});
+
+describe('DiveDetailPage draw on the map', () => {
+  function mounted(owner: unknown) {
+    const rendered = render(DiveDetailPage, {
+      data: {
+        page: 'dive',
+        dive: {
+          ...publicDive(),
+          site: fakeSite({ slug: 'bay', name: 'The bay' }) as never,
+        },
+        editHref: '/admin/dives/9',
+        signing: null,
+        owner: owner as never,
+      },
+    });
+    destroy = rendered.destroy;
+    return rendered.target;
+  }
+
+  const link = (target: HTMLElement) =>
+    [...target.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Draw on the map');
+
+  it('offers the signed-in owner the map editor of this dive', () => {
+    const target = mounted({ name: 'Owner' });
+    expect(link(target)?.getAttribute('href')).toBe('/admin/dives/9/map');
+  });
+
+  it('has nothing of it in the page of a visitor', () => {
+    const target = mounted(null);
+    expect(target.innerHTML).not.toContain('Draw on the map');
   });
 });

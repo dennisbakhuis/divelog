@@ -116,6 +116,27 @@ export function isProvenance(body: string | null | undefined): boolean {
   return /^from dive computer\b/i.test(text) && !text.includes('\n');
 }
 
+const PROVENANCE_END = /^([\s\S]*)\n\n(from dive computer\b[^\n]*)\s*$/i;
+
+/**
+ * The text of a dive apart from the line that says where the record came from. That line is
+ * the whole body of an imported dive, and stays the last paragraph once a story is written.
+ */
+export function splitProvenance(body: string | null | undefined): {
+  story: string;
+  provenance: string | null;
+} {
+  const text = body ?? '';
+  if (isProvenance(text)) return { story: '', provenance: text.trim() };
+  const match = PROVENANCE_END.exec(text);
+  return match ? { story: match[1], provenance: match[2] } : { story: text, provenance: null };
+}
+
+export function joinProvenance(story: string, provenance: string | null): string {
+  if (!provenance) return story;
+  return story.trim() ? `${story}\n\n${provenance}` : provenance;
+}
+
 const MONTHS_SHORT = [
   'Jan',
   'Feb',
@@ -143,4 +164,14 @@ export function formatDateRange(start: string, end: string): string {
   if (m0 !== m1) return `${d0} ${month(m0)} – ${d1} ${month(m1)} ${y1}`;
   if (d0 !== d1) return `${d0}–${d1} ${month(m1)} ${y1}`;
   return `${d0} ${month(m0)} ${y0}`;
+}
+
+/** A CSS `url()` of a file address, which may hold any character of a file name. */
+export function cssUrl(url: string): string {
+  const safe = url.replace(
+    // eslint-disable-next-line no-control-regex
+    /["\\\u0000-\u001f\u007f]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+  );
+  return `url("${safe}")`;
 }

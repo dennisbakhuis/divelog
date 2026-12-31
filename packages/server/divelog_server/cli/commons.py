@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TextIO
 
 from divelog_server.core.config import get_settings
+from divelog_server.core.text import printable
 from divelog_server.store.commons_sync import PullError, pull
 from divelog_server.store.proposals import split_author
 
@@ -36,13 +37,13 @@ def run(args: argparse.Namespace, out: TextIO) -> int:
     try:
         result = pull(log_root, args.commons, args.ref, author=name, email=email)
     except PullError as exc:
-        print(exc, file=out)
+        print(printable(exc), file=out)
         return 1
     moved = (
         f"{result.previous} -> {result.head}" if result.previous != result.head else "up to date"
     )
-    if result.output:
-        print(result.output, file=out)
+    for line in result.output.splitlines():
+        print(printable(line), file=out)
     print(f"commons {moved}", file=out)
     if result.pinned:
         committed = ", committed" if result.committed else ""
@@ -50,10 +51,11 @@ def run(args: argparse.Namespace, out: TextIO) -> int:
     new = [s for s in result.stale if s.new]
     print(f"{len(new)} sites became stale, {len(result.stale)} stale in all", file=out)
     for site in result.stale:
+        site_id = printable(site.site_id)
         pinned = site.pinned_revision if site.pinned_revision is not None else "?"
         flag = " (new)" if site.new else ""
         print(
-            f"  {site.site_id:<36} {site.origin:<8} {pinned}/{site.current_revision}{flag}",
+            f"  {site_id:<36} {site.origin:<8} {pinned}/{site.current_revision}{flag}",
             file=out,
         )
     return 0

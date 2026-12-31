@@ -23,6 +23,7 @@ function report(overrides: Partial<ImportResult> = {}): ImportResult {
     first_date: '2026-02-07',
     last_date: '2026-02-08',
     dives: [],
+    matches: [],
     ...overrides,
   };
 }
@@ -612,7 +613,7 @@ describe('AdminImportPage', () => {
       stubCloud(() => new Response('', { status: 413, statusText: 'Payload Too Large' }));
       const { target, app } = await preview();
       expect(target.querySelector('[role=alert]')?.textContent).toBe(
-        'The export is too large to upload.',
+        'The file is too large to upload.',
       );
       unmount(app);
     });
@@ -656,7 +657,7 @@ describe('AdminImportPage', () => {
       importButton(target).click();
       await settle();
       expect(target.querySelector('[role=alert]')?.textContent).toBe(
-        'The export is too large to upload.',
+        'The file is too large to upload.',
       );
       expect(target.querySelector('.preview')).not.toBeNull();
       unmount(app);
@@ -1045,5 +1046,14 @@ describe('AdminImportPage', () => {
       expect(document.activeElement).not.toBe(fileInput(target, 'Shearwater Cloud export'));
       unmount(app);
     });
+  });
+});
+
+describe('the import history', () => {
+  it('saves a stored import file instead of opening it', () => {
+    const { target, app } = render();
+    const link = target.querySelector<HTMLAnchorElement>('.download a')!;
+    expect(link.getAttribute('download')).toBe('perdix.xml');
+    void unmount(app);
   });
 });
