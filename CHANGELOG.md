@@ -5,6 +5,8 @@ unless a section says otherwise.
 
 ## Unreleased
 
+- Kit: `DivelogProvider` takes an optional `logIntro` snippet for the header of the log page. From
+  1024 px it stands beside the heading, below that under it. Without it the page is unchanged.
 - Kit: the public pages have plain headings and shorter default texts. The log page is "Dive log"
   with the sections "Charts" and "Map and filters", the buddies page is "Dive buddies" and the gear
   page "Dive gear". `copy` in the config has `logTitle` and `peopleTitle` next to the ledes. The

@@ -164,6 +164,8 @@ It also mounts a "Skip to content" link as its first child (shown only when the 
 `#dl-main`, which `DivePage` and `AdminPage` render around the page; pass `skipLink={false}` to
 leave it out), the two live regions behind `announce()` and the dialog that answers
 `confirmDialog()`. Mount `<Toast />` once in the root layout; its container is always present.
+An optional `logIntro` snippet puts something of the site's own, such as a picture, in the header of
+the log page: from 1024 px in a 380 px column beside the heading, below that under it.
 Each page's data carries `meta` (`title`, `description`): render it in your layout's
 `<svelte:head>`. `diveMetaFor(urls, name)` gives the meta of the index pages and
 `diveOgImageFor(urls, pathname)` the card of dive and site pages.
