@@ -19,14 +19,14 @@ function watchConsole(page: Page): string[] {
 
 const PAGES: { path: string; heading: RegExp }[] = [
   { path: '/', heading: /Reference dive log/ },
-  { path: '/dive', heading: /Every dive/ },
+  { path: '/dive', heading: /Dive log/ },
   { path: '/dive/1', heading: new RegExp(SITE_NAME) },
   { path: '/dive/sites', heading: /2 places/ },
   { path: `/dive/sites/${SITE_SLUG}`, heading: new RegExp(SITE_NAME) },
   { path: `/dive/sites/${COMMONS_SLUG}`, heading: new RegExp(COMMONS_NAME) },
   { path: '/dive/trips', heading: /1 trip/ },
-  { path: '/dive/people', heading: /2 people/ },
-  { path: '/dive/gear', heading: /The gear behind the log/ },
+  { path: '/dive/people', heading: /Dive buddies/ },
+  { path: '/dive/gear', heading: /Dive gear/ },
 ];
 
 for (const { path, heading } of PAGES) {
@@ -57,9 +57,7 @@ test('an unknown sign token on a public dive is still the dive page', async ({ p
 test('the home page shows the dive tile', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Open the log')).toBeVisible();
-  const dives = page.locator('.tile dd').first();
-  await expect(dives.locator('.dl-visually-hidden')).toHaveText(String(DIVE_NUMBERS.length));
-  await expect(dives.locator('[aria-hidden="true"]')).toHaveText(String(DIVE_NUMBERS.length));
+  await expect(page.locator('.tile dd').first()).toHaveText(String(DIVE_NUMBERS.length));
 });
 
 test('a commons site credits the commons and a personal site does not', async ({ page }) => {
@@ -148,4 +146,47 @@ test.describe('signed in', () => {
     );
     await expect(pull).toContainText('r2 → r4');
   });
+});
+
+test('the buddies are a list that sorts from the keyboard', async ({ page }) => {
+  await page.goto('/dive/people');
+  const table = page.getByRole('table');
+  await expect(table.getByRole('link', { name: 'Alex' })).toHaveAttribute(
+    'href',
+    '/dive/people/alex',
+  );
+  await expect(table.getByRole('link', { name: 'Robin' })).toHaveAttribute(
+    'href',
+    '/dive/people/robin',
+  );
+  await expect(table.getByRole('columnheader', { name: 'Dives' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+
+  await table.getByRole('button', { name: 'Name' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/dive\/people\?sort=name$/);
+  await expect(table.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
+  await expect(table.getByRole('rowheader')).toHaveText(['Alex', 'Robin']);
+
+  await table.getByRole('button', { name: 'Last' }).click();
+  await expect(page).toHaveURL(/\/dive\/people\?sort=recent$/);
+});
+
+test('the log shows three charts and keeps the rest under More charts', async ({ page }) => {
+  await page.goto('/dive');
+  await expect(page.getByRole('heading', { name: 'Dives per year' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Max depth' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dive types' })).toBeVisible();
+  const cumulative = page.getByRole('heading', { name: 'Hours underwater, cumulative' });
+  await expect(cumulative).toBeHidden();
+  await page.getByText('More charts').click();
+  await expect(cumulative).toBeVisible();
+  for (const name of ['Activity', 'Bottom time', 'Most dived sites', 'Dived most with']) {
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+  }
 });

@@ -4,7 +4,6 @@
 
 <section class="glossary" id="glossary" aria-labelledby="glossary-title">
   <h2 id="glossary-title">Dive words</h2>
-  <p class="intro">What the log means by the short words it uses.</p>
   <dl>
     {#each GLOSSARY as entry (entry.id)}
       <div id="term-{entry.id}">
@@ -21,11 +20,7 @@
   }
   h2 {
     font-size: var(--dl-text-h2);
-    margin-bottom: 8px;
-  }
-  .intro {
-    margin: 0 0 24px;
-    color: var(--dl-color-text-muted);
+    margin-bottom: 24px;
   }
   dl {
     display: grid;

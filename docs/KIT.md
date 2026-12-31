@@ -5,7 +5,7 @@ inside an existing SvelteKit 3 / Svelte 5 site (Svelte 5.57.1 or newer). `apps/r
 of everything below.
 
 ```sh
-pnpm add "github:dennisbakhuis/divelog#v0.9.0&path:packages/kit" maplibre-gl @resvg/resvg-js
+pnpm add "github:dennisbakhuis/divelog#v0.10.0&path:packages/kit" maplibre-gl @resvg/resvg-js
 ```
 
 The kit is not on the npm registry: install it from this repository at a release tag, never by
@@ -59,6 +59,18 @@ export const divelog = createDivelog({
   config: divelogConfig,
 });
 ```
+
+`copy` holds the texts a site may write itself. The kit's own are short and neutral:
+
+| Key           | Where                          | Default                                                                           |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------------- |
+| `logTitle`    | heading of the log page        | Dive log                                                                          |
+| `logLede`     | under it                       | All dives with their site, depth, time and buddies.                               |
+| `sitesLede`   | under the heading of the sites | Dive sites by country and region.                                                 |
+| `peopleTitle` | heading of the buddies page    | Dive buddies                                                                      |
+| `peopleLede`  | under it                       | Everyone dived with at least once.                                                |
+| `gearTitle`   | heading of the gear page       | Dive gear                                                                         |
+| `gearLede`    | under it                       | Setups and the items they are made of, with the number of dives logged with each. |
 
 `#lib` is the app's own subpath import (`"imports": { "#lib/*": "./src/lib/*" }` in its
 `package.json`), and the variable is declared in `src/env.ts`:
@@ -152,6 +164,8 @@ It also mounts a "Skip to content" link as its first child (shown only when the 
 `#dl-main`, which `DivePage` and `AdminPage` render around the page; pass `skipLink={false}` to
 leave it out), the two live regions behind `announce()` and the dialog that answers
 `confirmDialog()`. Mount `<Toast />` once in the root layout; its container is always present.
+An optional `logIntro` snippet puts something of the site's own, such as a picture, in the header of
+the log page: from 1024 px in a 380 px column beside the heading, below that under it.
 Each page's data carries `meta` (`title`, `description`): render it in your layout's
 `<svelte:head>`. `diveMetaFor(urls, name)` gives the meta of the index pages and
 `diveOgImageFor(urls, pathname)` the card of dive and site pages.
@@ -224,6 +238,7 @@ afterNavigate(({ shallow, type }) => {
 `diveSitemapEntries(divelog, fetch)` returns `{ path, priority }` for every public trip and
 dive (empty when the server is down). For a home page, `loadDiveSummary(divelog, fetch)` in a
 `+page.server.ts` and `<DiveTile summary timeline title blurb />` inside a `DivelogProvider`.
+`title` and `blurb` are the tile's heading and the line under it; an empty `blurb` shows none.
 
 ## Sharing features
 

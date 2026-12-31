@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { fromAction } from 'svelte/attachments';
   import type { PublicDataFor } from '../public';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -9,15 +8,12 @@
     countryLabel,
     filterByCountry,
     isPeopleSort,
-    PEOPLE_SORTS,
     sortPeople,
     type PeopleSort,
   } from '#lib/core/dive/people.js';
-  import { reveal } from '#lib/components/anim/reveal.js';
   import { getDivelog } from '#lib/core/dive/context.js';
   import { copyFor } from '#lib/core/dive/config.js';
   import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
-  import { staggerFor } from '#lib/components/dive/stagger.js';
 
   const { urls, config } = getDivelog();
   const copy = copyFor(config);
@@ -28,7 +24,6 @@
   let sort = $state<PeopleSort>(isPeopleSort(initialSort) ? initialSort : 'dives');
   let country = $state(page.url.searchParams.get('country') ?? '');
 
-  const revealStagger = $derived(staggerFor(data.people.length));
   const countries = $derived(countryFacet(data.people));
   const shown = $derived(sortPeople(filterByCountry(data.people, country || null), sort));
 
@@ -43,18 +38,16 @@
     void goto(url, { shallow: true, replace: true });
   }
 
-  function initials(name: string): string {
-    return name
-      .split(/\s+/)
-      .map((p) => p[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
+  const year = (date: string | null | undefined) => date?.slice(0, 4) ?? '';
+
+  function sortBy(mode: PeopleSort) {
+    sort = mode;
+    sync();
   }
 </script>
 
 <section class="page dl-container">
-  <h1>{data.people.length} people, one log</h1>
+  <h1>{copy.peopleTitle}</h1>
   <p class="lede">{copy.peopleLede}</p>
   {#if data.owner}
     <OwnerBar
@@ -64,21 +57,6 @@
   {/if}
 
   <div class="toolbar">
-    <div class="sorts" role="group" aria-label="Sort people">
-      {#each PEOPLE_SORTS as option (option.mode)}
-        <button
-          type="button"
-          class={{ active: sort === option.mode }}
-          aria-pressed={sort === option.mode}
-          onclick={() => {
-            sort = option.mode;
-            sync();
-          }}
-        >
-          {option.label}
-        </button>
-      {/each}
-    </div>
     <select
       class={['dl-select', { active: country !== '' }]}
       bind:value={country}
@@ -95,39 +73,55 @@
     </span>
   </div>
 
-  <ul class="people" {@attach fromAction(reveal, () => ({ stagger: revealStagger }))}>
-    {#each shown as person (person.slug)}
-      <li data-reveal>
-        <a class="person dl-card" href={urls.person(person.slug)}>
-          <span class={['avatar', { 'has-image': person.avatar_url }]}>
-            {#if person.avatar_url}
-              <img src={person.avatar_url} alt="" width="56" height="56" loading="lazy" />
-            {:else}
-              {initials(person.name)}
-            {/if}
-          </span>
-          <span class="body">
-            <span class="name">{person.name}</span>
-            <span class="meta num">
-              {pluralize(person.stats.dives, 'dive')} · {formatHours(person.stats.minutes)}
-            </span>
-            <span class="meta faint num">
-              {#if person.stats.first_dive}
-                {const first = $derived(person.stats.first_dive.slice(0, 4))}
-                {const last = $derived(person.stats.last_dive?.slice(0, 4))}
-                {sort === 'recent' && last && last !== first
-                  ? `${first}–${last}`
-                  : `since ${first}`}
-              {/if}
-            </span>
-            <span class="meta faint num">
-              {pluralize(person.stats.countries, 'country', 'countries')}
-            </span>
-          </span>
-        </a>
-      </li>
-    {/each}
-  </ul>
+  {#snippet sortHead(mode: PeopleSort, label: string, hint: string)}
+    {const arrow = $derived(sort === mode ? (mode === 'name' ? '↑' : '↓') : '')}
+    <button
+      type="button"
+      class={{ active: sort === mode }}
+      title={hint}
+      onclick={() => sortBy(mode)}
+    >
+      {#if mode === 'name'}
+        {label}<span class="arrow" aria-hidden="true">{arrow}</span>
+      {:else}
+        <span class="arrow" aria-hidden="true">{arrow}</span>{label}
+      {/if}
+    </button>
+  {/snippet}
+
+  <table class="people">
+    <caption class="dl-visually-hidden">
+      Dive buddies with the dives together; the column headings Name, Dives and Last sort the list
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col" class="name" aria-sort={sort === 'name' ? 'ascending' : 'none'}>
+          {@render sortHead('name', 'Name', 'Sort by name')}
+        </th>
+        <th scope="col" class="n" aria-sort={sort === 'dives' ? 'descending' : 'none'}>
+          {@render sortHead('dives', 'Dives', 'Sort by number of dives')}
+        </th>
+        <th scope="col" class="n wide">Time</th>
+        <th scope="col" class="n wide">Countries</th>
+        <th scope="col" class="n">First</th>
+        <th scope="col" class="n" aria-sort={sort === 'recent' ? 'descending' : 'none'}>
+          {@render sortHead('recent', 'Last', 'Sort by last dive')}
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each shown as person (person.slug)}
+        <tr>
+          <th scope="row" class="name"><a href={urls.person(person.slug)}>{person.name}</a></th>
+          <td class="n num">{person.stats.dives}</td>
+          <td class="n num wide">{formatHours(person.stats.minutes)}</td>
+          <td class="n num wide">{person.stats.countries}</td>
+          <td class="n num">{year(person.stats.first_dive)}</td>
+          <td class="n num">{year(person.stats.last_dive)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 </section>
 
 <style>
@@ -157,31 +151,8 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
-    margin-bottom: 24px;
-  }
-  .sorts {
-    display: inline-flex;
-    border: var(--dl-rule-hair) solid var(--dl-color-border-control);
-    border-radius: var(--dl-radius-sm);
-    overflow: hidden;
-  }
-  .sorts button {
-    font: inherit;
-    font-size: var(--dl-text-small);
-    min-height: 40px;
-    padding: 8px 14px;
-    background: var(--dl-color-bg-elevated);
-    color: var(--dl-color-text-muted);
-    border: none;
-    cursor: pointer;
-  }
-  .sorts button + button {
-    border-left: var(--dl-rule-hair) solid var(--dl-color-border-control);
-  }
-  .sorts button.active {
-    background: var(--dl-color-surface-2);
-    color: var(--dl-color-text);
-    font-weight: 600;
+    margin-bottom: 16px;
+    max-width: 760px;
   }
   .toolbar select {
     font: inherit;
@@ -202,64 +173,91 @@
     font-size: var(--dl-text-small);
   }
   .people {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: 12px;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  }
-  .people > li {
-    display: flex;
-  }
-  .person {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 56px 1fr;
-    gap: 14px;
-    align-items: center;
-    padding: 14px;
-    text-decoration: none;
-    color: inherit;
-  }
-  .person:hover {
-    border-color: var(--dl-color-link);
-  }
-  .avatar {
-    width: 56px;
-    height: 56px;
-    border-radius: var(--dl-radius);
-    background: var(--dl-color-surface-2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--dl-font-display);
-    font-weight: 600;
-    color: var(--dl-color-text);
-    overflow: hidden;
-  }
-  .avatar img {
     width: 100%;
-    height: 100%;
-    object-fit: cover;
+    max-width: 760px;
+    border-collapse: collapse;
+    font-size: var(--dl-text-small);
   }
-  .body {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+  .people th,
+  .people td {
+    padding: 0 12px 0 0;
+    text-align: left;
+    font-weight: 400;
+    border-bottom: var(--dl-rule-hair) solid var(--dl-color-border);
   }
-  .name {
-    font-family: var(--dl-font-display);
-    font-size: var(--dl-text-body);
+  .people th:last-child,
+  .people td:last-child {
+    padding-right: 0;
+  }
+  .people thead th {
+    font-size: var(--dl-text-label);
+    color: var(--dl-color-text-muted);
+    border-bottom-color: var(--dl-color-border-strong);
+    white-space: nowrap;
+    vertical-align: middle;
+    padding-bottom: 2px;
+  }
+  .people .n {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .people td {
+    color: var(--dl-color-text-muted);
+  }
+  .people thead button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    padding: 6px 0;
+    min-height: 32px;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: var(--dl-color-border-control);
+    text-underline-offset: 4px;
+  }
+  .people thead button:hover,
+  .people thead button.active {
+    color: var(--dl-color-text);
+  }
+  .people thead button.active {
     font-weight: 600;
   }
-  .meta {
-    font-size: var(--dl-text-label);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--dl-color-text-muted);
+  .people thead button:focus-visible {
+    outline: var(--dl-focus-ring);
+    outline-offset: var(--dl-focus-offset);
+  }
+  .arrow {
+    display: inline-block;
+    width: 1em;
+    text-align: center;
+  }
+  .people .name a {
+    display: block;
+    padding: 9px 0;
+    color: var(--dl-color-text);
+    text-decoration: none;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .people .name a:hover {
+    color: var(--dl-color-link-hover);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .people tbody tr:hover td {
+    color: var(--dl-color-text);
+  }
+  @media (max-width: 560px) {
+    .people .wide {
+      display: none;
+    }
+    .people .name a {
+      padding: 12px 0;
+    }
+    .people thead button {
+      min-height: 44px;
+    }
   }
   .page > :global(.owner-bar) {
     margin: 0 0 28px;

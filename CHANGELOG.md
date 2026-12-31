@@ -3,6 +3,28 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
+## 0.10.0 — plain texts and a picture spot (31 December 2026)
+
+- Kit: `DivelogProvider` takes an optional `logIntro` snippet for the header of the log page. From
+  1024 px it stands beside the heading, below that under it. Without it the page is unchanged.
+- Kit: the public pages have plain headings and shorter default texts. The log page is "Dive log"
+  with the sections "Charts" and "Map and filters", the buddies page is "Dive buddies" and the gear
+  page "Dive gear". `copy` in the config has `logTitle` and `peopleTitle` next to the ledes. The
+  default ledes, the descriptions for search engines and the texts of the home tile are rewritten
+  (`docs/KIT.md`). A site that set its own `copy` keeps it.
+- Kit: the buddies page is a table with name, dives, time, countries and the years of the first
+  and last dive. The headings Name, Dives and Last sort it, with the same `?sort=` values as before.
+  The tiles with initials are gone, here and on the dive and buddy pages. A photo still shows.
+- Kit: the log page shows three charts (dives per year, max depth, dive types) and keeps the other
+  six under "More charts". "Rhythm" is called "Activity". The charts have no frame of their own.
+- Kit: numbers no longer count up, in the stats of the log page, the charts and the home tile.
+  `counter` is still exported.
+- Kit: the gear page shows a dive count only where there is one, and "not in the log yet" is gone.
+  Items without a photo have no frame.
+- Kit: the line that says where a record came from ("from dive computer (record #653); never
+  logged on paper") is shown to the signed-in owner only. A body that is only "paper entry left
+  incomplete; filled from dive computer (…)" counts as such a line too. No file changes.
+
 ## 0.9.0 — new map and overlay editors (31 December 2026)
 
 - Kit: a drawn map keeps to its frame. In Chrome a tall, thin cave could make it more than 3,000

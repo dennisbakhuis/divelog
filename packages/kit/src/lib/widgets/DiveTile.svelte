@@ -2,7 +2,6 @@
   import { fromAction } from 'svelte/attachments';
   import type { Action } from 'svelte/action';
   import type { DiveSummary } from '#lib/core/dive/types.js';
-  import { counter } from '#lib/components/anim/counter.js';
   import { reducedMotion } from '#lib/components/anim/motion.js';
   import { formatDate } from '#lib/core/dive/format.js';
   import { latestMatches, sparkline, type DiveTimeline } from '#lib/core/dive/sparkline.js';
@@ -14,7 +13,7 @@
     summary,
     timeline = null,
     title = 'Diving',
-    blurb = 'Every dive in the log, with its site, depth and time underwater.',
+    blurb = 'All dives with their site, depth and time underwater.',
   }: {
     summary: DiveSummary | null;
     timeline?: DiveTimeline | null;
@@ -72,28 +71,19 @@
     <p class="tile-blurb">{blurb}</p>
   {/if}
   {#if summary}
-    {#snippet stat(label: string, value: number, text: string, decimals = 0, suffix = '')}
+    {#snippet stat(label: string, text: string)}
       <div>
         <dt>{label}</dt>
-        <dd class="dl-num">
-          <span
-            aria-hidden="true"
-            {@attach fromAction(counter, () => ({ value, decimals, suffix }))}
-          >
-            {text}
-          </span><span class="dl-visually-hidden">
-            {text}
-          </span>
-        </dd>
+        <dd class="dl-num">{text}</dd>
       </div>
     {/snippet}
     <dl class="stats">
-      {@render stat('Dives', summary.total_dives, String(summary.total_dives))}
-      {@render stat('Hours down', summary.total_hours, String(summary.total_hours))}
-      {@render stat('Deepest', summary.max_depth_m, `${summary.max_depth_m} m`, 0, ' m')}
-      {@render stat('Countries', summary.countries, String(summary.countries))}
-      {@render stat('Cave dives', summary.cave_dives, String(summary.cave_dives))}
-      {@render stat('Scooter dives', summary.scooter_dives, String(summary.scooter_dives))}
+      {@render stat('Dives', String(summary.total_dives))}
+      {@render stat('Hours', String(summary.total_hours))}
+      {@render stat('Deepest', `${summary.max_depth_m} m`)}
+      {@render stat('Countries', String(summary.countries))}
+      {@render stat('Cave dives', String(summary.cave_dives))}
+      {@render stat('Scooter dives', String(summary.scooter_dives))}
     </dl>
     {#if spark.line}
       <figure class="spark">
@@ -134,9 +124,7 @@
       </p>
     {/if}
   {:else}
-    <p class="tile-blurb muted">
-      The dive log is taking a surface interval — try again in a moment.
-    </p>
+    <p class="tile-blurb muted">The dive log cannot be reached right now.</p>
   {/if}
 </div>
 

@@ -10,16 +10,19 @@
   let {
     config,
     skipLink = true,
+    logIntro,
     children,
   }: {
     config: DivelogConfig;
     /** Render the "Skip to content" link to `#dl-main` (shown only when a page has it). */
     skipLink?: boolean;
+    /** Shown in the log page's header: beside the heading on a wide screen, else under it. */
+    logIntro?: Snippet;
     children: Snippet;
   } = $props();
 
   // svelte-ignore state_referenced_locally
-  setDivelog(config);
+  setDivelog(config, logIntro);
   // svelte-ignore state_referenced_locally
   configureAdminClient(config.apiBase);
 </script>

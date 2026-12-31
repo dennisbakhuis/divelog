@@ -106,17 +106,20 @@ export function siteLocation(name: string, area: string | null | undefined): str
   return `${name}, ${area}`;
 }
 
+/** How a line about the source of the record starts, as the importers write it. */
+export const PROVENANCE_START = '(?:paper entry left incomplete; filled )?from dive computer\\b';
+
 /**
  * True for a body that only says where the record came from
  * ("from dive computer (record #674); never logged on paper; …") rather than
- * telling a story. Those render as a muted provenance line.
+ * telling a story. The dive page shows that line to the owner only.
  */
 export function isProvenance(body: string | null | undefined): boolean {
   const text = (body ?? '').trim();
-  return /^from dive computer\b/i.test(text) && !text.includes('\n');
+  return new RegExp(`^${PROVENANCE_START}`, 'i').test(text) && !text.includes('\n');
 }
 
-const PROVENANCE_END = /^([\s\S]*)\n\n(from dive computer\b[^\n]*)\s*$/i;
+const PROVENANCE_END = new RegExp(`^([\\s\\S]*)\\n\\n(${PROVENANCE_START}[^\\n]*)\\s*$`, 'i');
 
 /**
  * The text of a dive apart from the line that says where the record came from. That line is

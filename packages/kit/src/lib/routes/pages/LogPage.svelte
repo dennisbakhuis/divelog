@@ -27,7 +27,7 @@
   import Glossary from '#lib/components/dive/Glossary.svelte';
   import OwnerBar from '#lib/components/shell/OwnerBar.svelte';
 
-  const { urls, config } = getDivelog();
+  const { urls, config, logIntro } = getDivelog();
   const copy = copyFor(config);
 
   let { data }: { data: PublicDataFor<'log'> } = $props();
@@ -74,8 +74,8 @@
   }
 </script>
 
-<section class="intro dl-container">
-  <h1>Every dive, on the record</h1>
+{#snippet heading()}
+  <h1>{copy.logTitle}</h1>
   <p class="lede">{copy.logLede}</p>
   <p class="words"><a href="#glossary">Dive words</a></p>
   {#if data.owner}
@@ -84,13 +84,22 @@
       actions={[{ label: '+ New dive', href: urls.admin.newDive() }]}
     />
   {/if}
+{/snippet}
+
+<section class={['intro', 'dl-container', { beside: logIntro }]}>
+  {#if logIntro}
+    <div class="intro-text">{@render heading()}</div>
+    <div class="intro-aside">{@render logIntro()}</div>
+  {:else}
+    {@render heading()}
+  {/if}
 </section>
 
 <StatsBand stats={data.stats} />
 
 <section class="dl-container charts-section" {@attach fromAction(reveal, () => undefined)}>
   <div data-reveal>
-    <h2>By year, by depth, by type</h2>
+    <h2>Charts</h2>
   </div>
   <div data-reveal>
     <Charts dives={data.envelope.dives} selected={filtered} {filter} onChange={update} />
@@ -99,7 +108,7 @@
 
 <section class="dl-container explore-section" {@attach fromAction(reveal, () => undefined)}>
   <div data-reveal>
-    <h2>Where, when and what</h2>
+    <h2>Map and filters</h2>
   </div>
   <div data-reveal>
     <DiveGlobe
@@ -185,6 +194,20 @@
   .intro {
     padding-top: 56px;
     padding-bottom: 40px;
+  }
+  .intro-aside {
+    margin-top: 16px;
+  }
+  @media (min-width: 1024px) {
+    .intro.beside {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+      gap: 48px;
+      align-items: center;
+    }
+    .intro-aside {
+      margin-top: 0;
+    }
   }
   h1 {
     font-size: var(--dl-text-h1);

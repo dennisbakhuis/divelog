@@ -359,7 +359,7 @@ export const peopleRoute = defineRoute({
   }),
   meta: (_data, divelog) => ({
     title: `Dive buddies — ${titleSuffix(divelog.config)}`,
-    description: 'The people I have shared the water with, and how often.',
+    description: 'Dive buddies and the number of dives together.',
   }),
 });
 

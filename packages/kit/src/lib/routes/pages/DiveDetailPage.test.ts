@@ -646,3 +646,45 @@ describe('DiveDetailPage draw on the map', () => {
     expect(target.innerHTML).not.toContain('Draw on the map');
   });
 });
+
+describe('the line about where the record came from', () => {
+  const line = 'from dive computer (record #653); never logged on paper';
+
+  function mounted(owner: unknown, body_md: string, body_html: string) {
+    const rendered = render(DiveDetailPage, {
+      data: {
+        page: 'dive',
+        dive: { ...publicDive(), body_md, body_html },
+        editHref: '/admin/dives/9',
+        signing: null,
+        owner: owner as never,
+      },
+    });
+    destroy = rendered.destroy;
+    return rendered.target;
+  }
+
+  it('is not shown to a visitor, alone or under a story', () => {
+    const alone = mounted(null, line, `<p>${line}</p>`);
+    expect(alone.textContent).not.toMatch(/dive computer/i);
+    expect(alone.querySelector('[role="tab"]')).toBeNull();
+    destroy?.();
+
+    const told = mounted(null, `Dark.\n\n${line}`, `<p>Dark.</p>\n<p>${line}</p>`);
+    expect(told.textContent).toContain('Dark.');
+    expect(told.textContent).not.toMatch(/dive computer/i);
+  });
+
+  it('is shown to the owner', () => {
+    const target = mounted({ name: 'Owner' }, line, `<p>${line}</p>`);
+    expect(target.querySelector('.provenance')?.textContent).toBe(
+      'From dive computer (record #653); never logged on paper',
+    );
+  });
+
+  it('covers a paper entry that the computer filled in', () => {
+    const filled = 'paper entry left incomplete; filled from dive computer (record #541)';
+    const target = mounted(null, filled, `<p>${filled}</p>`);
+    expect(target.textContent).not.toMatch(/dive computer/i);
+  });
+});
