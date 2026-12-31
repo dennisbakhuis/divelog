@@ -86,6 +86,8 @@
     object-fit: cover;
   }
   .scans .thumb img {
+    display: block;
+    height: auto;
     object-fit: contain;
   }
   .file {
@@ -108,6 +110,11 @@
       color-mix(in srgb, var(--dl-c-abyss) 88%, transparent)
     );
     text-align: left;
+  }
+  .scans .caption {
+    position: static;
+    display: block;
+    background: none;
   }
   :global(.dl-dialog.lightbox .dl-dialog-content) {
     display: flex;

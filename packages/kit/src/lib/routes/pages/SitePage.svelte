@@ -84,10 +84,12 @@
           <dt>Dives here</dt>
           <dd class="num">{data.dives.length}</dd>
         </div>
-        <div>
-          <dt>Deepest</dt>
-          <dd class="num">{formatDepth(deepest)}</dd>
-        </div>
+        {#if data.dives.length}
+          <div>
+            <dt>Deepest</dt>
+            <dd class="num">{formatDepth(deepest)}</dd>
+          </div>
+        {/if}
         {#if site.water}
           <div>
             <dt>Water</dt>
