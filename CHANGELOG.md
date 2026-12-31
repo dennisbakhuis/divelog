@@ -3,7 +3,7 @@
 `@divelog/kit` and `divelog-server` share version numbers. API major and data format stay at 1
 unless a section says otherwise.
 
-## Unreleased
+## 0.10.0 — plain texts and a picture spot (31 December 2026)
 
 - Kit: `DivelogProvider` takes an optional `logIntro` snippet for the header of the log page. From
   1024 px it stands beside the heading, below that under it. Without it the page is unchanged.
