@@ -14,7 +14,7 @@ beforeAll(() => {
 const editor = { steady: true, fill: true, onact: () => {}, selection: [] };
 
 describe('the labels of a map', () => {
-  // Written by the version of before the editors placed theirs in their own way.
+  // Written again on 31 December 2026, when entries and wrecks came to keep their names.
   it('stay where they were on the public pages and on paper', async () => {
     expect(await publicLabels()).toEqual(BEFORE);
   });

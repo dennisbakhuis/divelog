@@ -100,6 +100,28 @@ describe('placeLabels', () => {
   });
 });
 
+describe('placeLabels with a name that has to be there', () => {
+  const all = (hard = false) => [{ x: -200, y: -200, w: 400, h: 400, hard }];
+  const entry = { ...label('entry', 0, 0, PRIORITY.entry), must: true };
+
+  it('lays it over symbols when no spot is free, where it hides the fewest', () => {
+    expect(placeLabels([label('object', 0, 0, PRIORITY.object)], all()).size).toBe(0);
+    const right = { x: 10, y: -5, w: 10, h: 10 };
+    expect(placeLabels([entry], [...all(), right]).get('entry')?.slot).toBe('left');
+  });
+
+  it('never lays it over another name or the buttons', () => {
+    expect(placeLabels([entry], all(true)).size).toBe(0);
+    const names = around({ x: 0, y: 0 }, 60, 14, 8).map(({ slot, box }) => ({
+      id: slot,
+      priority: PRIORITY.entry - 1,
+      fixed: true,
+      options: [{ slot, box }],
+    }));
+    expect(placeLabels([...names, entry], all()).has('entry')).toBe(false);
+  });
+});
+
 describe('placeLabels in a frame', () => {
   const frame = { x: 0, y: 0, w: 200, h: 100 };
 

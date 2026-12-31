@@ -3,7 +3,13 @@
   import MapGlyph from './MapGlyph.svelte';
   import MarkFlag from './MarkFlag.svelte';
   import { markText } from '#lib/core/dive/marks.js';
-  import { arrowPath, arrowShift, flagPlate, LEG_WITH_LENGTH } from '#lib/core/dive/signs.js';
+  import {
+    arrowPath,
+    arrowsAlong,
+    arrowShift,
+    flagPlate,
+    LEG_WITH_LENGTH,
+  } from '#lib/core/dive/signs.js';
   import { objectLabel } from '#lib/core/dive/objects.js';
   import EditLayer from '#lib/components/map/frame/EditLayer.svelte';
   import Loupe from '#lib/components/map/frame/Loupe.svelte';
@@ -289,6 +295,8 @@
 
   /** At the opening a dive takes at least some two fifths of the view. */
   const CLOSE = 1.5;
+  /** Coming this much closer is not worth cutting a reef or a shore at the edge of the view. */
+  const WHOLE = 1.3;
 
   /** The frame grown by what the dive has beyond the map; most dives lie within it. */
   function withDive(drawn: { minX: number; minY: number; maxX: number; maxY: number }) {
@@ -488,8 +496,8 @@
     const { dive } = zone;
     const whole = !dive || (seen(dive.minX, dive.minY) && seen(dive.maxX, dive.maxY));
     const fitted = whole ? near : fitView(frame, zone, most, 0);
-    // With nothing to come closer to, a map without a dive is shown whole, in the middle.
-    const best = !dive && fitted.a <= 1 ? IDENTITY : fitted;
+    // With little to come closer to, a map without a dive is shown whole, in the middle.
+    const best = !dive && fitted.a <= WHOLE ? IDENTITY : fitted;
     if (buttons?.width !== clientWidth) return best;
     // A route or a place under the zoom buttons: the view is made beside them.
     const { x, y, w, h } = buttons;
@@ -500,10 +508,12 @@
     });
     if (!under) return best;
     const low = w > h;
+    // The bands beside a long, thin drawing are room as well.
+    const full = roomy ? room : corners;
     const beside = {
-      ...frame,
-      minX: low ? frame.minX : Math.max(frame.minX, box.minX + (x + w + 8 - letterbox.x) * unit),
-      maxY: low ? box.minY + (y - 8 - letterbox.y) * unit : frame.maxY,
+      ...full,
+      minX: low ? full.minX : Math.max(full.minX, box.minX + (x + w + 8 - letterbox.x) * unit),
+      maxY: low ? box.minY + (y - 8 - letterbox.y) * unit : full.maxY,
     };
     // In a frame that is hardly higher than the buttons there is no room beside them.
     const left = beside.maxX - beside.minX > width / 3 && beside.maxY - beside.minY > height / 3;
@@ -516,11 +526,13 @@
     const y = laid ? letterbox.y * unit : 0;
     return { minX: box.minX - x, minY: box.minY - y, maxX: box.maxX + x, maxY: box.maxY + y };
   });
-  /** The north arrow stands top right, or top left when the opening view has the dive there. */
+  /** The north arrow stands top right, or top left when the opening view has something there. */
   const compassX = $derived.by(() => {
-    const right = corners.maxX - 24 * unit;
-    const left = corners.minX + 24 * unit;
-    if (!zone?.single || (buttons && buttons.y < 90 && buttons.x < 90)) return right;
+    // On a map that lies on its side the N stands beside the arrow, and needs room too.
+    const inset = 24 + 10 * Math.abs(Math.sin(((rotation - map.north) * Math.PI) / 180));
+    const right = corners.maxX - inset * unit;
+    const left = corners.minX + inset * unit;
+    if (!zone || (buttons && buttons.y < 90 && buttons.x < 90)) return right;
     const taken = (x: number) =>
       zone.points.some((point) => {
         const px = (home.a * point.x + home.e - x) / unit;
@@ -1776,15 +1788,23 @@
           (node.type === 'entry' || node.type === 'entrance'
             ? PRIORITY.entry
             : isObject(node)
-              ? PRIORITY.object
+              ? node.object_kind === 'wreck'
+                ? PRIORITY.wreck
+                : PRIORITY.object
               : PRIORITY.feature) + off;
         const w = textWidth(node.label, NAME);
+        // Where to get in and the wreck to see: these names are worth a sign or a dot half hidden.
+        const must = !acts && priority - off <= PRIORITY.wreck;
         candidates.push({
           id,
           priority,
           options: acts
             ? clearOf(at, w, lineH(NAME), r, depth ? lineH(SOUNDING) : 0, held)
-            : around(at, w, lineH(NAME), r + 3),
+            : [
+                ...around(at, w, lineH(NAME), r + 3),
+                ...(must ? alongside(at, w, lineH(NAME), r + 3) : []),
+              ],
+          must,
           ...put(node, node, w, lineH(NAME)),
         });
         if (depth && (soundings || chosen)) {
@@ -1921,16 +1941,20 @@
     // Read without tracking: a pan alone moves every label alike, and only re-runs once it settles.
     const at = untrack(screenOffset);
     const shift = (r: LabelBox): LabelBox => ({ x: r.x - at.x, y: r.y - at.y, w: r.w, h: r.h });
-    return placeLabels(candidates, [...obstacles, ...overlays(seen.controls).map(shift)], {
-      pad: LABEL_GAP,
-      segments,
-      frame: shift({
-        x: EDGE_GAP,
-        y: EDGE_GAP,
-        w: seen.width - 2 * EDGE_GAP,
-        h: seen.height - 2 * EDGE_GAP,
-      }),
-    });
+    return placeLabels(
+      candidates,
+      [...obstacles, ...overlays(seen.controls).map((o) => ({ ...shift(o), hard: true }))],
+      {
+        pad: LABEL_GAP,
+        segments,
+        frame: shift({
+          x: EDGE_GAP,
+          y: EDGE_GAP,
+          w: seen.width - 2 * EDGE_GAP,
+          h: seen.height - 2 * EDGE_GAP,
+        }),
+      },
+    );
   });
 
   /** Which side of its anchor a placed box ended up on. */
@@ -2349,10 +2373,16 @@
                 class="stroke"
                 points={polygon(line.points)}
                 marker-end={line.kind === 'path' ? 'url(#path-arrow)' : undefined}
-                marker-mid={line.kind === 'path' && line.points.length > 2
-                  ? 'url(#path-arrow)'
-                  : undefined}
               />
+              {#if line.kind === 'path'}
+                {#each arrowsAlong(line.points, k) as arrow, i (i)}
+                  <path
+                    class="arrow"
+                    d={arrowPath(k)}
+                    transform="translate({arrow.x} {arrow.y}) rotate({arrow.angle})"
+                  />
+                {/each}
+              {/if}
             {/if}
             {#if layout.has(`l:${line.id}`)}
               <text
@@ -2846,6 +2876,8 @@
   .frame {
     position: relative;
     width: 100%;
+    /* Without it a tall drawing pushes the frame open, past the shape it was given. */
+    min-height: 0;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;

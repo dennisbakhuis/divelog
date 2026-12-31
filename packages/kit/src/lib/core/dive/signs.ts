@@ -688,6 +688,38 @@ export function objectSign(kind: ObjectKind): { family: SignFamily; parts: Sign 
 export const arrowPath = (k: number): string =>
   `M${-5 * k} ${-4.5 * k}L${5 * k} 0L${-5 * k} ${4.5 * k}Z`;
 
+/** The pixels between two arrows on a drawn route. */
+const ARROW_EVERY = 90;
+
+/**
+ * Where the arrows on a drawn route stand, for `k` map units in a pixel: evenly spread, however
+ * many points bend it, and clear of the arrow at its end. A route too short for that has none.
+ */
+export function arrowsAlong(
+  points: { x: number; y: number }[],
+  k: number,
+): { x: number; y: number; angle: number }[] {
+  const legs = points.slice(1).map((b, i) => {
+    const a = points[i];
+    return { a, dx: b.x - a.x, dy: b.y - a.y, length: Math.hypot(b.x - a.x, b.y - a.y) };
+  });
+  const whole = legs.reduce((sum, leg) => sum + leg.length, 0);
+  const count = Math.min(200, Math.floor(whole / (ARROW_EVERY * k)));
+  const step = whole / (count + 1);
+  let [leg, before] = [0, 0];
+  return Array.from({ length: count }, (_, i) => {
+    const at = step * (i + 1);
+    while (leg < legs.length - 1 && before + legs[leg].length < at) before += legs[leg++].length;
+    const { a, dx, dy, length } = legs[leg];
+    const part = length ? (at - before) / length : 0;
+    return {
+      x: a.x + dx * part,
+      y: a.y + dy * part,
+      angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+    };
+  });
+}
+
 /** How far before the middle of a leg its arrow stands when a length is written there, in pixels. */
 export const arrowShift = (leg: number): number => Math.max(0, Math.min(32, leg / 2 - 12));
 

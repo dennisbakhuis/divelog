@@ -641,6 +641,56 @@ describe('SiteMapView labels and opening view', () => {
     expect((scale - north) / (Number(across) / 400)).toBeCloseTo(350, 0);
   });
 
+  it('shows a reef whole when coming closer would gain little', () => {
+    const area = (top: number) =>
+      ({
+        id: 'reef',
+        kind: 'coral',
+        label: '',
+        depth: null,
+        points: [
+          { x: top, y: top },
+          { x: 60, y: top },
+          { x: 60, y: 100 },
+        ],
+      }) as unknown as SiteMap['areas'][number];
+    const opening = (top: number) => {
+      const nodes = [named('p', 0, 0, 'In'), named('q', 60, 100, 'Out')];
+      const { target, destroy } = render(SiteMapView, {
+        map: { ...lake, nodes, lines: [], areas: [area(top)] },
+      });
+      const moved = target.querySelector('g.view')!.getAttribute('transform')!;
+      destroy();
+      return Number(/\((-?[\d.]+)/.exec(moved)![1]);
+    };
+    expect(opening(-10)).toBe(1);
+    expect(opening(-900)).toBeGreaterThan(1.3);
+  });
+
+  it('keeps the N of the north arrow in the frame of a map that lies on its side', () => {
+    const wide = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const high = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const fromRight = (north: number) => {
+      const { target, destroy } = render(SiteMapView, { map: { ...lake, north }, fill: true });
+      const [minX, , width, height] = target
+        .querySelector('svg.sitemap')!
+        .getAttribute('viewBox')!
+        .split(' ')
+        .map(Number);
+      const shift = target.querySelector('.compass')!.getAttribute('transform')!;
+      const unit = Math.max(width, height) / 400;
+      const right = minX + width / 2 + 200 * unit;
+      destroy();
+      return (right - Number(/\((-?[\d.]+) /.exec(shift)![1])) / unit;
+    };
+    const [up, sideways] = [fromRight(0), fromRight(-90)];
+    wide.mockRestore();
+    high.mockRestore();
+    expect(up).toBeCloseTo(24, 0);
+    // The middle of the N is 24 px from the middle of the arrow, and half the N is some 5 px.
+    expect(sideways).toBeGreaterThanOrEqual(24 + 5);
+  });
+
   it('opens a map with nothing to come closer to in the middle', () => {
     const at = (x: number, y: number) => [
       { x, y },

@@ -14,6 +14,7 @@ export type Slot = 'right' | 'left' | 'above' | 'below' | 'centre';
 /** Importance, most important first: the order in which labels claim space. */
 export const PRIORITY = {
   entry: 0,
+  wreck: 0.4,
   feature: 1,
   object: 2,
   measure: 3,
@@ -29,12 +30,17 @@ export type LabelCandidate = {
   parent?: string;
   /** Someone put it where it is: it gets its first spot, whatever is there. */
   fixed?: boolean;
+  /** Too important to drop: without a free spot it may lie over symbols, never over a label. */
+  must?: boolean;
   /** For a label with a parent: its options, made from the box the parent got. */
   follow?: (parent: LabelBox) => { slot: Slot; box: LabelBox }[];
 };
 
-/** Something labels must not cover, such as a symbol; `owner` may touch it (its own label). */
-export type Obstacle = LabelBox & { owner?: string };
+/**
+ * Something labels must not cover, such as a symbol; `owner` may touch it (its own label). Not
+ * even a label that has to be there may cover a `hard` one, such as the zoom buttons.
+ */
+export type Obstacle = LabelBox & { owner?: string; hard?: boolean };
 
 /**
  * A line labels should rather not cross, such as the dive route: a spot that crosses one costs its
@@ -187,7 +193,8 @@ export const MAX_CROSSING_CHECKS = 5_000_000;
  * Greedy placement: candidates claim space by priority (ties keep their order). Each takes, of its
  * spots inside the frame that touch neither an obstacle nor a label placed before it, the one that
  * crosses the fewest segments (by weight), the earlier spot on a tie. A candidate with no free spot
- * is dropped, and so is every label that follows it.
+ * is dropped, and so is every label that follows it; one that `must` be there takes the spot that
+ * hides the fewest symbols.
  */
 export function placeLabels(
   candidates: LabelCandidate[],
@@ -225,13 +232,16 @@ export function placeLabels(
     }
     return sum;
   };
-  const free = (box: LabelBox, id: string, parent?: string) =>
+  const open = (box: LabelBox, parent?: string) =>
     (!frame || inside(box, frame)) &&
-    !taken.some((t) => t.id !== parent && overlaps(box, t.box, pad)) &&
-    !obstacles.some(
+    !taken.some((t) => t.id !== parent && overlaps(box, t.box, pad));
+  const under = (box: LabelBox, id: string, parent?: string) =>
+    obstacles.filter(
       (o) =>
         (o.owner === undefined || (o.owner !== id && o.owner !== parent)) && overlaps(box, o, 0),
     );
+  const free = (box: LabelBox, id: string, parent?: string) =>
+    open(box, parent) && !under(box, id, parent).length;
   for (const c of order) {
     let options = c.options;
     if (c.parent !== undefined) {
@@ -248,6 +258,18 @@ export function placeLabels(
         pick = o;
         least = price;
         if (price === 0) break;
+      }
+    }
+    if (!pick && c.must) {
+      for (const o of options) {
+        if (!open(o.box, c.parent)) continue;
+        const hidden = under(o.box, c.id, c.parent);
+        if (hidden.some((h) => h.hard)) continue;
+        const price = hidden.length + cost(o.box, c.id) / 100;
+        if (price < least) {
+          pick = o;
+          least = price;
+        }
       }
     }
     if (!pick) continue;
